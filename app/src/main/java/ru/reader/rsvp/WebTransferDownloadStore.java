@@ -20,16 +20,16 @@ final class WebTransferDownloadStore {
     private static final java.util.HashMap<String,Long> lastWritten=new java.util.HashMap<>();
     static final class Entry {
         int fileCount;
-        String id="",name="",kind="",state=WAITING,uri="",message="",cover="";
+        String id="",name="",kind="",state=WAITING,uri="",message="",cover="",audioId="",displayName="";
         long received,total,created,updated;
         JSONObject json() throws Exception {
             JSONObject o=new JSONObject();o.put("id",id);o.put("name",name);o.put("kind",kind);
-            o.put("state",state);o.put("uri",uri);o.put("message",message);o.put("cover",cover);o.put("fileCount",fileCount);
+            o.put("displayName",displayName);o.put("audioId",audioId);o.put("state",state);o.put("uri",uri);o.put("message",message);o.put("cover",cover);o.put("fileCount",fileCount);
             o.put("received",received);o.put("total",total);
             o.put("created",created);o.put("updated",updated);return o;
         }
         static Entry parse(JSONObject o){Entry e=new Entry();e.id=o.optString("id","");
-            e.name=o.optString("name","");e.kind=o.optString("kind","");
+            e.displayName=o.optString("displayName","");e.audioId=o.optString("audioId","");e.name=o.optString("name","");e.kind=o.optString("kind","");
             e.state=o.optString("state",ERROR);e.uri=o.optString("uri","");
             e.message=o.optString("message","");e.cover=o.optString("cover","");e.fileCount=(int)o.optLong("fileCount",0);e.received=o.optLong("received",0);
             e.total=o.optLong("total",0);e.created=o.optLong("created",0);
@@ -108,6 +108,12 @@ final class WebTransferDownloadStore {
     /** The service is non-sticky: jobs left running by process death are failures, not 100%. */
     static synchronized void recover(Context c,boolean serverRunning){
         if(!serverRunning)interruptActive(c,"Передача прервана: сервер не работает");
+    }
+    static synchronized boolean rename(Context c,String id,String name){
+        ArrayList<Entry> list=read(c);for(Entry e:list)if(id.equals(e.id)&&DONE.equals(e.state)){e.displayName=name;if(!write(c,list))return false;DownloadChangeBus.publish(id);return true;}return false;
+    }
+    static synchronized boolean relocate(Context c,String id,String uri,String cover,String audioId){
+        ArrayList<Entry> list=read(c);for(Entry e:list)if(id.equals(e.id)&&DONE.equals(e.state)){e.uri=uri;e.cover=cover;e.audioId=audioId;if(!write(c,list))return false;DownloadChangeBus.publish(id);return true;}return false;
     }
     static synchronized boolean remove(Context c,String id){
         ArrayList<Entry> list=read(c);boolean removed=list.removeIf(e->id.equals(e.id)&&!e.active());

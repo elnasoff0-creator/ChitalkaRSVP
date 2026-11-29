@@ -170,7 +170,7 @@ final class DownloadsRepository {
     }
     /** One persistent transfer per card, with a real byte-based progress bar. */
     private static Item fromWifi(WebTransferDownloadStore.Entry record){
-        Item item=new Item();item.type=WIFI;item.id=record.id;item.title=record.name;
+        Item item=new Item();item.type=WIFI;item.id=record.id;item.title=record.displayName.isEmpty()?record.name:record.displayName;
         item.source=record.id;item.sourceTitle=record.name;item.provider="Wi-Fi";
         item.bookUri=record.uri;item.cover=!record.cover.isEmpty()?record.cover:record.uri.isEmpty()?"":"wifi-cover:"+record.name.substring(record.name.lastIndexOf('.')+1).toLowerCase(Locale.ROOT)+":"+record.uri;
         int dot=record.name.lastIndexOf('.');item.format=record.fileCount>0?"Папка · "+record.fileCount+" файлов":dot>=0?record.name.substring(dot+1).toUpperCase(Locale.ROOT):"";

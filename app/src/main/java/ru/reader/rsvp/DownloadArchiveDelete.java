@@ -14,6 +14,7 @@ final class DownloadArchiveDelete {
         for(DownloadsRepository.Item e:DownloadsRepository.load(c,null))if(archived.id.equals(e.id)){item=e;break;}
         if(item!=null&&item.running)throw new Exception("Загрузка активна: сначала остановите её");
         switch(archived.type){
+            case DownloadsRepository.WIFI: WifiDownloadActions.delete(c,archived.id);break;
             case DownloadsRepository.AUDIO:
                 if(item==null||item.job==null)throw new Exception("Задание аудиокниги не найдено; удаление файлов нельзя подтвердить");
                 BookImportManager.Job job=item.job;

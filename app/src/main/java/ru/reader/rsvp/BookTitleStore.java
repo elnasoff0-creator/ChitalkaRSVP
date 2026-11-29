@@ -88,6 +88,7 @@ final class BookTitleStore {
         name = clean(name);
         if (id == null || id.isEmpty() || name.isEmpty()) return false;
         SharedPreferences.Editor edit = prefs(c).edit().putString(key(DOWNLOAD, id), name);
+        if (DownloadsRepository.WIFI.equals(type)) return WifiDownloadActions.rename(c,id,name) && edit.commit();
         if (DownloadsRepository.RANOBE.equals(type) || DownloadsRepository.RANOBES.equals(type) || DownloadsRepository.EDGE.equals(type)) {
             if (bookUri != null && !bookUri.isEmpty()) edit.putString(key(TEXT, bookUri), name);
         } else if (DownloadsRepository.MANGA.equals(type)) {

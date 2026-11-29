@@ -122,7 +122,7 @@ public final class DownloadArchiveActivity extends NavigationActivity {
             empty.setText(records.isEmpty()?"Архив пуст":"Ничего не найдено");}
     }
     private static String typeName(String type){switch(type){
-        case DownloadsRepository.AUDIO:return "Аудиокнига";case DownloadsRepository.EDGE:return "Edge TTS";
+        case DownloadsRepository.WIFI:return "Wi-Fi";case DownloadsRepository.AUDIO:return "Аудиокнига";case DownloadsRepository.EDGE:return "Edge TTS";
         case DownloadsRepository.MANGA:return "Манга";case DownloadsRepository.RANOBE:case DownloadsRepository.RANOBES:return "Ранобэ";case DownloadsRepository.LINK:return "По ссылке";
         default:return "Загрузка";
     }}
@@ -192,7 +192,7 @@ public final class DownloadArchiveActivity extends NavigationActivity {
 
     private void delete(DownloadArchiveStore.Entry entry){
         new SwipeDialogs.Builder(this).setTitle("Удалить скачанные файлы?")
-            .setMessage("Будут удалены аудиофайлы/CBZ этой загрузки и управляемые приложением данные. Исходные книги останутся без изменений. Это действие нельзя отменить.")
+            .setMessage(DownloadsRepository.WIFI.equals(entry.type)?"Будут удалены файлы произведения, переданные через Wi-Fi. Это действие нельзя отменить.":"Будут удалены аудиофайлы/CBZ этой загрузки и управляемые приложением данные. Исходные книги останутся без изменений. Это действие нельзя отменить.")
             .setNegativeButton("Отмена",null)
             .setPositiveButton("Удалить",(d,w)->{
                 Toast.makeText(this,"Удаляем файлы…",Toast.LENGTH_SHORT).show();
@@ -248,7 +248,7 @@ public final class DownloadArchiveActivity extends NavigationActivity {
             ImageView delete=image(R.drawable.ic_download_archive_delete,"Удалить файлы");
             actions.addView(delete,new LinearLayout.LayoutParams(dp(46),dp(46)));
             rename.setOnClickListener(v->{
-                PopupMenu menu=new PalettePopupMenu(DownloadArchiveActivity.this,rename);
+                PopupMenu menu=new PalettePopupMenu(DownloadArchiveActivity.this,rename).downloadIcons();
                 menu.getMenu().add("Переименовать").setOnMenuItemClickListener(action->{rename(e);return true;});
                 menu.getMenu().add("Перенести файлы").setOnMenuItemClickListener(action->{move(e);return true;});
                 menu.show();

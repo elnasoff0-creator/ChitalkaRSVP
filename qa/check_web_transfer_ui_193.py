@@ -7,19 +7,19 @@ r=Path(__file__).resolve().parents[1]
 p=r/'app/src/main/java/ru/reader/rsvp'
 read=lambda name:(p/name).read_text(encoding='utf-8')
 version=(r/'app/build.gradle').read_text()
-assert "versionCode 19800; versionName '1.11.198-beta'" in version
+assert "versionCode 19900; versionName '1.11.199-beta'" in version
 ui=read('WebTransferActivity.java')
-assert 'AppToolbar.add(this,content,"Передача по Wi-Fi")' in ui
+assert 'AppToolbar.add(this,content,"Wi-Fi облако")' in ui
 assert 'ic_web_server_start' in ui and 'ic_web_server_stop' in ui
 assert 'ic_web_copy_address' in ui and 'ClipData.newPlainText' in ui
 assert 'DownloadFolderPicker.choose(this' in ui and 'DownloadFolderPicker.receive(this' in ui
-assert 'help_section","Передача книг по Wi-Fi"' in ui
+assert 'help_section","Wi-Fi облако"' in ui
 assert 'Настройки Web Transfer · Онлайн' not in ui
 assert 'Компьютер и телефон должны быть' not in ui
 assert 'button("Запустить сервер")' not in ui
 assert 'current.activeUploads()>0' in ui and 'setTitle("Остановить сервер?")' in ui
 helptext=read('ActivityInfo.java')
-assert 'section(entries,"Передача книг по Wi-Fi"' in helptext
+assert 'section(entries,"Wi-Fi облако"' in helptext
 for key in ['Введите пароль','QR-код','отмен','Настройки → Онлайн','Загрузки']:
     assert key.lower() in helptext.lower(),key
 for fn in ['ic_web_server_start.xml','ic_web_server_stop.xml','ic_web_copy_address.xml']:
@@ -57,5 +57,5 @@ if shutil.which('node'):
     assert result.returncode==0,result.stderr
 names=sorted(x.name for x in r.glob('*.md') if x.name != 'README.md')
 assert (r/'README.md').is_file(), 'README.md missing'
-assert len(names)==3 and all('1.11.198' in name for name in names),names
+assert len(names)==3 and all('1.11.199' in name for name in names),names
 print('PASS: v193 toolbar, shared Wi-Fi download history, cancellation, help, SAF, browser IDs and CLEAN docs')

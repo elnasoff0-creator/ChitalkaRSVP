@@ -45,13 +45,13 @@ public final class WebTransferService extends Service {
         if(Build.VERSION.SDK_INT>=33&&c.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)!=PackageManager.PERMISSION_GRANTED)return;
         try{
             Notification.Builder b=Build.VERSION.SDK_INT>=26?new Notification.Builder(c,CHANNEL):new Notification.Builder(c);
-            Notification n=b.setSmallIcon(R.drawable.ic_wifi_transfer).setContentTitle("Web Transfer · Файл получен")
+            Notification n=b.setSmallIcon(R.drawable.ic_wifi_transfer).setContentTitle("Wi-Fi облако · Файл получен")
                 .setContentText(name).setAutoCancel(true).build();
             ((NotificationManager)c.getSystemService(Context.NOTIFICATION_SERVICE)).notify(19202,n);
         }catch(Exception ignored){}
     }
     @Override public void onCreate(){super.onCreate();if(Build.VERSION.SDK_INT>=26){
-        NotificationChannel channel=new NotificationChannel(CHANNEL,"Передача книг по Wi-Fi",NotificationManager.IMPORTANCE_LOW);
+        NotificationChannel channel=new NotificationChannel(CHANNEL,"Wi-Fi облако",NotificationManager.IMPORTANCE_LOW);
         channel.setDescription("Активная локальная передача файлов на устройство");
         ((NotificationManager)getSystemService(NOTIFICATION_SERVICE)).createNotificationChannel(channel);
     }}
@@ -66,7 +66,7 @@ public final class WebTransferService extends Service {
             Intent stop=new Intent(this,WebTransferService.class).setAction(ACTION_STOP);
             PendingIntent end=PendingIntent.getService(this,1,stop,PendingIntent.FLAG_UPDATE_CURRENT|PendingIntent.FLAG_IMMUTABLE);
             Notification.Builder builder=Build.VERSION.SDK_INT>=26?new Notification.Builder(this,CHANNEL):new Notification.Builder(this);
-            Notification note=builder.setSmallIcon(R.drawable.ic_wifi_transfer).setContentTitle("ПРОЧиталка · Передача по Wi-Fi")
+            Notification note=builder.setSmallIcon(R.drawable.ic_wifi_transfer).setContentTitle("ПРОЧиталка · Wi-Fi облако")
                 .setContentText("Сервер работает: "+current.address()).setOngoing(true).setContentIntent(open)
                 .addAction(R.drawable.ic_wifi_transfer,"Остановить",end).build();
             if(Build.VERSION.SDK_INT>=29)startForeground(19201,note,ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC);

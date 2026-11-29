@@ -83,6 +83,10 @@ public class TestWebTransferHistory193 {
   WebTransferDownloadStore.finish(c,id,WebTransferDownloadStore.DONE,"","content://book/1",2048);
   check(WebTransferDownloadStore.DONE.equals(WebTransferDownloadStore.one(c,id).state),"completed");
   check(WebTransferDownloadStore.one(c,id).uri.equals("content://book/1"),"saved URI");
+  check(WebTransferDownloadStore.rename(c,id,"New title"),"rename journal");
+  check(WebTransferDownloadStore.one(c,id).displayName.equals("New title")&&WebTransferDownloadStore.one(c,id).name.equals("Моя ё-книга.epub"),"display name separate from original filename");
+  check(WebTransferDownloadStore.relocate(c,id,"content://book/2","cover","stable-audio"),"relocate journal");
+  check(WebTransferDownloadStore.one(c,id).uri.equals("content://book/2")&&WebTransferDownloadStore.one(c,id).audioId.equals("stable-audio"),"stable identity and new URI");
   String cancel=WebTransferDownloadStore.newId();
   check(WebTransferDownloadStore.begin(c,cancel,"Манга.cbz","manga",100),"begin second");
   check(WebTransferDownloadStore.cancel(c,cancel),"cancel");

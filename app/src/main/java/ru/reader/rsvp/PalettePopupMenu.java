@@ -24,6 +24,22 @@ final class PalettePopupMenu extends PopupMenu {
     private Menu delegated;
     private int nextAutoId=2000000;
     private PopupWindow surface;
+    private boolean downloadIcons;
+    PalettePopupMenu downloadIcons(){downloadIcons=true;return this;}
+    private int actionIcon(String label){
+        switch(label){
+            case "Подробнее": return R.drawable.ic_download_action_info;
+            case "Переименовать": return R.drawable.ic_download_action_pencil;
+            case "В архив": return R.drawable.ic_download_action_archive;
+            case "Путь к файлам": return R.drawable.ic_download_action_folder_tree;
+            case "Открыть файлы": return R.drawable.ic_download_action_folder_open;
+            case "Перенести файлы": return R.drawable.ic_download_action_folder_input;
+            case "Убрать из списка": return R.drawable.ic_download_action_list_minus;
+            case "Удалить скачанные файлы": return R.drawable.ic_download_action_trash;
+            case "Wi-Fi облако": return R.drawable.ic_download_action_wifi;
+            default:return 0;
+        }
+    }
     PalettePopupMenu(Context c,View anchor){super(c,anchor);this.context=c;this.anchor=anchor;}
     @Override public Menu getMenu(){
         if(delegated!=null)return delegated;
@@ -68,6 +84,10 @@ final class PalettePopupMenu extends PopupMenu {
             }
             oldGroup=item.getGroupId();
             TextView entry=new TextView(context);entry.setText(item.getTitle());entry.setTextColor(fg);
+            if(downloadIcons){int iconId=actionIcon(item.getTitle().toString());
+                if(iconId!=0){android.graphics.drawable.Drawable icon=context.getDrawable(iconId).mutate();
+                    int color=iconId==R.drawable.ic_download_action_trash?0xffba4840:fg;
+                    icon.setTint(color);icon.setBounds(0,0,dp(19),dp(19));entry.setCompoundDrawables(icon,null,null,null);entry.setCompoundDrawablePadding(dp(12));entry.setTextColor(color);}}
             entry.setTextSize(15);entry.setGravity(Gravity.CENTER_VERTICAL);
             entry.setPadding(dp(15),dp(9),dp(15),dp(9));
             entry.setMinHeight(dp(46));entry.setEnabled(item.isEnabled());

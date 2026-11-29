@@ -216,11 +216,11 @@ final class WebTransferServer {
                 transferId=headers.get("x-wt-transfer-id");
                 if(transferId==null||transferId.isEmpty())transferId=WebTransferDownloadStore.newId();
                 if(!transferId.matches("wifi:[A-Za-z0-9_-]{10,90}"))throw new IOException("Неверный ID передачи");
-                if(!WebTransferDownloadStore.begin(app,transferId,fileName,"",length))
+                String type=WebTransferUploadManager.category(fileName);
+                if(!WebTransferDownloadStore.begin(app,transferId,fileName,type,length))
                     throw new IOException("Задание передачи уже существует или недоступно");
                 registered=true;
                 transfers.put(transferId,client);
-                String type=WebTransferUploadManager.category(fileName);
                 if(!DownloadFolderPicker.available(app,type))throw new IOException("Выберите папку "+DownloadFolderPicker.label(type)+" в настройках приложения");
                 File dir=new File(app.getCacheDir(),"webtransfer_staging");if(!dir.isDirectory()&&!dir.mkdirs())throw new IOException("Нет места для временных файлов");
                 if(dir.getUsableSpace()<length+16L*1024*1024)throw new IOException("Недостаточно свободного места");

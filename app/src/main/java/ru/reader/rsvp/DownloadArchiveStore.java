@@ -39,6 +39,7 @@ final class DownloadArchiveStore {
         try{JSONArray a=new JSONArray(pref(c).getString(ITEMS,"[]"));
             for(int i=0;i<a.length();i++){JSONObject o=a.optJSONObject(i);if(o!=null){Entry e=Entry.from(o);if(!e.id.isEmpty()){
                     e.displayTitle=BookTitleStore.title(c,BookTitleStore.DOWNLOAD,e.id,e.title);
+                    if(DownloadsRepository.WIFI.equals(e.type)){WebTransferDownloadStore.Entry w=WebTransferDownloadStore.one(c,e.id);if(w!=null){e.bookUri=w.uri;e.cover=w.cover.isEmpty()?e.cover:w.cover;if(!w.displayName.isEmpty())e.displayTitle=w.displayName;}}
                     out.add(e);
                 }}}
         }catch(Exception ignored){}return out;

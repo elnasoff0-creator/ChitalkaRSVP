@@ -205,12 +205,30 @@ public final class DownloadActivity extends NavigationActivity {
     private TextView wifiState;
     private ImageView wifiQuick;
     private WebTransferIndicator wifiIndicator;
+    private final ArrayList<ImageView> sourceButtons=new ArrayList<>();
+    private final ArrayList<WebTransferIndicator> sourceIndicators=new ArrayList<>();
     private final Runnable wifiRefresh=new Runnable(){@Override public void run(){
         WebTransferServer server=WebTransferService.current();boolean on=server!=null&&server.running();
         if(wifiState!=null){wifiState.setVisibility(on?View.VISIBLE:View.GONE);wifiState.setText("● Wi-Fi");wifiState.setContentDescription("Сервер Wi-Fi работает");}
-        if(wifiQuick!=null&&wifiIndicator!=null){if(on){wifiQuick.setForeground(wifiIndicator);wifiIndicator.start();}else{wifiIndicator.stop();wifiQuick.setForeground(null);}}
+        if(wifiQuick!=null&&wifiIndicator!=null){setSourceButtonState(wifiQuick,wifiIndicator,on);}
+        boolean[] working=new boolean[4];for(DownloadsRepository.Item item:lastAll)if(item.running&&!item.ready){
+            if(DownloadsRepository.AUDIO.equals(item.type))working[0]=true;
+            else if(DownloadsRepository.MANGA.equals(item.type))working[1]=true;
+            else if(DownloadsRepository.RANOBE.equals(item.type)||DownloadsRepository.RANOBES.equals(item.type))working[2]=true;
+            else if(DownloadsRepository.LINK.equals(item.type))working[3]=true;
+        }
+        for(int i=0;i<sourceButtons.size();i++){ImageView b=sourceButtons.get(i);WebTransferIndicator indicator=sourceIndicators.get(i);boolean active=working[i];
+            setSourceButtonState(b,indicator,active);}
         main.postDelayed(this,1000);
     }};
+    private void setSourceButtonState(ImageView button,WebTransferIndicator indicator,boolean active){
+        if(!Boolean.valueOf(active).equals(button.getTag())){
+            int fill=active?UiColorScheme.accent(this):ReaderButtonColors.neutral(this,PANEL);
+            button.setBackground(bg(fill,16));button.setColorFilter(ReaderButtonColors.contrastingText(fill));button.setTag(active);
+        }
+        if(active){if(button.getForeground()!=indicator)button.setForeground(indicator);indicator.start();}
+        else{indicator.stop();if(button.getForeground()!=null)button.setForeground(null);}
+    }
     private void build(){
         LinearLayout root=new LinearLayout(this);root.setOrientation(LinearLayout.VERTICAL);root.setPadding(dp(12),dp(25),dp(12),dp(12));root.setBackgroundColor(BG);setContentView(root);SafeSystemBars.matchBackground(this,BG);
         LinearLayout topBar=new LinearLayout(this);topBar.setGravity(Gravity.CENTER_VERTICAL);
@@ -222,7 +240,7 @@ public final class DownloadActivity extends NavigationActivity {
         LinearLayout toolbar=new LinearLayout(this);toolbar.setGravity(Gravity.END|Gravity.CENTER_VERTICAL);
         topBar.addView(toolbar,new LinearLayout.LayoutParams(0,dp(52),1));
         final String[] actionNames={"Поиск аудиокниг","Поиск манги","Поиск ранобэ",
-            "Импорт по ссылке","Передача по Wi-Fi"};
+            "Импорт по ссылке","Wi-Fi облако"};
         final int[] actionImages={R.drawable.ic_search_audiobook,R.drawable.ic_manga_search,
             R.drawable.ic_ranobelib_search,R.drawable.ic_import_link,R.drawable.ic_wifi_transfer};
         final Runnable[] actions={
@@ -234,6 +252,8 @@ public final class DownloadActivity extends NavigationActivity {
         };
         ArrayList<ImageView> quick=new ArrayList<>();
         for(int i=0;i<actions.length;i++)quick.add(toolbarAction(toolbar,actionImages[i],actionNames[i],actions[i]));
+        for(WebTransferIndicator indicator:sourceIndicators)indicator.stop();sourceButtons.clear();sourceIndicators.clear();
+        for(int i=0;i<4;i++){sourceButtons.add(quick.get(i));sourceIndicators.add(new WebTransferIndicator(this));}
         wifiQuick=quick.get(4);wifiIndicator=new WebTransferIndicator(this);
         ImageView more=toolbarAction(toolbar,R.drawable.ic_more_vertical,"Дополнительные действия",()->{});
         more.setVisibility(View.GONE);
@@ -342,7 +362,7 @@ public final class DownloadActivity extends NavigationActivity {
         }
     }
     @Override protected void onPause(){visible=false;DownloadChangeBus.remove(downloadListener);DownloadChangeBus.removeProgress(progressListener);
-        main.removeCallbacks(pendingRunner);main.removeCallbacks(wifiRefresh);if(wifiIndicator!=null)wifiIndicator.stop();super.onPause();}
+        main.removeCallbacks(pendingRunner);main.removeCallbacks(wifiRefresh);if(wifiIndicator!=null)wifiIndicator.stop();for(WebTransferIndicator indicator:sourceIndicators)indicator.stop();super.onPause();}
     @Override protected void onDestroy(){if(bound)unbindService(edgeConnection);
         DownloadChangeBus.remove(downloadListener);DownloadChangeBus.removeProgress(progressListener);main.removeCallbacksAndMessages(null);
         scan.shutdownNow();selectionCheck.shutdownNow();super.onDestroy();}
@@ -502,7 +522,7 @@ public final class DownloadActivity extends NavigationActivity {
     }
     private void open(DownloadsRepository.Item item){
         if(DownloadsRepository.WIFI.equals(item.type)){
-            wifiDetails(item);return;
+            if(item.ready)wifiOpen(item);else wifiDetails(item);return;
         }
         // A saved ID opens the unified manager immediately; disk checks run there
         // asynchronously. A completed audiobook must NOT auto-open the player.
@@ -512,13 +532,31 @@ public final class DownloadActivity extends NavigationActivity {
             .putExtra(UnifiedDownloadManagerActivity.EXTRA_COVER,item.cover)
             .putExtra(UnifiedDownloadManagerActivity.EXTRA_TYPE,item.type));
     }
+    private void wifiOpen(DownloadsRepository.Item item){
+        try{WifiDownloadActions.open(this,item.id);}catch(Exception ex){new SwipeDialogs.Builder(this).setTitle("Произведение недоступно").setMessage(ex.getMessage()).setNegativeButton("Закрыть",null).setPositiveButton("Убрать из списка",(d,w)->wifiRemove(item)).show();}
+    }
+    private void wifiPath(DownloadsRepository.Item item){
+        try{String path=WifiDownloadActions.path(this,item.id);String readable=DownloadFolderPicker.documentDirectoryPath(this,path,false);
+            new SwipeDialogs.Builder(this).setTitle("Путь к файлам").setMessage((readable.isEmpty()?"":readable+"\n\n")+path).setNeutralButton("Копировать",(d,w)->((android.content.ClipboardManager)getSystemService(CLIPBOARD_SERVICE)).setPrimaryClip(android.content.ClipData.newPlainText("Путь",path))).setPositiveButton("Закрыть",null).show();}
+        catch(Exception ex){Toast.makeText(this,ex.getMessage(),Toast.LENGTH_LONG).show();}
+    }
+    private void wifiFiles(DownloadsRepository.Item item){try{WifiDownloadActions.openFiles(this,item.id);}catch(Exception ex){Toast.makeText(this,ex.getMessage(),Toast.LENGTH_LONG).show();}}
+    private void wifiRemove(DownloadsRepository.Item item){
+        new SwipeDialogs.Builder(this).setTitle("Убрать из списка?").setMessage("Файлы и произведение в библиотеке сохранятся.").setNegativeButton("Отмена",null).setPositiveButton("Убрать",(d,w)->{WebTransferDownloadStore.remove(this,item.id);refreshCurrent(item.id);}).show();
+    }
+    private void wifiDelete(DownloadsRepository.Item item){
+        new SwipeDialogs.Builder(this).setTitle("Удалить скачанные файлы?").setMessage("Файлы произведения, включая вложенные каталоги переданной папки, будут удалены. Общая статистика сохраняется. Действие нельзя отменить.").setNegativeButton("Отмена",null).setPositiveButton("Удалить",(d,w)->scan.execute(()->{
+            try{WifiDownloadActions.delete(getApplicationContext(),item.id);main.post(()->{refreshCurrent(item.id);Toast.makeText(this,"Файлы удалены",Toast.LENGTH_SHORT).show();});}
+            catch(Exception ex){main.post(()->Toast.makeText(this,"Удаление не завершено: "+ex.getMessage(),Toast.LENGTH_LONG).show());}
+        })).show();
+    }
     private void wifiDetails(DownloadsRepository.Item item){
         WebTransferDownloadStore.Entry e=WebTransferDownloadStore.one(this,item.id);
         if(e==null){Toast.makeText(this,"Запись Wi-Fi не найдена",Toast.LENGTH_SHORT).show();return;}
         String details="Источник: Wi-Fi\n"+(e.fileCount>0?"Папка: ":"Файл: ")+e.name+(e.fileCount>0?" · "+e.fileCount+" файлов":"")+"\nСостояние: "+item.status+
             "\nПолучено: "+item.downloadedBytes+" из "+item.totalBytes+" байт";
         if(!e.message.isEmpty())details+="\n"+e.message;
-        new SwipeDialogs.Builder(this).setTitle("Передача по Wi-Fi")
+        new SwipeDialogs.Builder(this).setTitle("Wi-Fi облако")
             .setMessage(details).setPositiveButton("Закрыть",null).show();
     }
     private void openMangaChapters(DownloadsRepository.Item item){
@@ -860,30 +898,28 @@ public final class DownloadActivity extends NavigationActivity {
     }
     private void menu(View anchor,DownloadsRepository.Item item){
         if(DownloadsRepository.WIFI.equals(item.type)){
-            PopupMenu popup=new PalettePopupMenu(this,anchor);
+            PopupMenu popup=new PalettePopupMenu(this,anchor).downloadIcons();
             popup.getMenu().add("Подробнее").setOnMenuItemClickListener(m->{wifiDetails(item);return true;});
             if(item.running){
-                if("Импорт в библиотеку".equals(item.status)){
-                    popup.getMenu().add("Сохранение файла…").setEnabled(false);
-                }else popup.getMenu().add("Отменить передачу").setOnMenuItemClickListener(m->{
-                    if(!WebTransferService.cancelTransfer(this,item.id))
-                        Toast.makeText(this,"Передача уже завершена или сохраняется",Toast.LENGTH_SHORT).show();
-                    refreshCurrent(item.id);return true;});
+                if("Импорт в библиотеку".equals(item.status))popup.getMenu().add("Сохранение файла…").setEnabled(false);
+                else popup.getMenu().add("Отменить передачу").setOnMenuItemClickListener(m->{if(!WebTransferService.cancelTransfer(this,item.id))Toast.makeText(this,"Передача уже завершена",Toast.LENGTH_SHORT).show();refreshCurrent(item.id);return true;});
             }else{
-                popup.getMenu().add("Удалить из истории").setOnMenuItemClickListener(m->{
-                    new SwipeDialogs.Builder(this).setTitle("Удалить запись о передаче?")
-                        .setMessage("Файл в библиотеке останется. Будет удалена только строка истории Wi-Fi.")
-                        .setNegativeButton("Отмена",null).setPositiveButton("Удалить",(d,w)->{
-                            WebTransferDownloadStore.remove(this,item.id);refreshCurrent(item.id);
-                        }).show();return true;});
+                if(item.ready){
+                    popup.getMenu().add("Переименовать").setOnMenuItemClickListener(m->{renameDownload(item);return true;});
+                    popup.getMenu().add("В архив").setOnMenuItemClickListener(m->{archive(item);return true;});
+                    popup.getMenu().add("Путь к файлам").setOnMenuItemClickListener(m->{wifiPath(item);return true;});
+                    popup.getMenu().add("Открыть файлы").setOnMenuItemClickListener(m->{wifiFiles(item);return true;});
+                    popup.getMenu().add("Перенести файлы").setOnMenuItemClickListener(m->{transferDialog(item);return true;});
+                }
+                popup.getMenu().add("Убрать из списка").setOnMenuItemClickListener(m->{wifiRemove(item);return true;});
+                if(item.ready)popup.getMenu().add("Удалить скачанные файлы").setOnMenuItemClickListener(m->{wifiDelete(item);return true;});
             }
-            popup.getMenu().add("Передача по Wi-Fi").setOnMenuItemClickListener(m->{
-                startActivity(new Intent(this,WebTransferActivity.class));return true;});
+            popup.getMenu().add("Wi-Fi облако").setOnMenuItemClickListener(m->{startActivity(new Intent(this,WebTransferActivity.class));return true;});
             popup.show();return;
         }
 
         if(DownloadsRepository.RANOBES.equals(item.type)){
-            PopupMenu popup=new PalettePopupMenu(this,anchor);
+            PopupMenu popup=new PalettePopupMenu(this,anchor).downloadIcons();
             popup.getMenu().add("Переименовать").setOnMenuItemClickListener(m->{renameDownload(item);return true;});
             if(item.ready)popup.getMenu().add("В архив").setOnMenuItemClickListener(m->{archive(item);return true;});
             popup.getMenu().add("Мета, файлы и обложка").setOnMenuItemClickListener(m->{open(item);return true;});
@@ -900,7 +936,7 @@ public final class DownloadActivity extends NavigationActivity {
             popup.show();return;
         }
         if(DownloadsRepository.RANOBE.equals(item.type)){
-            PopupMenu popup=new PalettePopupMenu(this,anchor);
+            PopupMenu popup=new PalettePopupMenu(this,anchor).downloadIcons();
             popup.getMenu().add("Переименовать").setOnMenuItemClickListener(m->{renameDownload(item);return true;});
             if(item.ready)popup.getMenu().add("В архив").setOnMenuItemClickListener(m->{archive(item);return true;});
             popup.getMenu().add("Тома и главы").setOnMenuItemClickListener(m->{open(item);return true;});
@@ -923,7 +959,7 @@ public final class DownloadActivity extends NavigationActivity {
             popup.show();return;
         }
         if(DownloadsRepository.MANGA.equals(item.type)){
-            PopupMenu p=new PalettePopupMenu(this,anchor);
+            PopupMenu p=new PalettePopupMenu(this,anchor).downloadIcons();
             p.getMenu().add("Переименовать").setOnMenuItemClickListener(m->{renameDownload(item);return true;});
             if(item.ready)p.getMenu().add(0,81,0,"В архив").setOnMenuItemClickListener(m->{archive(item);return true;});
             p.getMenu().add(0,1,0,"Главы и загрузка").setOnMenuItemClickListener(m->{openMangaChapters(item);return true;});
@@ -954,7 +990,7 @@ public final class DownloadActivity extends NavigationActivity {
             p.show();return;
         }
         if(DownloadsRepository.LINK.equals(item.type)){
-            PopupMenu p=new PalettePopupMenu(this,anchor);
+            PopupMenu p=new PalettePopupMenu(this,anchor).downloadIcons();
             p.getMenu().add(0,77,0,"Переименовать");
             if(item.ready)p.getMenu().add(0,81,0,"В архив");
             p.getMenu().add(0,1,0,"Список файлов");p.getMenu().add(0,2,1,"Добавить MP3 в библиотеку");
@@ -975,7 +1011,7 @@ public final class DownloadActivity extends NavigationActivity {
                     .setNegativeButton("Отмена",null).setPositiveButton("Удалить",(d,w)->deleteLink(item,erase)).show();break;
             }return true;});p.show();return;
         }
-        PopupMenu popup=new PalettePopupMenu(this,anchor);
+        PopupMenu popup=new PalettePopupMenu(this,anchor).downloadIcons();
         popup.getMenu().add(0,77,0,"Переименовать");
         if(item.ready)popup.getMenu().add(0,81,0,"В архив");
         if(DownloadsRepository.EDGE.equals(item.type)){
@@ -1038,9 +1074,7 @@ public final class DownloadActivity extends NavigationActivity {
         },"edge-export-count").start();
     }
     private void archive(DownloadsRepository.Item item){
-        if(DownloadsRepository.WIFI.equals(item.type)){
-            Toast.makeText(this,"Запись Wi-Fi уже сохраняется в истории загрузок",Toast.LENGTH_SHORT).show();return;
-        }
+        if(DownloadsRepository.WIFI.equals(item.type)&&!item.ready){Toast.makeText(this,"Дождитесь завершения передачи",Toast.LENGTH_SHORT).show();return;}
         if(item.previewOnly){resolvePreview(item,this::archive);return;}
         if(!item.ready&&!item.paused){
             new SwipeDialogs.Builder(this).setTitle("Архивировать незавершённую загрузку?")
@@ -1059,6 +1093,7 @@ public final class DownloadActivity extends NavigationActivity {
         revealedSwipeId="";
         showCachedFilter();
         Toast.makeText(this,"Перемещено в архив · файлы сохранены",Toast.LENGTH_SHORT).show();
+        if(DownloadsRepository.WIFI.equals(item.type))new SwipeDialogs.Builder(this).setTitle("Перемещено в архив").setMessage("Файлы сохранены.").setNegativeButton("Отменить",(d,w)->{DownloadArchiveStore.restore(this,item.id);archiveRevision++;showCachedFilter();}).setPositiveButton("Готово",null).show();
     }
     private boolean pauseForArchive(DownloadsRepository.Item item){
         try{
@@ -1095,7 +1130,7 @@ public final class DownloadActivity extends NavigationActivity {
                     RecyclerView.ViewHolder holder=rv.getChildViewHolder(row);
                     int pos=holder.getBindingAdapterPosition();
                     if(pos<0||pos>=rows.size()||rows.get(pos).item==null)return false;
-                    if(DownloadsRepository.WIFI.equals(rows.get(pos).item.type))return false;
+                    if(DownloadsRepository.WIFI.equals(rows.get(pos).item.type)&&!rows.get(pos).item.ready)return false;
                     LinearLayout itemRoot=(LinearLayout)holder.itemView;
                     if(itemRoot.getChildCount()==0||!(itemRoot.getChildAt(0) instanceof FrameLayout))return false;
                     FrameLayout frame=(FrameLayout)itemRoot.getChildAt(0);

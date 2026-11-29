@@ -29,7 +29,7 @@ final class BrowserTabs {
     private BrowserTabs(){}
     private static final java.util.WeakHashMap<Context,java.lang.ref.WeakReference<HorizontalScrollView>> latest=new java.util.WeakHashMap<>();
     private static final java.util.WeakHashMap<Context,java.lang.ref.WeakReference<View>> panels=new java.util.WeakHashMap<>();
-    private static void redrawPanel(Context c){java.lang.ref.WeakReference<View> ref=panels.get(c);View view=ref==null?null:ref.get();if(view!=null)view.invalidate();}
+    private static void redrawPanel(Context c){java.lang.ref.WeakReference<View> ref=panels.get(c);View view=ref==null?null:ref.get();if(view!=null){view.invalidate();Drawable background=view.getBackground();if(background!=null)background.invalidateSelf();}}
     private static int dp(Context c,int v){return Math.round(c.getResources().getDisplayMetrics().density*v);}
     private static GradientDrawable top(Context c,int color,int radius){
         GradientDrawable shape=new GradientDrawable();shape.setColor(color);
@@ -110,9 +110,18 @@ final class BrowserTabs {
         return scroll;
     }
     static void fixedViewport(Context context,View viewport,View pane){
-        pane.setForeground(null);viewport.setForeground(panelOutline(context,viewport));
-        panels.put(context,new java.lang.ref.WeakReference<>(viewport));
-        viewport.setPadding(0,0,0,dp(context,2));
+        pane.setForeground(null);viewport.setForeground(null);
+        if(viewport instanceof android.widget.FrameLayout){
+            android.widget.FrameLayout frame=(android.widget.FrameLayout)viewport;
+            View overlay=new View(context);overlay.setClickable(false);overlay.setFocusable(false);
+            overlay.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+            overlay.setBackground(panelOutline(context,viewport));
+            frame.addView(overlay,new android.widget.FrameLayout.LayoutParams(-1,-1));
+            panels.put(context,new java.lang.ref.WeakReference<>(overlay));
+            viewport.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob)->overlay.invalidate());
+        }else{viewport.setForeground(panelOutline(context,viewport));panels.put(context,new java.lang.ref.WeakReference<>(viewport));}
+        viewport.setPadding(0,0,0,0);
+        pane.setPadding(dp(context,9),dp(context,10),dp(context,9),dp(context,10));
         viewport.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob)->v.invalidate());
     }
     private static Drawable panelOutline(Context context,View panel){return new Drawable(){

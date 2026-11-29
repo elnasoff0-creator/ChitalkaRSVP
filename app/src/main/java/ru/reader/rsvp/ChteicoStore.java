@@ -55,7 +55,7 @@ public final class ChteicoStore {
         }
         e.remove("fishing_death_choice_pending");return e.commit();
     }
-    private static void resetLife(SharedPreferences.Editor e){long now=System.currentTimeMillis();e.remove("pet_dead").remove("pet_dead_at").remove("pet_hatched_at").remove("last_fed_at").remove("feeding_count").remove("last_hunger_notice_at").remove("last_pet_notice_at").remove("life_paused_at").putLong("pet_created_at",now).putLong("last_app_visit_at",now);}
+    private static void resetLife(SharedPreferences.Editor e){long now=System.currentTimeMillis();e.remove("pending_auto_feed_xp").remove("pet_dead").remove("pet_dead_at").remove("pet_hatched_at").remove("last_fed_at").remove("feeding_count").remove("last_hunger_notice_at").remove("last_pet_notice_at").remove("life_paused_at").putLong("pet_created_at",now).putLong("last_app_visit_at",now);}
     
     public static int branch(Context c){return prefs(c).getInt("branch",UNDECIDED);}    
     public static String stageName(int stage){return stage==DEAD?"Погиб":stage==ADULT?"Чтун":stage==READER?"Чтенец":stage==CHICK?"Чтенчик":"Чтейцо";}
@@ -99,7 +99,7 @@ public final class ChteicoStore {
         if(increment<=0)return;
         SharedPreferences p=prefs(c);SharedPreferences.Editor e=p.edit().putLong("words_advanced",p.getLong("words_advanced",0)+Math.min(400,increment));
         if(acceptsFood(c))e.putLong("food_words",p.getLong("food_words",0)+Math.min(400,increment));
-        e.apply();
+        e.apply();tryAutoFeed(c);
     }
     public static synchronized void tickAudio(Context c,String id,int seconds){
         tick(c,AUDIO,seconds);
@@ -113,7 +113,7 @@ public final class ChteicoStore {
         e.putLong(daily,p.getLong(daily,0)+Math.min(60,seconds));
         if(!p.contains("daily_stats_since"))e.putLong("daily_stats_since",System.currentTimeMillis());
         if(kind==AUDIO&&acceptsFood(c))e.putLong("food_seconds",p.getLong("food_seconds",0)+Math.min(60,seconds));
-        active(p,e);e.apply();
+        active(p,e);e.apply();tryAutoFeed(c);
     }
     public static synchronized boolean completeBook(Context c,String id){return complete(c,"finished_books",id);}    
     public static synchronized boolean completeAudio(Context c,String id){return complete(c,"finished_audio",id);}    
@@ -226,7 +226,17 @@ public final class ChteicoStore {
     public static long foodPages(Context c){SharedPreferences p=prefs(c);return p.getLong("food_words",0)/250+p.getLong("food_fishing",0)/10;}
     public static long foodMinutes(Context c){return prefs(c).getLong("food_seconds",0)/60;}
     public static long foodComics(Context c){return prefs(c).getLong("food_comics",0);}
-    public static synchronized long feed(Context c){
+    public static boolean autoFeedEnabled(Context c){return prefs(c).getBoolean("auto_feed",false);}
+    public static synchronized long tryAutoFeed(Context c){
+        checkLife(c,false);
+        if(!autoFeedEnabled(c)||!enabled(c)||dead(c)||stage(c)==EGG||mood(c)!=ChteicoLifeCycle.Mood.SAD)return 0;
+        long gain=feed(c,true);return gain;
+    }
+    public static synchronized long consumeAutoFeedNotice(Context c){
+        long gain=prefs(c).getLong("pending_auto_feed_xp",0);if(gain>0)prefs(c).edit().remove("pending_auto_feed_xp").commit();return gain;
+    }
+    public static synchronized long feed(Context c){return feed(c,false);}
+    private static long feed(Context c,boolean automatic){
         checkLife(c,false);
         if(!acceptsFood(c)||stage(c)==EGG)return 0;
         SharedPreferences p=prefs(c);long gain=foodPages(c)+foodMinutes(c)+foodComics(c);
@@ -237,9 +247,10 @@ public final class ChteicoStore {
             .putLong("food_words",p.getLong("food_words",0)%250)
             .putLong("food_fishing",p.getLong("food_fishing",0)%10)
             .putLong("food_seconds",p.getLong("food_seconds",0)%60).putLong("food_comics",0);
+        if(automatic)e.putLong("pending_auto_feed_xp",p.getLong("pending_auto_feed_xp",0)+gain);
         if(next>old){e.putInt("stage",next).putInt("pending_intro_stage",next).putInt("pending_stage_up",0);}
         if(!e.commit())return 0;
-        ChteicoNotifications.cancelHunger(c);ChteicoNotifications.schedule(c);return gain;
+        ChteicoNotifications.cancelHunger(c);if(!automatic)ChteicoNotifications.schedule(c);return gain;
     }
     /** Fishing economy is isolated from reading positions and existing books. */
     public static int fishingBait(Context c){return prefs(c).getInt("fishing_bait",10);}
@@ -301,7 +312,7 @@ public final class ChteicoStore {
             e.putInt("fishing_shimmer_count",p.getInt("fishing_shimmer_count",0)+1)
                 .putInt("fishing_shimmer_rarity_"+rarity,p.getInt("fishing_shimmer_rarity_"+rarity,0)+1);
         }
-        e.apply();
+        e.apply();tryAutoFeed(c);
     }
     /** The old-item count retains its legacy preference key so previous catches are preserved. */
     public static synchronized void recordFishingOldCover(Context c){
@@ -351,7 +362,7 @@ public final class ChteicoStore {
             edit.putBoolean(pageKey,true).putInt("fishing_comic_unique_pages",total);
             bait=total%10==0;if(bait)edit.putInt("fishing_bait",p.getInt("fishing_bait",10)+10);
         }
-        edit.apply();return bait;
+        edit.apply();tryAutoFeed(c);return bait;
     }
     public static int comicPages(Context c){SharedPreferences p=prefs(c);return p.getInt("reading_comic_unique_pages",p.getInt("fishing_comic_unique_pages",0));}
     public static boolean developerUnlocked(Context c){return prefs(c).getBoolean("developer_unlocked",false);}    
@@ -419,7 +430,7 @@ public final class ChteicoStore {
     }
     /** Called when MainActivity is first created; the sleep/wake sequence runs at most once per day. */
     public static void markAppLaunch(Context c){
-        checkLife(c,true);
+        checkLife(c,true);tryAutoFeed(c);
         if(!enabled(c)||dead(c))return;
         SharedPreferences p=prefs(c);
         String today=date(System.currentTimeMillis());
@@ -427,7 +438,7 @@ public final class ChteicoStore {
             p.edit().putString("launch_day",today).putBoolean("daily_sleep_pending",true).apply();
     }
     /** Reselect on the next book/audio opening; lifetime statistics remain available. */
-    public static void resetBranch(Context c){if(dead(c))return;prefs(c).edit().putInt("stage",EGG).putInt("branch",UNDECIDED).putInt("egg_units",0).remove("pet_food_xp").remove("food_words").remove("food_seconds").remove("food_fishing").remove("food_comics").remove("pending_intro_stage").putBoolean("pending_hatch",false).putInt("pending_stage_up",0)
+    public static void resetBranch(Context c){if(dead(c))return;prefs(c).edit().remove("pending_auto_feed_xp").putInt("stage",EGG).putInt("branch",UNDECIDED).putInt("egg_units",0).remove("pet_food_xp").remove("food_words").remove("food_seconds").remove("food_fishing").remove("food_comics").remove("pending_intro_stage").putBoolean("pending_hatch",false).putInt("pending_stage_up",0)
         .remove("bubble_seen").remove("bubble_last_id").remove("sleep_day").remove("launch_day").remove("daily_sleep_pending")
         .putLong("branch_marker_classic",prefs(c).getLong("seconds_classic",0))
         .putLong("branch_marker_speed",prefs(c).getLong("seconds_speed",0))

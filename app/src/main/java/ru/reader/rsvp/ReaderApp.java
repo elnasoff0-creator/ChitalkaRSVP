@@ -12,7 +12,7 @@ public final class ReaderApp extends Application {
         EdgeServerClock.initialize(new EdgeClockPreferences(this));
         registerActivityLifecycleCallbacks(new ActivityLifecycleCallbacks(){
             private boolean first=true;
-            @Override public void onActivityCreated(Activity a,Bundle b){ChteicoStore.checkLife(a,true);if(first){first=false;ChteicoNotifications.schedule(a);}SafeSystemBars.install(a);}
+            @Override public void onActivityCreated(Activity a,Bundle b){ChteicoStore.checkLife(a,true);ChteicoStore.tryAutoFeed(a);if(first){first=false;ChteicoNotifications.schedule(a);}SafeSystemBars.install(a);}
             @Override public void onActivityStarted(Activity a){}
             @Override public void onActivityResumed(Activity a){ChteicoStore.markAppLaunch(a); }
             @Override public void onActivityPaused(Activity a){}

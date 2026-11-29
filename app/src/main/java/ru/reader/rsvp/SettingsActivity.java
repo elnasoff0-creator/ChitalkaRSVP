@@ -355,6 +355,7 @@ public class SettingsActivity extends NavigationActivity {
         chteicoSwitch(noticeBox,"Ежедневное напоминание","daily");
         chteicoSwitch(noticeBox,"Напомнить при неактивности","inactive");
         chteicoSwitch(noticeBox,"Оповещать о голоде питомца","hungry_notice");
+        chteicoSwitch(noticeBox,"Автокормление","auto_feed");
         LinearLayout daysRow=new LinearLayout(this);daysRow.setGravity(Gravity.CENTER_VERTICAL);
         TextView daysLabel=text("Дней без чтения или аудио",15,false);
         daysRow.addView(daysLabel,new LinearLayout.LayoutParams(0,-2,1));
@@ -401,8 +402,8 @@ public class SettingsActivity extends NavigationActivity {
         android.widget.Switch sw=new android.widget.Switch(this);sw.setText(label);sw.setTextColor(contrast(bg));sw.setTextSize(15);
         sw.setPadding(dp(4),dp(9),dp(4),dp(9));sw.setChecked(game.getBoolean(key,false));host.addView(sw);
         sw.setOnCheckedChangeListener((view,on)->{
-            game.edit().putBoolean(key,on).apply();ChteicoNotifications.schedule(this);
-            if(on&&android.os.Build.VERSION.SDK_INT>=33&&checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)!=android.content.pm.PackageManager.PERMISSION_GRANTED){
+            game.edit().putBoolean(key,on).apply();if("auto_feed".equals(key)&&on)ChteicoStore.tryAutoFeed(this);ChteicoNotifications.schedule(this);
+            if(on&&!"auto_feed".equals(key)&&android.os.Build.VERSION.SDK_INT>=33&&checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)!=android.content.pm.PackageManager.PERMISSION_GRANTED){
                 requestPermissions(new String[]{android.Manifest.permission.POST_NOTIFICATIONS},721);
             }
         });
@@ -1063,7 +1064,7 @@ public class SettingsActivity extends NavigationActivity {
     }
     private boolean webTransferStopped(){if(WebTransferService.current()==null)return true;android.widget.Toast.makeText(this,"Сначала остановите сервер Wi-Fi",android.widget.Toast.LENGTH_SHORT).show();return false;}
     void drawOnlineSettings(){
-        header("Web Transfer · Передача по Wi-Fi");
+        header("Wi-Fi облако");
         TextView guidance=text("Передача книг через браузер компьютера в той же сети Wi-Fi. Сервер запускается только вручную из раздела «Загрузки»; пароль обязателен.",14,false);
         guidance.setPadding(dp(5),dp(7),dp(5),dp(12));list.addView(guidance);
         list.addView(action("Открыть передачу по Wi-Fi",R.drawable.ic_wifi_transfer,
@@ -1076,7 +1077,7 @@ public class SettingsActivity extends NavigationActivity {
             if(!webTransferStopped())return;
             EditText port=new EditText(this);port.setSingleLine(true);port.setInputType(InputType.TYPE_CLASS_NUMBER);
             port.setHint("1024–65535");port.setText(String.valueOf(configured));
-            new SwipeDialogs.Builder(this).setTitle("Порт Web Transfer").setView(port)
+            new SwipeDialogs.Builder(this).setTitle("Порт Wi-Fi облако").setView(port)
                 .setNegativeButton("Отмена",null).setPositiveButton("Сохранить",(dialog,which)->{
                     if(!webTransferStopped())return;
                     try{int value=Integer.parseInt(port.getText().toString().trim());if(value<1024||value>65535)throw new NumberFormatException();
@@ -1088,7 +1089,7 @@ public class SettingsActivity extends NavigationActivity {
             if(!webTransferStopped())return;
             EditText value=new EditText(this);value.setSingleLine(true);value.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_PASSWORD);
             value.setHint("8–64 символа");
-            new SwipeDialogs.Builder(this).setTitle("Пароль Web Transfer").setView(value).setNegativeButton("Отмена",null).setPositiveButton("Сохранить",(dialog,which)->{
+            new SwipeDialogs.Builder(this).setTitle("Пароль Wi-Fi облако").setView(value).setNegativeButton("Отмена",null).setPositiveButton("Сохранить",(dialog,which)->{
                 if(!webTransferStopped())return;
                 try{WebTransferAuth.setPassword(this,value.getText().toString());android.widget.Toast.makeText(this,"Пароль изменён",android.widget.Toast.LENGTH_SHORT).show();}
                 catch(Exception ex){android.widget.Toast.makeText(this,ex.getMessage(),android.widget.Toast.LENGTH_LONG).show();}
@@ -1097,7 +1098,7 @@ public class SettingsActivity extends NavigationActivity {
         list.addView(action("Сбросить авторизации",()->{if(webTransferStopped()){WebTransferAuth.reset(this);android.widget.Toast.makeText(this,"Авторизации сброшены",android.widget.Toast.LENGTH_SHORT).show();}}));
         list.addView(action("Остановка при простое: "+(WebTransferPrefs.idleMinutes(this)==0?"Только вручную":WebTransferPrefs.idleMinutes(this)+" мин"),()->{
             String[] labels={"5 минут","15 минут","30 минут","Только вручную"};int[] values={5,15,30,0};
-            new SwipeDialogs.Builder(this).setTitle("Таймер простоя Web Transfer")
+            new SwipeDialogs.Builder(this).setTitle("Таймер простоя Wi-Fi облако")
                 .setItems(labels,(dialog,n)->{prefs.edit().putInt(WebTransferPrefs.TIMEOUT,values[n]).apply();draw();})
                 .setNegativeButton("Отмена",null).show();
         }));

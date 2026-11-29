@@ -58,7 +58,7 @@ public final class WebTransferActivity extends NavigationActivity {
         content.setOrientation(LinearLayout.VERTICAL);content.setBackgroundColor(bg);
         content.setPadding(dp(16),dp(5),dp(16),dp(12));setContentView(content);
         SafeSystemBars.matchBackground(this,bg);
-        AppToolbar.add(this,content,"Передача по Wi-Fi");
+        AppToolbar.add(this,content,"Wi-Fi облако");
         LinearLayout toolbar=(LinearLayout)content.getChildAt(0);
         start=action(R.drawable.ic_web_server_start,"Запустить сервер Wi-Fi");
         GradientDrawable accent=surface();accent.setColor(UiColorScheme.accent(this));start.setBackground(accent);
@@ -66,10 +66,10 @@ public final class WebTransferActivity extends NavigationActivity {
         indicator=new WebTransferIndicator(this);
         toolbar.addView(start,new LinearLayout.LayoutParams(dp(44),dp(44)));
         start.setOnClickListener(v->toggleServer());
-        ImageView help=action(R.drawable.ic_info_help,"Справка: Передача книг по Wi-Fi");
+        ImageView help=action(R.drawable.ic_info_help,"Справка: Wi-Fi облако");
         LinearLayout.LayoutParams hp=new LinearLayout.LayoutParams(dp(44),dp(44));hp.leftMargin=dp(6);
         toolbar.addView(help,hp);help.setOnClickListener(v->startActivity(
-            new Intent(this,ActivityInfo.class).putExtra("help_section","Передача книг по Wi-Fi")));
+            new Intent(this,ActivityInfo.class).putExtra("help_section","Wi-Fi облако")));
 
         ScrollView scroll=new ScrollView(this);scroll.setFillViewport(false);
         content.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));
@@ -95,7 +95,7 @@ public final class WebTransferActivity extends NavigationActivity {
         reveal=text("Показать",13,true);reveal.setPadding(dp(6),dp(12),dp(6),dp(12));passwordRow.addView(reveal);
         reveal.setOnClickListener(v->{passwordVisible=!passwordVisible;reveal.setText(passwordVisible?"Скрыть":"Показать");refresh();});
         ImageView copyPassword=action(R.drawable.ic_web_copy_address,"Копировать пароль");passwordRow.addView(copyPassword,new LinearLayout.LayoutParams(dp(44),dp(44)));
-        copyPassword.setOnClickListener(v->{try{((ClipboardManager)getSystemService(CLIPBOARD_SERVICE)).setPrimaryClip(ClipData.newPlainText("Пароль Web Transfer",WebTransferAuth.password(this)));Toast.makeText(this,"Пароль скопирован",Toast.LENGTH_SHORT).show();}catch(Exception ex){Toast.makeText(this,"Пароль недоступен",Toast.LENGTH_SHORT).show();}});
+        copyPassword.setOnClickListener(v->{try{((ClipboardManager)getSystemService(CLIPBOARD_SERVICE)).setPrimaryClip(ClipData.newPlainText("Пароль Wi-Fi облако",WebTransferAuth.password(this)));Toast.makeText(this,"Пароль скопирован",Toast.LENGTH_SHORT).show();}catch(Exception ex){Toast.makeText(this,"Пароль недоступен",Toast.LENGTH_SHORT).show();}});
         qr=new ImageView(this);qr.setContentDescription("QR-код адреса локального сервера");
         qr.setAdjustViewBounds(true);qr.setBackgroundColor(Color.WHITE);
         LinearLayout.LayoutParams q=new LinearLayout.LayoutParams(dp(210),dp(210));
@@ -136,7 +136,7 @@ public final class WebTransferActivity extends NavigationActivity {
         WebTransferServer server=WebTransferService.current();
         if(server==null){Toast.makeText(this,"Сначала запустите сервер",Toast.LENGTH_SHORT).show();return;}
         ((ClipboardManager)getSystemService(CLIPBOARD_SERVICE)).setPrimaryClip(
-            ClipData.newPlainText("Адрес Web Transfer",server.address()));
+            ClipData.newPlainText("Адрес Wi-Fi облако",server.address()));
         Toast.makeText(this,"Адрес скопирован",Toast.LENGTH_SHORT).show();
     }
     private void toggleServer(){

@@ -52,7 +52,7 @@ final class WebTransferDashboard {
         SharedPreferences p=ChteicoStore.prefs(c);JSONArray library=new JSONArray(),history=new JSONArray(),awards=new JSONArray(),days=new JSONArray();
         int books=0,audio=0,comics=0;
         for(Item item:items(c)){library.put(item.json());if(item.kind.equals("book"))books++;else if(item.kind.equals("audio"))audio++;else comics++;}
-        for(WebTransferDownloadStore.Entry e:WebTransferDownloadStore.all(c))history.put(new JSONObject().put("name",e.name).put("state",e.state).put("received",e.received).put("total",e.total).put("fileCount",e.fileCount).put("updated",e.updated));
+        for(WebTransferDownloadStore.Entry e:WebTransferDownloadStore.all(c))history.put(new JSONObject().put("name",e.displayName.isEmpty()?e.name:e.displayName).put("state",e.state).put("received",e.received).put("total",e.total).put("fileCount",e.fileCount).put("updated",e.updated));
         int finished=p.getInt("finished_books_count",0),listened=p.getInt("finished_audio_count",0),streak=p.getInt("best_streak",0);
         if(finished>0)awards.put("Первая книга");if(listened>0)awards.put("Первая аудиокнига");if(streak>=7)awards.put("Серия 7 дней");if(finished>=10)awards.put("10 прочитанных книг");if(listened>=10)awards.put("10 аудиокниг");if(streak>=30)awards.put("30 дней подряд");
         long since=p.getLong("daily_stats_since",0);SimpleDateFormat key=new SimpleDateFormat("yyyyMMdd",Locale.ROOT),label=new SimpleDateFormat("dd.MM",Locale.ROOT);

@@ -44,6 +44,7 @@ final class SafeDownloadTransfer {
     }
     static Result copy(Context ctx,DownloadsRepository.Item item,Uri targetUri)throws Exception {
         if(item.running)throw new IOException("Сначала поставьте загрузку на паузу");
+        if(DownloadsRepository.WIFI.equals(item.type))return WifiDownloadActions.move(ctx,item.id,targetUri);
         if((DownloadsRepository.AUDIO.equals(item.type)||DownloadsRepository.LINK.equals(item.type))&&!item.ready)
             throw new IOException("Аудиозагрузку или загрузку по ссылке нужно завершить до переноса, чтобы новые файлы не попадали в старую папку");
         DocumentFile root=DocumentFile.fromTreeUri(ctx,targetUri);

@@ -29,7 +29,7 @@ public final class ChteicoNotifications extends BroadcastReceiver {
         ChteicoStore.checkLife(c,false);
         android.content.SharedPreferences p=ChteicoStore.prefs(c);
         if(!ChteicoStore.enabled(c)||ChteicoStore.dead(c)){cancelHunger(c);return;}
-        if(p.getBoolean("hungry_notice",false))manager.setInexactRepeating(AlarmManager.RTC_WAKEUP,System.currentTimeMillis()+3600000L,3600000L,hungerAlarm(c));
+        if(p.getBoolean("hungry_notice",false)||ChteicoStore.autoFeedEnabled(c))manager.setInexactRepeating(AlarmManager.RTC_WAKEUP,System.currentTimeMillis()+3600000L,3600000L,hungerAlarm(c));
         else cancelHunger(c);
         if(!(p.getBoolean("daily",false)||p.getBoolean("inactive",false)))return;
         int hour=p.getInt("reminder_hour",19);
@@ -56,6 +56,7 @@ public final class ChteicoNotifications extends BroadcastReceiver {
         if(!ChteicoStore.enabled(c)||ChteicoStore.dead(c)){schedule(c);cancelHunger(c);return;}
         android.content.SharedPreferences p=ChteicoStore.prefs(c);long last=p.getLong("last_active",0),now=System.currentTimeMillis();
         if(intent!=null&&HUNGER.equals(intent.getAction())){
+            if(ChteicoStore.tryAutoFeed(c)>0)return;
             if(!p.getBoolean("hungry_notice",false)||ChteicoStore.stage(c)==ChteicoStore.EGG||!canNotify(c))return;
             long interval=ChteicoLifeCycle.reminderInterval(now,p.getLong("last_fed_at",now));
             int hour=Calendar.getInstance().get(Calendar.HOUR_OF_DAY),preferred=Math.max(8,Math.min(21,p.getInt("reminder_hour",19)));
@@ -64,7 +65,7 @@ public final class ChteicoNotifications extends BroadcastReceiver {
             if(interval==ChteicoLifeCycle.DAY&&!nearPreferred)return;
             long previous=p.getLong("last_hunger_notice_at",0);
             if(now-previous<interval||now-p.getLong("last_pet_notice_at",0)<3600000L)return;
-            notifyPet(c,ChteicoStore.petName(c)+" проголодался",ChteicoStore.foodPages(c)+ChteicoStore.foodMinutes(c)+ChteicoStore.foodComics(c)>0?"У вас есть накопленные ресурсы. Можно покормить питомца.":"Почитаем или послушаем историю, чтобы накопить пищу?",726);
+            notifyPet(c,ChteicoStore.petName(c)+(previous==0?" проголодался":" грустит"),ChteicoStore.foodPages(c)+ChteicoStore.foodMinutes(c)+ChteicoStore.foodComics(c)>0?"У вас есть накопленные ресурсы. Можно покормить питомца.":"Почитаем или послушаем историю, чтобы накопить пищу?",726);
             p.edit().putLong("last_hunger_notice_at",now).apply();return;
         }
         if(now-p.getLong("last_pet_notice_at",0)<3600000L)return;

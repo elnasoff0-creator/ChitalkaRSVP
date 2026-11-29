@@ -19,7 +19,7 @@ class ChteicoStore{static SharedPreferences prefs(Context c){return new SharedPr
 class BookTitleStore{static final String TEXT="text";static String title(Context c,String kind,String id,String name){return name;}}
 class AudioLibrary{static class Book{String id="private:uri",name="Audio",coverUri="";ArrayList<String> uris=new ArrayList<>();}static ArrayList<Book> load(Context c){return new ArrayList<>(Arrays.asList(new Book()));}}
 class ComicLibrary{static class Comic{String uri="private:comic",title="Comic";int chapterTotal=1,chapter=0,page=0,scroll=0;int progressPercent(){return -1;}String compactProgress(){return "Стр. 1";}}static ArrayList<Comic> list(Context c){return new ArrayList<>(Arrays.asList(new Comic()));}}
-class WebTransferDownloadStore{static class Entry{String name="File",state="done";long received=10,total=10,updated=1;int fileCount=1;}static ArrayList<Entry> all(Context c){return new ArrayList<>(Arrays.asList(new Entry()));}}
+class WebTransferDownloadStore{static class Entry{String name="File",displayName="",state="done";long received=10,total=10,updated=1;int fileCount=1;}static ArrayList<Entry> all(Context c){return new ArrayList<>(Arrays.asList(new Entry()));}}
 class AudiobookCoverStore{static String localUri(Context c,String id){return "";}}
 class ComicCovers{static android.graphics.Bitmap cover(Context c,ComicLibrary.Comic b)throws Exception{return null;}}
 class HtmlFolderLibrary{static byte[] coverBytes(Context c,String uri){return null;}}

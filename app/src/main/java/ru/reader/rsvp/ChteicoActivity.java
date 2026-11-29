@@ -386,7 +386,7 @@ public final class ChteicoActivity extends NavigationActivity {
         addGameStatistics();
     }
     private void show(){
-        ChteicoStore.checkLife(this,false);fishingEntryFrame=null;
+        ChteicoStore.checkLife(this,false);ChteicoStore.tryAutoFeed(this);fishingEntryFrame=null;
         if(sleepAnimation!=null){ui.removeCallbacks(sleepAnimation);sleepAnimation=null;}
         if(pendingSpeechHide!=null){ui.removeCallbacks(pendingSpeechHide);pendingSpeechHide=null;}
         if(speechContainer!=null)speechContainer.animate().cancel();
@@ -431,7 +431,7 @@ public final class ChteicoActivity extends NavigationActivity {
         hero.addView(nameRow);gap(hero,8);
         if(stage!=ChteicoStore.EGG){
             TextView moodLabel=text(stage==ChteicoStore.DEAD?"Статус: погиб":"Настроение: "+ChteicoStore.moodName(this),13,false);hero.addView(moodLabel);gap(hero,5);
-            if(stage!=ChteicoStore.DEAD){moodLabel.post(new Runnable(){public void run(){if(!moodLabel.isAttachedToWindow())return;ChteicoStore.checkLife(ChteicoActivity.this,false);if(ChteicoStore.dead(ChteicoActivity.this)){show();return;}moodLabel.setText("Настроение: "+ChteicoStore.moodName(ChteicoActivity.this));moodLabel.postDelayed(this,30000);}});}
+            if(stage!=ChteicoStore.DEAD){moodLabel.post(new Runnable(){public void run(){if(!moodLabel.isAttachedToWindow())return;ChteicoStore.checkLife(ChteicoActivity.this,false);ChteicoStore.tryAutoFeed(ChteicoActivity.this);if(activeMiniGame==null&&ChteicoStore.prefs(ChteicoActivity.this).getLong("pending_auto_feed_xp",0)>0){show();return;}if(activeMiniGame==null&&ChteicoStore.dead(ChteicoActivity.this)){show();return;}moodLabel.setText("Настроение: "+ChteicoStore.moodName(ChteicoActivity.this));moodLabel.postDelayed(this,30000);}});}
         }
         FrameLayout petFrame=new FrameLayout(this);petSpeechFrame=petFrame;fishingEntryFrame=petFrame;
         // Keep the original 248x247dp pet; reclaim unused speech space above it.
@@ -519,7 +519,8 @@ public final class ChteicoActivity extends NavigationActivity {
             stat(row,"Страницы",Long.toString(ChteicoStore.foodPages(this)));
             stat(row,"Аудио · мин",Long.toString(ChteicoStore.foodMinutes(this)));
             stat(row,"Манга · стр",Long.toString(ChteicoStore.foodComics(this)));
-            food.addView(row);gap(food,8);
+            food.addView(row);
+            if(!ChteicoStore.autoFeedEnabled(this)){gap(food,8);
             View feed=button("Покормить",()->{
                 long gain=ChteicoStore.feed(this);if(gain<=0)return;
                 ChteicoEmotions.wake();show();pet.setSleeping(false);
@@ -527,7 +528,8 @@ public final class ChteicoActivity extends NavigationActivity {
                 showSpeech(ChteicoEmotions.stroke(this)+" +"+gain+" XP",4200);
             });
             feed.setEnabled(ChteicoStore.foodPages(this)+ChteicoStore.foodMinutes(this)+ChteicoStore.foodComics(this)>0);
-            food.addView(feed);
+            food.addView(feed);}
+            long autoGain=ChteicoStore.consumeAutoFeedNotice(this);if(autoGain>0){final long earned=autoGain;hero.post(()->{if(hero.isAttachedToWindow()){ChteicoEmotions.wake();pet.setSleeping(false);pet.animate().translationY(-dp(8)).setDuration(250).withEndAction(()->pet.animate().translationY(0).setDuration(250).start()).start();showSpeech(ChteicoEmotions.stroke(this)+" +"+earned+" XP",4200);}});}
         }
         gap(hero,12);
         progressBar=new ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal);progressBar.setMax(100);progressBar.setProgress(ChteicoStore.progress(this));
