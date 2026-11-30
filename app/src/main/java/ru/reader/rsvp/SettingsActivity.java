@@ -152,6 +152,11 @@ public class SettingsActivity extends NavigationActivity {
         if(currentTab==2){drawAudioSettings();return;}
         if(currentTab==3){drawOnlineSettings();return;}
         if(currentTab==4){drawChteicoSettings();return;}
+        header("Кэш веб-страниц");
+        settingSwitch("Автоматическая очистка","web_cache_auto",true);
+        list.addView(action("Срок хранения: "+prefs.getInt("web_cache_days",7)+" дн.",()->new SwipeDialogs.Builder(this).setTitle("Срок хранения").setItems(new String[]{"1 день","3 дня","7 дней","30 дней"},(d,w)->{prefs.edit().putInt("web_cache_days",new int[]{1,3,7,30}[w]).apply();draw();}).show()));
+        list.addView(action("Размер кэша: "+prefs.getInt("web_cache_mb",250)+" МБ",()->new SwipeDialogs.Builder(this).setTitle("Размер кэша").setItems(new String[]{"100 МБ","250 МБ","500 МБ","1 ГБ"},(d,w)->{prefs.edit().putInt("web_cache_mb",new int[]{100,250,500,1024}[w]).apply();draw();}).show()));
+        list.addView(action("Очистить кэш веб-страниц",R.drawable.ic_download_action_trash,()->new SwipeDialogs.Builder(this).setTitle("Очистить кэш веб-страниц?").setMessage("Сохранённые страницы и активные задания не затрагиваются.").setNegativeButton("Отмена",null).setPositiveButton("Очистить",(d,w)->new Thread(()->{WebPageImporter.cleanCache(getApplicationContext(),true);runOnUiThread(()->android.widget.Toast.makeText(this,"Очистка завершена. Активные задания сохранены.",android.widget.Toast.LENGTH_SHORT).show());},"web-cache-clean").start()).show()));
         headerWithHelp("Редактирование меню");
         settingSwitch("Редактирование долгим нажатием",MenuEditPrefs.LONG_PRESS,false);
         gap(4);

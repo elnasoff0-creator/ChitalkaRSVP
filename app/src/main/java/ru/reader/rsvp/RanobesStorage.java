@@ -184,16 +184,16 @@ final class RanobesStorage {
     }
     static synchronized void deleteSeries(Context c,String key)throws Exception{
         if(!validKey(key))throw new IOException("Неизвестная книга Ranobes");
-        String uri=bookUri(c,key);String recorded=c.getSharedPreferences(PUBLISHED,0).getString(key,"");
+        String uri=bookUri(c,key);String recorded=c.getSharedPreferences(PUBLISHED,0).getString(key,"");boolean deletedRecorded=false;
         String tree=c.getSharedPreferences("reader",0).getString(DownloadFolderPicker.BOOK,"");
         if(!tree.isEmpty()){
             DocumentFile root=DocumentFile.fromTreeUri(c,Uri.parse(tree));
             if(root==null||!root.isDirectory())throw new IOException("Нет доступа к папке книг");
             DocumentFile dir=root.findFile(safeOutputDir(key));
-            if(dir!=null){for(String name:new String[]{"book.html","book.json","cover.jpg"}){DocumentFile f=dir.findFile(name);if(f!=null&&f.isFile()&&!f.delete())throw new IOException("Не удалось удалить "+name);}
+            if(dir!=null){for(String name:new String[]{"book.html","book.json","cover.jpg"}){DocumentFile f=dir.findFile(name);if(f!=null&&f.isFile()){boolean same=recorded.equals(f.getUri().toString());if(!f.delete()||f.exists())throw new IOException("Не удалось удалить "+name);if(same)deletedRecorded=true;}}
                 DocumentFile chapters=dir.findFile("chapters");if(chapters!=null&&chapters.isDirectory())for(Job job:jobs(c,key)){DocumentFile f=chapters.findFile("chapter_"+job.chapterId+".html");if(f!=null&&f.isFile()&&!f.delete())throw new IOException("Не удалось удалить главу");}}
         }
-        if(!recorded.isEmpty())LibraryDelete.deleteFile(c,recorded);
+        if(!recorded.isEmpty()&&!deletedRecorded)LibraryDelete.deleteFile(c,recorded);
         LibraryDelete.deleteTree(folder(c,key));
         JSONArray keep=new JSONArray();for(Job job:jobs(c))if(!key.equals(job.sourceKey()))keep.put(job.json());
         android.content.SharedPreferences prefs=c.getSharedPreferences("reader",0);

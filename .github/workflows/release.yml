@@ -58,6 +58,8 @@ jobs:
           bash qa/check_java_syntax.sh
           python3 qa/check_v201_contracts.py
           bash qa/test_download_operation_201.sh
+          bash qa/test_reader_log_feature.sh
+          python3 qa/check_v202_contracts.py
           python3 qa/check_v199_contracts.py
           python3 qa/check_drawable_duplicates_200.py
           bash qa/test_universal_media_200.sh

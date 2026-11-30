@@ -46,7 +46,8 @@ public final class EdgeFullBookService extends Service {
     private static volatile EdgeFullBookService current;
     static void pauseForMutation(Context c,String uri)throws Exception{
         EdgeFullBookService s=current;
-        if(s!=null){s.commandLane.submit(()->s.applyCommand(new Intent().setAction(PAUSE).putExtra(EXTRA_URI,uri))).get(15,java.util.concurrent.TimeUnit.SECONDS);}
+        if(EdgeFullBookStore.find(c,uri,"")==null&&(s==null||!uri.equals(s.synthesizingUri)))return;
+        if(s!=null){if(uri.equals(s.synthesizingUri)){EdgeTtsClient client=s.currentClient;if(client!=null)client.cancel();}s.commandLane.submit(()->s.applyCommand(new Intent().setAction(PAUSE).putExtra(EXTRA_URI,uri))).get(15,java.util.concurrent.TimeUnit.SECONDS);}
         else for(EdgeFullBookStore.Job job:EdgeFullBookStore.list(c))if(uri.equals(job.uri))EdgeFullBookStore.pauseAll(job);
     }
     static boolean isServiceAlive(){return serviceAlive;}

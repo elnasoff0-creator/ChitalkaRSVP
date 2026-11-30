@@ -27,7 +27,8 @@ import java.util.function.Consumer;
 final class ReaderDiagnosticLog {
     private static final String CURRENT="prochitalka_log_0.txt";
     private static final String PREVIOUS="prochitalka_log_1.txt";
-    private static final int MAX_BYTES=512*1024;
+    private static final int MAX_BYTES=2*1024*1024;
+    private static final int FILE_COUNT=5;
     private static final int MAX_VIEW_CHARS=420_000;
     private static volatile File folder;
     private static final ExecutorService IO=Executors.newSingleThreadExecutor(r->{
@@ -47,23 +48,24 @@ final class ReaderDiagnosticLog {
         if(target==null)return;
         // Inputs MUST be pre-sanitized constant event names and numeric diagnostics.
         // A defensive filter prevents accidental credential or raw URL disclosure.
-        String c=clean(component,40),d=clean(description,240);
+        String c=clean(component,40),d=clean(description,480);
+        final long eventAt=System.currentTimeMillis();
         IO.execute(()->{
             try{
                 if(!target.exists()&&!target.mkdirs())return;
                 File now=new File(target,CURRENT);
-                String line=new SimpleDateFormat("yyyy-MM-dd HH:mm:ss.SSS",Locale.US).format(new Date())
-                    +" | "+c+" | "+d+"\n";
+                String line=new SimpleDateFormat("yyyy-MM-dd HH:mm:ss.SSS",Locale.US).format(new Date(eventAt))
+                    +" | "+level(d)+" | "+c+" | "+d+"\n";
                 if(now.exists() && now.length()+line.getBytes(StandardCharsets.UTF_8).length>MAX_BYTES){
-                    File previous=new File(target,PREVIOUS);
-                    if(previous.exists())previous.delete();
-                    if(!now.renameTo(previous))now.delete();
+                    for(int i=FILE_COUNT-1;i>0;i--){File dest=segment(target,i),src=segment(target,i-1);if(dest.exists()&&!dest.delete())throw new IOException("rotation delete");if(src.exists()&&!src.renameTo(dest))throw new IOException("rotation rename");}
                 }
                 try(BufferedWriter writer=new BufferedWriter(new OutputStreamWriter(
                     new FileOutputStream(now,true),StandardCharsets.UTF_8))){writer.write(line);}
             }catch(Exception e){Log.w("ReaderDiagnosticLog","Log I/O failed ("+e.getClass().getSimpleName()+")");}
         });
     }
+    private static File segment(File folder,int i){return new File(folder,"prochitalka_log_"+i+".txt");}
+    static String level(String value){String v=value.toUpperCase(Locale.ROOT);if(v.matches(".*(?:ERROR|FAILED|EXCEPTION|FAILURE).*"))return "ERROR";if(v.matches(".*(?:WARN|TIMEOUT|STALLED).*"))return "WARN";return "INFO";}
     /** Do not export private request headers, raw URLs, or user text in the log. */
     private static String clean(String value,int max){
         if(value==null)return "";
@@ -86,8 +88,8 @@ final class ReaderDiagnosticLog {
     }
     static void clear(Runnable complete){
         IO.execute(()->{
-            if(folder!=null){new File(folder,CURRENT).delete();new File(folder,PREVIOUS).delete();
-                new File(folder,"prochitalka_log_export.txt").delete();}
+            if(folder!=null){for(int i=0;i<FILE_COUNT;i++)segment(folder,i).delete();
+                File[] exports=folder.listFiles(f->f.getName().startsWith("PROChitalka-v")||f.getName().equals("prochitalka_log_export.txt"));if(exports!=null)for(File f:exports)f.delete();}
             MAIN.post(complete);
         });
     }
@@ -96,12 +98,15 @@ final class ReaderDiagnosticLog {
             File output=null;
             try{
                 if(folder!=null && (folder.exists()||folder.mkdirs())){
-                    output=new File(folder,"prochitalka_log_export.txt");
+                    String stamp=new SimpleDateFormat("yyyy-MM-dd_HH-mm-ss-SSS",Locale.US).format(new Date());
+                    output=new File(folder,"PROChitalka-v1.11.202-log-"+stamp+".txt");
+                    File[] prior=folder.listFiles(f->f.getName().startsWith("PROChitalka-v"));if(prior!=null){java.util.Arrays.sort(prior,(a,b)->Long.compare(b.lastModified(),a.lastModified()));for(int i=4;i<prior.length;i++)prior[i].delete();}
                     try(BufferedWriter w=new BufferedWriter(new OutputStreamWriter(
                         new FileOutputStream(output,false),StandardCharsets.UTF_8))){
                         w.write("ПРОЧиталка · диагностический журнал (локальные события)\n");
                         w.write("Без исходного текста книг и учётных данных.\n\n");
-                        w.write(readAll(MAX_BYTES*2+4096));
+                        w.write("Версия: 1.11.202-beta\nДата экспорта: "+new SimpleDateFormat("yyyy-MM-dd HH:mm:ss.SSS Z",Locale.US).format(new Date())+"\nПоследние события сверху.\n\n");
+                        w.write(readAll(MAX_BYTES*FILE_COUNT+4096));
                     }
                 }
             }catch(Exception e){output=null;Log.w("ReaderDiagnosticLog","Export I/O failed");}
@@ -113,18 +118,12 @@ final class ReaderDiagnosticLog {
         File dir=folder;
         if(dir==null)return "Журнал ещё не создан.";
         StringBuilder sb=new StringBuilder();
-        for(String name:new String[]{PREVIOUS,CURRENT}){
-            File f=new File(dir,name);
-            if(!f.isFile())continue;
-            try(BufferedReader r=new BufferedReader(new InputStreamReader(
-                new FileInputStream(f),StandardCharsets.UTF_8))){
-                String line;
-                while((line=r.readLine())!=null){sb.append(line).append('\n');}
-            }
+        for(int i=0;i<FILE_COUNT;i++){
+            File f=segment(dir,i);if(!f.isFile())continue;
+            java.util.ArrayList<String> lines=new java.util.ArrayList<>();
+            try(BufferedReader reader=new BufferedReader(new InputStreamReader(new FileInputStream(f),StandardCharsets.UTF_8))){String line;while((line=reader.readLine())!=null)lines.add(line);}
+            for(int n=lines.size()-1;n>=0;n--){String line=lines.get(n);if(sb.length()+line.length()+1>limit)return sb.toString();sb.append(line).append('\n');}
         }
-        if(sb.length()==0)return "Событий пока нет. Запустите Edge TTS и обновите журнал.";
-        if(sb.length()>limit)return "… показаны последние события (полный журнал доступен через «Поделиться») …\n\n"+
-            sb.substring(sb.length()-limit);
-        return sb.toString();
+        return sb.length()==0?"Событий пока нет.":sb.toString();
     }
 }

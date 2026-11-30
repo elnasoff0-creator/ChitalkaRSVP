@@ -1046,12 +1046,18 @@ public final class DownloadActivity extends NavigationActivity {
     private void archive(DownloadsRepository.Item item){
         if(item.previewOnly){resolvePreview(item,this::archive);return;}
         Runnable action=()->runMutation(item,()->{
-            DownloadsRepository.Item latest=DownloadsRepository.loadOne(this,item.id);if(latest==null)throw new java.io.IOException("Задание не найдено");
+            DownloadsRepository.Item latest;
+            if(DownloadsRepository.EDGE.equals(item.type)&&WebPageImporter.temporary(this,item.bookUri)&&!item.ready){
+                String saved=WebPageImporter.saveLocal(this,item.bookUri,item.title);
+                latest=DownloadsRepository.webMutation(this,saved);latest.title=item.title;latest.sourceTitle=item.sourceTitle;latest.description=item.description;latest.ready=item.ready;
+                DownloadArchiveStore.removedFiles(this,item.id);
+            }else latest=DownloadsRepository.loadOne(this,item.id);
+            if(latest==null)throw new java.io.IOException("Задание не найдено");
             latest.running=false;latest.paused=true;
             if(!DownloadArchiveStore.archive(getApplicationContext(),latest))throw new java.io.IOException("Не удалось сохранить запись архива");
         },()->{archiveRevision++;revealedSwipeId="";showCachedFilter();Toast.makeText(this,"Перемещено в архив · файлы сохранены",Toast.LENGTH_SHORT).show();});
         if(!item.ready)new SwipeDialogs.Builder(this).setTitle("Архивировать незавершённую загрузку?")
-            .setMessage("Связанные процессы будут остановлены. Скачанные файлы сохранятся.")
+            .setMessage("Связанные процессы будут остановлены. Скачанные файлы сохранятся."+(DownloadsRepository.EDGE.equals(item.type)&&WebPageImporter.temporary(this,item.bookUri)?" Временная веб-страница будет сохранена локально для восстановления.":""))
             .setNegativeButton("Отмена",null).setPositiveButton("В архив",(d,w)->action.run()).show();
         else action.run();
     }

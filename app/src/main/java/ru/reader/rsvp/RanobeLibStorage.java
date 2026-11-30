@@ -439,14 +439,23 @@ final class RanobeLibStorage {
             prefs.edit().putString("library",updated.toString()).commit();
         }catch(Exception error){android.util.Log.e("RanobeLibStorage","Library registration",error);}
     }
-    static synchronized void deleteSeries(Context c,String slug){
-        ArrayList<Job> remaining=new ArrayList<>();for(Job j:jobs(c))if(!slug.equals(j.slug))remaining.add(j);saveJobs(c,remaining);
-        String uri=bookUri(c,slug);try{org.json.JSONArray source=new org.json.JSONArray(c.getSharedPreferences("reader",0).getString("library","[]"));org.json.JSONArray next=new org.json.JSONArray();for(int i=0;i<source.length();i++){JSONObject o=source.optJSONObject(i);if(o!=null&&!uri.equals(o.optString("uri")))next.put(o);}c.getSharedPreferences("reader",0).edit().putString("library",next.toString()).commit();}catch(Exception ignored){}
-        DocumentFile remote=externalDir(c,slug);
-        if(remote!=null)remote.delete();
-        c.getSharedPreferences("ranobelib_external_v158",0).edit().remove(slug).remove(slug+":root").remove(slug+":name").commit();
-        deleteRecursive(folder(c,slug));
-        DownloadChangeBus.publish("ranobe:"+slug);
+    static synchronized void deleteSeries(Context c,String slug)throws Exception{
+        String id=DownloadOperationCoordinator.token(slug);
+        ReaderDiagnosticLog.event("FILE_DELETE","START provider=ranobelib work="+id);
+        try{
+            String uri=bookUri(c,slug);
+            android.content.SharedPreferences ext=c.getSharedPreferences("ranobelib_external_v158",0);
+            DocumentFile remote=externalDir(c,slug);
+            if(remote==null&&(!ext.getString(slug,"").isEmpty()||!ext.getString(slug+":root","").isEmpty()))throw new IOException("Нет доступа к папке RanobeLIB");
+            if(remote!=null&&(!remote.isDirectory()||!remote.canWrite()||!remote.delete()||remote.exists()))throw new IOException("Не удалось удалить папку RanobeLIB");
+            LibraryDelete.deleteTree(folder(c,slug));
+            if(!ext.edit().remove(slug).remove(slug+":root").remove(slug+":name").commit())throw new IOException("Не сохранены метаданные RanobeLIB");
+            ArrayList<Job> remaining=new ArrayList<>();for(Job j:jobs(c))if(!slug.equals(j.slug))remaining.add(j);saveJobs(c,remaining);
+            android.content.SharedPreferences prefs=c.getSharedPreferences("reader",0);
+            org.json.JSONArray source=new org.json.JSONArray(prefs.getString("library","[]"));org.json.JSONArray next=new org.json.JSONArray();for(int i=0;i<source.length();i++){JSONObject o=source.optJSONObject(i);if(o!=null&&!uri.equals(o.optString("uri")))next.put(o);}
+            if(!prefs.edit().putString("library",next.toString()).commit())throw new IOException("Не сохранена библиотека");
+            DownloadChangeBus.publish("ranobe:"+slug);
+            ReaderDiagnosticLog.event("FILE_DELETE","COMPLETE provider=ranobelib work="+id);
+        }catch(Exception e){ReaderDiagnosticLog.event("FILE_DELETE","ERROR provider=ranobelib work="+id+" type="+e.getClass().getSimpleName());throw e;}
     }
-    private static void deleteRecursive(File f){if(f.isDirectory()){File[] children=f.listFiles();if(children!=null)for(File child:children)deleteRecursive(child);}f.delete();}
 }

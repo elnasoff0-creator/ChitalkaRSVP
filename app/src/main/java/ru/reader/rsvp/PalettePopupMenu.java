@@ -41,6 +41,7 @@ final class PalettePopupMenu extends PopupMenu {
             case "Убрать из библиотеки": case "Убрать из списка": return R.drawable.ic_download_action_list_minus;
             case "Удалить полностью": case "Удалить скачанные файлы": return R.drawable.ic_download_action_trash;
             case "Изменить обложку": return R.drawable.ic_drawer_comic;
+            case "Сохранить локально": return R.drawable.ic_save_local;
             case "Открыть оригинал в браузере": return R.drawable.ic_import_link;
             case "Wi-Fi облако": return R.drawable.ic_wifi_transfer;
             default:return 0;
@@ -92,7 +93,7 @@ final class PalettePopupMenu extends PopupMenu {
             TextView entry=new TextView(context);entry.setText(item.getTitle());entry.setTextColor(fg);
             if(downloadIcons){int iconId=actionIcon(item.getTitle().toString());
                 if(iconId!=0){android.graphics.drawable.Drawable icon=context.getDrawable(iconId).mutate();
-                    int color=iconId==R.drawable.ic_download_action_trash?0xffba4840:fg;
+                    int color=iconId==R.drawable.ic_download_action_trash?0xffba4840:iconId==R.drawable.ic_save_local?UiColorScheme.success(context):fg;
                     icon.setTint(color);icon.setBounds(0,0,dp(19),dp(19));entry.setCompoundDrawables(icon,null,null,null);entry.setCompoundDrawablePadding(dp(12));entry.setTextColor(color);}}
             entry.setTextSize(15);entry.setGravity(Gravity.CENTER_VERTICAL);
             entry.setPadding(dp(15),dp(9),dp(15),dp(9));

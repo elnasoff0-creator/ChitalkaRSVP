@@ -1,0 +1,114 @@
+=== bash qa/check_java_syntax.sh
+PASS: parsed 247 Java files (syntax only, no Android type checks)
+EXIT=0
+=== python3 qa/check_v202_contracts.py
+PASS: v202 structural contracts; runtime not implied
+EXIT=0
+=== bash qa/test_download_operation_201.sh
+PASS: per-job write barrier, waits for writer, isolated jobs, duplicate mutation rejected, unlock on exception (provider stubs)
+EXIT=0
+=== bash qa/test_reader_log_feature.sh
+PASS: local diagnostic log persists, redacts URLs, rotates, exports, clears
+Traceback (most recent call last):
+  File "<stdin>", line 10, in <module>
+AssertionError
+EXIT=1
+=== python3 qa/check_drawable_duplicates_200.py
+PASS: unique XML structures, drawable references, common trash, theme stroke, approved menu and link
+EXIT=0
+=== python3 qa/check_v201_contracts.py
+PASS: exact supplied sepia XML, XML parse, comic aspect-ratio, library menu, web marker, version
+EXIT=0
+=== python3 qa/check_v199_contracts.py
+PASS: v199 menu, vector XML, safe move order, fixed viewport, feeding wiring and resource duplicates (structural checks)
+EXIT=0
+=== bash qa/typecheck_web_transfer_server_192.sh
+PASS: WebTransferServer Android API typecheck using isolated javac stubs
+EXIT=0
+=== python3 qa/check_web_transfer_ui_193.py
+Traceback (most recent call last):
+  File "/mnt/data/build202/qa/check_web_transfer_ui_193.py", line 60, in <module>
+    assert len(names)==3 and all('1.11.201' in name for name in names),names
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: []
+EXIT=1
+=== python3 qa/check_v190_contracts.py
+Traceback (most recent call last):
+  File "/mnt/data/build202/qa/check_v190_contracts.py", line 43, in <module>
+    assert len(md)==3 and all('1.11.201' in m.name for m in md),md
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: []
+EXIT=1
+=== bash qa/test_edge_startup_188.sh
+PASS: v188 explicit Edge reselect and bounded SAF restore policy
+PASS: v188 monotonic trace correlation and privacy-safe stages
+EXIT=0
+=== bash qa/test_edge_fits_198.sh
+PASS: speech byte check matches actual transform for empty, legacy, ignore and SQLite rules
+EXIT=0
+=== bash qa/test_web_transfer_192.sh
+PASS: Web Transfer formats, Unicode filenames, path rejection, bounds, origin and chunked restrictions
+Traceback (most recent call last):
+  File "/mnt/data/build202/qa/check_v192_contracts.py", line 42, in <module>
+    assert len(md)==3 and all('1.11.201' in f.name for f in md),md
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: []
+EXIT=1
+=== bash qa/test_universal_media_200.sh
+PASS: format routing, case-insensitive extensions, explicit HTML ambiguity and unsupported format
+EXIT=0
+=== bash qa/test_reader_and_comic_restore_191.sh
+PASS stable chapter IDs, fraction and fast-return routing
+PASS source integration: reading tab, position restoration, comic cancellation and logging
+EXIT=0
+=== python3 qa/test_chteico_lifecycle_196.py
+Note: /tmp/tmpui1gpgpg/android/content/SharedPreferences.java uses unchecked or unsafe operations.
+Note: Recompile with -Xlint:unchecked for details.
+PASS: actual store migration, mood boundaries, death, feeding guard, farewell and independent fishing choices
+PASS: UI source wiring (not Android rendering)
+EXIT=0
+=== python3 qa/test_web_dashboard_196.py
+PASS: dashboard projection, reward totals, unknown dates, path isolation
+PASS: authenticated dashboard routes, fixed parent viewport, visible lifetime statistics, four browser tabs
+EXIT=0
+=== bash qa/test_edge_reuse_pool.sh
+PASS: two turns, one handshake, cached open websocket reused
+PASS: bounded resource pool and four parallel turns
+PASS: HTTP429, no automatic transport retry, server cooldown
+PASS: cancelled resource destroyed; next request uses fresh socket
+EXIT=0
+=== bash qa/test_edge_429_silent.sh
+PASS: Retry-After HTTP 429 cooldown; no foreground Toast
+EXIT=0
+=== python3 qa/test_edge_idle_expiry_compilation.py
+PASS: idleExpiry original initializer compiles with javac (no illegal forward reference)
+EXIT=0
+=== RETEST bash qa/test_reader_log_feature.sh
+PASS: local diagnostic log persists, redacts URLs, rotates, exports, clears
+PASS: settings, manifest, FileProvider, Edge event instrumentation, no READ_LOGS
+EXIT=0
+=== RETEST python3 qa/check_web_transfer_ui_193.py
+PASS: v193 toolbar, shared Wi-Fi download history, cancellation, help, SAF, browser IDs and CLEAN docs
+EXIT=0
+=== RETEST python3 qa/check_v190_contracts.py
+PASS: version 193, scrolling lifecycle, Android CSV SAF UI, SQLite migration, atomic import, CLEAN docs
+EXIT=0
+=== RETEST bash qa/test_web_transfer_192.sh
+PASS: Web Transfer formats, Unicode filenames, path rejection, bounds, origin and chunked restrictions
+PASS: v192 Web Transfer lifecycle, browser UI, SAF, tabs, TTS word settings, clean docs and XML
+EXIT=0
+=== RETEST python3 qa/check_v188_contracts.py
+PASS: v188 forced switch, first-audio trace, bounded SAF and CLEAN documentation
+EXIT=0
+=== RETEST bash qa/check_java_syntax.sh
+PASS: parsed 247 Java files (syntax only, no Android type checks)
+EXIT=0
+=== RETEST python3 qa/check_v202_contracts.py
+PASS: v202 structural contracts; runtime not implied
+EXIT=0
+=== RETEST bash qa/check_java_syntax.sh
+PASS: parsed 247 Java files (syntax only, no Android type checks)
+EXIT=0
+=== RETEST python3 qa/check_v202_contracts.py
+PASS: v202 structural contracts; runtime not implied
+EXIT=0

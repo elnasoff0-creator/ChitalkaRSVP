@@ -16,6 +16,7 @@ class DownloadsRepository {
  static class Item {String id="a",type=MANGA,source="",bookUri=""; Link link;}
  static class Link {String id="";}
 }
+class ReaderDiagnosticLog {static void event(String a,String b){}}
 class MangaLibQueue {static void pause(Context c,String s){}}
 class RanobeLibQueue {static void pause(Context c,String s){}}
 class RanobesQueue {static void pause(Context c,String s){}}
@@ -28,6 +29,7 @@ class WebTransferService {static void awaitTransfer(Context c,String s){}}
 public class Test {
  public static void main(String[] args)throws Exception {
   DownloadsRepository.Item i=new DownloadsRepository.Item(); Context c=new Context();
+  AtomicBoolean staleRan=new AtomicBoolean();Runnable stale=DownloadOperationCoordinator.task(i.id,()->staleRan.set(true));
   if(!DownloadOperationCoordinator.enter(i.id))throw new AssertionError();
   AtomicBoolean performed=new AtomicBoolean(); AtomicReference<Throwable> error=new AtomicReference<>();
   Thread worker=new Thread(()->{try{DownloadOperationCoordinator.run(c,i,()->performed.set(true));}catch(Throwable e){error.set(e);}});worker.setDaemon(true);worker.start();
@@ -37,6 +39,8 @@ public class Test {
   try{DownloadOperationCoordinator.run(c,i,()->{});throw new AssertionError("duplicate allowed");}catch(java.io.IOException expected){}
   DownloadOperationCoordinator.leave(i.id);worker.join(3000);
   if(worker.isAlive()||error.get()!=null||!performed.get()||DownloadOperationCoordinator.blocked(i.id))throw new AssertionError("completion failed",error.get());
+  stale.run();if(staleRan.get())throw new AssertionError("stale task resurrected");
+  DownloadOperationCoordinator.task(i.id,()->staleRan.set(true)).run();if(!staleRan.get())throw new AssertionError("new task rejected");
   try{DownloadOperationCoordinator.run(c,i,()->{throw new java.io.IOException("test");});throw new AssertionError();}catch(java.io.IOException expected){}
   if(DownloadOperationCoordinator.blocked(i.id))throw new AssertionError("lock leaked");
   System.out.println("PASS: per-job write barrier, waits for writer, isolated jobs, duplicate mutation rejected, unlock on exception (provider stubs)");

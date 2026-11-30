@@ -12,21 +12,27 @@ import java.util.HashSet;
 /** Explicit deletion: only files enumerated for this work, never a user's parent folder. */
 final class LibraryDelete {
     static void deleteFile(Context c,String value)throws Exception{
+        String id=DownloadOperationCoordinator.token(value);ReaderDiagnosticLog.event("FILE_DELETE","START file="+id);
+        try{deleteFileImpl(c,value);ReaderDiagnosticLog.event("FILE_DELETE","COMPLETE file="+id);}
+        catch(Exception e){ReaderDiagnosticLog.event("FILE_DELETE","ERROR file="+id+" type="+e.getClass().getSimpleName());throw e;}
+    }
+    private static void deleteFileImpl(Context c,String value)throws Exception{
         Uri uri=Uri.parse(value);
         if("file".equalsIgnoreCase(uri.getScheme())){
             File f=new File(uri.getPath()).getCanonicalFile();
             if(!SafeDownloadTransfer.appOwned(c,f))throw new IOException("Исходный файл вне каталога приложения: требуется доступ SAF");
-            if(f.exists()&&(!f.isFile()||!f.delete()))throw new IOException("Не удалось удалить "+f.getName());
+            if(f.exists()&&(!f.isFile()||!f.delete()||f.exists()))throw new IOException("Не удалось удалить "+f.getName());
         }else if("content".equalsIgnoreCase(uri.getScheme())){
             DocumentFile doc=DocumentFile.fromSingleUri(c,uri);
             if(doc==null||!doc.exists())throw new IOException("Файл недоступен или нет разрешения SAF");
-            if(!doc.isFile()||!doc.canWrite()||!doc.delete())throw new IOException("Хранилище не разрешило удалить файл");
+            if(!doc.isFile()||!doc.canWrite()||!doc.delete()||doc.exists())throw new IOException("Хранилище не разрешило удалить файл");
         }else throw new IOException("Неподдерживаемый тип файла");
     }
     static void deleteTree(File f)throws IOException{
         if(f==null||!f.exists())return;
         File[] children=f.listFiles();if(children!=null)for(File child:children)deleteTree(child);
-        if(!f.delete())throw new IOException("Не удалось удалить "+f.getName());
+        if(!f.delete()||f.exists()){ReaderDiagnosticLog.event("FILE_DELETE","ERROR tree="+DownloadOperationCoordinator.token(f.getPath()));throw new IOException("Не удалось удалить "+f.getName());}
+        ReaderDiagnosticLog.event("FILE_DELETE","COMPLETE tree="+DownloadOperationCoordinator.token(f.getPath()));
     }
     static void forgetProgress(Context c,String uri){
         SharedPreferences p=c.getSharedPreferences("reader",0);SharedPreferences.Editor ed=p.edit();
@@ -35,7 +41,7 @@ final class LibraryDelete {
     }
     static void preflight(Context c,String value)throws Exception{
         Uri u=Uri.parse(value);
-        if("file".equalsIgnoreCase(u.getScheme())){File f=new File(u.getPath()).getCanonicalFile();if(!SafeDownloadTransfer.appOwned(c,f)||!f.isFile()||!f.canWrite())throw new IOException("Нет доступа к исходному файлу");}
+        if("file".equalsIgnoreCase(u.getScheme())){File f=new File(u.getPath()).getCanonicalFile();if(!SafeDownloadTransfer.appOwned(c,f)||(f.exists()&&(!f.isFile()||!f.canWrite())))throw new IOException("Нет доступа к исходному файлу");}
         else if("content".equalsIgnoreCase(u.getScheme())){DocumentFile d=DocumentFile.fromSingleUri(c,u);if(d==null||!d.isFile()||!d.canWrite())throw new IOException("Нет разрешения на удаление файла");}
         else throw new IOException("Неподдерживаемый тип файла");
     }
@@ -46,17 +52,17 @@ final class LibraryDelete {
     }
     static void text(Context c,String uri,String title)throws Exception{
         // A shared download batch is not implicitly deleted with a single library entry.
-        for(DownloadsRepository.Item d:DownloadsRepository.load(c,null)){
+        for(DownloadsRepository.Item d:WebPageImporter.source(c,uri).isEmpty()?DownloadsRepository.load(c,null):new ArrayList<DownloadsRepository.Item>()){
             if(DownloadsRepository.EDGE.equals(d.type))continue;
             if(uri.equals(d.bookUri))throw new IOException("Удалите связанную загрузку в разделе Загрузки, чтобы безопасно удалить её файлы");
             if(d.link!=null)for(LinkDownloadStore.Entry f:d.link.files)if(uri.equals(f.savedUri))throw new IOException("Файл связан с пакетной загрузкой. Управляйте им в разделе Загрузки");
         }
         preflight(c,uri);
-        DownloadsRepository.Item edge=DownloadsRepository.loadOne(c,"edge:"+uri);
+        DownloadsRepository.Item edge=WebPageImporter.source(c,uri).isEmpty()?DownloadsRepository.loadOne(c,"edge:"+uri):DownloadsRepository.webMutation(c,uri);
         if(edge==null)throw new IOException("Не найдена книга");
         DownloadOperationCoordinator.run(c,edge,()->{
             String original=BookUriMigration.legacy(c,uri);
-            if(EdgeFolderPicker.available(c)&&!EdgeChapterArchive.deleteSavedBook(c,uri))throw new IOException("Не удалось удалить подготовленные аудиоглавы");
+            if(EdgeFolderPicker.available(c)&&(!WebPageImporter.temporary(c,uri)||EdgeFullBookStore.find(c,uri,title)!=null)&&!EdgeChapterArchive.deleteSavedBook(c,uri))throw new IOException("Не удалось удалить подготовленные аудиоглавы");
             if(!EdgeFolderPicker.available(c)&&EdgeFullBookStore.find(c,uri,title)!=null)throw new IOException("Восстановите доступ к папке Edge TTS");
             EdgeFullBookStore.Job job=EdgeFullBookStore.find(c,uri,title);
             if(job!=null)deleteTree(job.directory);

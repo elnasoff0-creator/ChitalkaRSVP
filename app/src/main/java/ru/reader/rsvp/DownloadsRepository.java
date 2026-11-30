@@ -193,6 +193,12 @@ final class DownloadsRepository {
     }
     static ArrayList<Item> load(Context ctx,EdgeStreamingService live){return load(ctx,live,null);}
     /** Rehydrate a single job; never traverse unrelated download providers. */
+    static Item webMutation(Context ctx,String uri){
+        Item item=new Item();item.type=EDGE;item.id="edge:"+uri;item.bookUri=uri;
+        item.title=WebPageImporter.title(ctx,uri);item.sourceTitle=item.title;item.cover=uri;
+        item.provider="Edge TTS";item.format="MP3";item.folder=new File(EdgeBookStorage.bookFolder(ctx,uri,item.title),"EdgeTTS");
+        return item;
+    }
     static Item loadOne(Context ctx,String id){
         if(id==null||id.isEmpty())return null;
         for(Item item:load(ctx,null,id))if(id.equals(item.id))return item;
@@ -352,7 +358,7 @@ final class DownloadsRepository {
         }
         // A completed SAF chapter must remain discoverable even after Android
         // evicts temporary audio files from our internal cache.
-        for(EdgeChapterArchive.SavedBook stored:EdgeChapterArchive.savedBooks(ctx)){
+        for(EdgeChapterArchive.SavedBook stored:(!allTypes&&onlyId.startsWith("edge:")&&WebPageImporter.temporary(ctx,onlyId.substring(5)))?new ArrayList<EdgeChapterArchive.SavedBook>():EdgeChapterArchive.savedBooks(ctx)){
             if(stored.uri.isEmpty()||(!allTypes&&!("edge:"+stored.uri).equals(onlyId))||hidden.contains(stored.uri))continue;
             if(included.contains(stored.uri)){
                 for(Item existing:all)if(EDGE.equals(existing.type)&&stored.uri.equals(existing.bookUri)){

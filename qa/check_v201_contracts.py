@@ -10,5 +10,5 @@ assert 'object-fit:contain' in (java/'ComicReaderActivity.java').read_text()
 assert 'Удалить полностью' in (java/'MainActivity.java').read_text()
 assert 'Сделать текущей' not in (java/'MainActivity.java').read_text()
 assert 'prochitalka-web' in (java/'WebPageContentExtractor.java').read_text()
-assert '20100' in (root/'app/build.gradle').read_text()
+assert int(__import__('re').search(r'versionCode\s+(\d+)',(root/'app/build.gradle').read_text()).group(1))>=20100
 print('PASS: exact supplied sepia XML, XML parse, comic aspect-ratio, library menu, web marker, version')

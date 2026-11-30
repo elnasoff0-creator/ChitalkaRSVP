@@ -25,10 +25,12 @@ public final class DirectLinkDownloadService extends Service {
     private volatile boolean halt,cancel;
     private Thread worker;
     private volatile String activeId="";
+    private volatile HttpURLConnection activeConnection;
+    private synchronized void cancelNetwork(String id){if(!id.equals(activeId))return;halt=true;HttpURLConnection conn=activeConnection;if(conn!=null)conn.disconnect();ReaderDiagnosticLog.event("HTTP","CANCEL_REQUESTED work="+DownloadOperationCoordinator.token(id));}
     private static volatile DirectLinkDownloadService current;
     static void pauseForMutation(android.content.Context c,String id)throws Exception{
         DirectLinkDownloadService service=current;
-        if(service!=null){service.commands.submit(()->{if(id.equals(service.activeId)){service.halt=true;service.cancel=false;} LinkDownloadStore.Batch b=LinkDownloadStore.get(c,id);if(b!=null&&!"completed".equals(b.status)){b.status="paused";LinkDownloadStore.put(c,b);}}).get(15,java.util.concurrent.TimeUnit.SECONDS);}
+        if(service!=null){service.commands.submit(()->{if(id.equals(service.activeId)){service.cancel=false;service.cancelNetwork(id);} LinkDownloadStore.Batch b=LinkDownloadStore.get(c,id);if(b!=null&&!"completed".equals(b.status)){b.status="paused";LinkDownloadStore.put(c,b);}}).get(15,java.util.concurrent.TimeUnit.SECONDS);}
         else {LinkDownloadStore.Batch b=LinkDownloadStore.get(c,id);if(b!=null&&!"completed".equals(b.status)){b.status="paused";LinkDownloadStore.put(c,b);}}
     }
     @Override public void onCreate(){super.onCreate();current=this;if(Build.VERSION.SDK_INT>=26){NotificationChannel ch=new NotificationChannel(CHANNEL,"Загрузка файлов по ссылке",NotificationManager.IMPORTANCE_LOW);getSystemService(NotificationManager.class).createNotificationChannel(ch);}}
@@ -43,7 +45,7 @@ public final class DirectLinkDownloadService extends Service {
             startForeground(NOTIFICATION_ID,note("Подготовка файлов…",0,1));
         }catch(Exception error){android.util.Log.w("LinkDownloads","Foreground unavailable",error);}
         if(PAUSE.equals(action)||CANCEL.equals(action)){
-            if(batchId.equals(activeId)){halt=true;cancel=CANCEL.equals(action);}
+            if(batchId.equals(activeId)){cancel=CANCEL.equals(action);cancelNetwork(batchId);}
             commands.execute(()->{
                 LinkDownloadStore.Batch b=LinkDownloadStore.get(this,batchId);
                 if(b!=null){b.status=CANCEL.equals(action)?"cancelled":"paused";LinkDownloadStore.put(this,b);}
@@ -93,7 +95,7 @@ public final class DirectLinkDownloadService extends Service {
         try(InputStream in=new FileInputStream(temp);OutputStream out=getContentResolver().openOutputStream(document.getUri(),"w")){
             if(out==null)throw new Exception("Нет разрешения на запись");byte[] buffer=new byte[65536];int n;while((n=in.read(buffer))>=0){if(halt)throw new InterruptedException("Загрузка остановлена");out.write(buffer,0,n);}out.flush();
         }catch(Exception ex){document.delete();throw ex;}
-        e.savedUri=document.getUri().toString();e.name=filename;e.status="completed";e.bytes=temp.length();temp.delete();
+        e.savedUri=document.getUri().toString();e.name=filename;e.status="completed";e.bytes=temp.length();boolean removed=temp.delete();ReaderDiagnosticLog.event("FILE_COPY","COMPLETE type="+e.format+" bytes="+e.bytes+" temporary_removed="+removed);
         if("epub".equals(e.format)||"fb2".equals(e.format))
             e.displayTitle=EbookTitleExtractor.extract(this,document.getUri(),e.format);
         if(!"mp3".equals(e.format))LinkDownloadStore.registerTextBook(this,e);
@@ -106,13 +108,15 @@ public final class DirectLinkDownloadService extends Service {
         // Refresh expiring public Yandex share links before each request.
         String address=DirectLinkResolver.refresh(entry);
         File temp=part(b.id,index);long position=temp.exists()?temp.length():0;
+        ReaderDiagnosticLog.event("DOWNLOAD","START work="+DownloadOperationCoordinator.token(b.id)+" part="+index+" offset="+position);
         HttpURLConnection conn=DirectLinkResolver.connect(address,position>0?"bytes="+position+"-":null);
+        activeConnection=conn;
         try {
-            int code=conn.getResponseCode();
+            if(halt)throw new InterruptedException("Остановлено");int code=conn.getResponseCode();
             String contentRange=conn.getHeaderField("Content-Range");
             boolean exactRange=contentRange!=null&&contentRange.startsWith("bytes "+position+"-");
             if(position>0&&(code!=206||!exactRange)){
-                temp.delete();position=0;conn.disconnect();conn=DirectLinkResolver.connect(address,null);code=conn.getResponseCode();
+                temp.delete();position=0;conn.disconnect();conn=DirectLinkResolver.connect(address,null);activeConnection=conn;if(halt)throw new InterruptedException("Остановлено");code=conn.getResponseCode();
             }
             if(code!=200&&code!=206)throw new Exception("Сервер не предоставил файл ("+code+")");
             String mime=conn.getContentType()==null?"":conn.getContentType().toLowerCase(java.util.Locale.ROOT);
@@ -136,7 +140,7 @@ public final class DirectLinkDownloadService extends Service {
             LinkFileTypes.verify(temp,entry.format);
             saveCompleted(b,entry,temp);LinkDownloadStore.put(this,b);
             DownloadChangeBus.progress(this,"link:"+b.id,"link:"+b.id+":"+index,100,100,true);
-        }finally{conn.disconnect();}
+        }catch(Exception failure){ReaderDiagnosticLog.event("DOWNLOAD","ERROR work="+DownloadOperationCoordinator.token(b.id)+" type="+failure.getClass().getSimpleName());throw failure;}finally{conn.disconnect();if(activeConnection==conn)activeConnection=null;ReaderDiagnosticLog.event("HTTP","CLOSED work="+DownloadOperationCoordinator.token(b.id));}
     }
     private void drain(){try {
         for(;;){LinkDownloadStore.Batch next=null;

@@ -21,8 +21,8 @@ final class EdgeCacheCommitter {
         Thread t=new Thread(r,"EdgeOfflineCommit");t.setPriority(Thread.MIN_PRIORITY);return t;
     });
     interface Listener {void onSaved(String key,File file,String error);}
-    static void submit(Context context,File completed,File metadata,File destination,Listener listener){
-        WORK.execute(()->{
+    static void submit(Context context,String uri,File completed,File metadata,File destination,Listener listener){
+        WORK.execute(DownloadOperationCoordinator.task("edge:"+uri,()->{
             String key="";File file=null;String error=null;
             try{
                 byte[] raw=new byte[(int)metadata.length()];
@@ -62,6 +62,6 @@ final class EdgeCacheCommitter {
                 metadata.delete();
             }catch(Exception ex){error=ex.getMessage();Log.w("EdgeOfflineCommit","Will recover cache on next open",ex);}
             if(listener!=null)listener.onSaved(key,file,error);
-        });
+        }));
     }
 }

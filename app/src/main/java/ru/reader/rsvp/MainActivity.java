@@ -203,6 +203,7 @@ public class MainActivity extends NavigationActivity {
         rsvp = prefs.getBoolean("rsvp", true);
         screen = 0;
         currentUri = prefs.getString("uri", "");
+        if(WebPageImporter.temporary(this,currentUri)&&!WebPageImporter.available(this,currentUri))currentUri="";
         String data = prefs.getString("library", "[]");
         library.clear();
         try {
@@ -211,7 +212,7 @@ public class MainActivity extends NavigationActivity {
                 BookMeta m=BookMeta.fromJson(arr.optJSONObject(i));
                 String webTitle=WebPageImporter.title(this,m.uri);
                 m.title=BookTitleStore.title(this,BookTitleStore.TEXT,m.uri,webTitle.isEmpty()?m.title:webTitle);
-                library.add(m);
+                if(!WebPageImporter.temporary(this,m.uri))library.add(m);
             }
         } catch (Exception ignored) {}
     }
@@ -235,7 +236,7 @@ public class MainActivity extends NavigationActivity {
     }
 
     void updateCurrentMeta() {
-        if (currentUri.isEmpty() || words.length == 0 || body.isEmpty()) return;
+        if (currentUri.isEmpty() || words.length == 0 || body.isEmpty() || WebPageImporter.temporary(this,currentUri)) return;
         BookMeta m = meta(currentUri);
         if (m == null) {
             m = new BookMeta();
@@ -468,7 +469,10 @@ public class MainActivity extends NavigationActivity {
 
         final int readingStart=contentWrap.getChildCount();
 
-        if (!currentUri.isEmpty() && meta(currentUri) != null) add(contentWrap, continueCard(meta(currentUri)));
+        if(WebPageImporter.available(this,currentUri)){
+            BookMeta temp=new BookMeta();temp.uri=currentUri;temp.title=BookTitleStore.title(this,BookTitleStore.TEXT,currentUri,WebPageImporter.title(this,currentUri));temp.wordCount=prefs.getInt("book_words:"+currentUri,0);
+            add(contentWrap,continueCard(temp));
+        }else if (!currentUri.isEmpty() && meta(currentUri) != null) add(contentWrap, continueCard(meta(currentUri)));
         else {
             TextView empty = text("У тебя пока нет открытой книги. Нажми «+» вверху для добавления EPUB, FB2 или HTML.", 15, false);
             empty.setTextColor(faintText());
@@ -826,6 +830,7 @@ public class MainActivity extends NavigationActivity {
         infoLp.leftMargin=dp(12);card.addView(info,infoLp);
         TextView name=text(m.title,17,true);name.setMaxLines(2);name.setEllipsize(TextUtils.TruncateAt.END);
         info.addView(name);
+        if(WebPageImporter.temporary(this,m.uri)){TextView status=text(android.net.Uri.parse(WebPageImporter.source(this,m.uri)).getHost()+" · Временная веб-страница",12,false);status.setTextColor(faintText());info.addView(status);}
         TextView progress=text(readingResumeStats(m),12,false);progress.setTextColor(faintText());
         progress.setMaxLines(2);progress.setEllipsize(TextUtils.TruncateAt.END);info.addView(progress);
         addResumeButton(info,()->openBook(m.uri,false,true),"Продолжить",v->bookMenu(m,v));
@@ -1426,7 +1431,7 @@ public class MainActivity extends NavigationActivity {
             BookLoader.Book parsed=BookLoader.load(getApplicationContext(),page);
             String resolvedTitle=WebPageImporter.resolveTitle(getApplicationContext(),page.toString());
             if(!resolvedTitle.isEmpty())parsed.title=resolvedTitle;
-            runOnUiThread(()->{if(!isFinishing()&&!isDestroyed()&&!WebPageImporter.source(this,page.toString()).isEmpty()){loadPrefs();if(meta(page.toString())==null){BookMeta m=new BookMeta();m.uri=page.toString();m.title=parsed.title;m.format="HTML";m.wordCount=ReadingWordMap.parse(parsed.text).size();library.add(0,m);saveAll();}openBook(page.toString(),false,true);}});
+            runOnUiThread(()->{if(!isFinishing()&&!isDestroyed()&&!WebPageImporter.source(this,page.toString()).isEmpty()){loadPrefs();if(!WebPageImporter.temporary(this,page.toString())&&meta(page.toString())==null){BookMeta m=new BookMeta();m.uri=page.toString();m.title=parsed.title;m.format="HTML";m.wordCount=ReadingWordMap.parse(parsed.text).size();library.add(0,m);saveAll();}openBook(page.toString(),false,true);}});
         }catch(Exception e){runOnUiThread(()->{if(!isFinishing()&&!isDestroyed())new SwipeDialogs.Builder(this).setTitle("Не удалось открыть веб-страницу").setMessage(String.valueOf(e.getMessage())).setNegativeButton("Закрыть",null).setPositiveButton("В браузере",(d,w)->openWebOriginal(address)).show();});}},"web-page-import").start();
     }
     private void openWebOriginal(String address){try{Uri uri=Uri.parse(address.trim());if(!"https".equalsIgnoreCase(uri.getScheme())&&!"http".equalsIgnoreCase(uri.getScheme()))return;startActivity(new Intent(Intent.ACTION_VIEW,uri));}catch(Exception e){importError(e);}}
@@ -2101,14 +2106,20 @@ public class MainActivity extends NavigationActivity {
         PalettePopupMenu menu=new PalettePopupMenu(this,anchor).downloadIcons();
         menuAction(menu,"Открыть / Продолжить",()->openBook(m.uri,false,true));
         String webSource=WebPageImporter.source(this,m.uri);
+        boolean temporary=WebPageImporter.temporary(this,m.uri);
+        if(temporary)menuAction(menu,"Сохранить локально",()->new Thread(()->{try{
+            DownloadsRepository.Item edge=DownloadsRepository.webMutation(this,m.uri);
+            final String[] next={m.uri};DownloadOperationCoordinator.run(this,edge,()->next[0]=WebPageImporter.saveLocal(this,m.uri,m.title));
+            runOnUiThread(()->{loadPrefs();draw();Toast.makeText(this,"Страница сохранена",Toast.LENGTH_SHORT).show();});
+        }catch(Exception e){ReaderDiagnosticLog.event("WEB_SAVE","ERROR type="+e.getClass().getSimpleName());runOnUiThread(()->importError(e));}},"web-save").start());
         if(!webSource.isEmpty())menuAction(menu,"Открыть оригинал в браузере",()->openWebOriginal(webSource));
         menuAction(menu,"Переименовать",()->BookRenameDialog.show(this,m.title,newName->{
             if(!BookTitleStore.renameText(this,m.uri,newName))return false;
             m.title=newName;if(m.uri.equals(currentUri))title=newName;saveAll();draw();return true;
         }));
         menuAction(menu,"Изменить обложку",()->pickLibraryCover("text",m.uri));
-        menuAction(menu,"Перенести в папку",()->chooseLibraryMove("text",m.uri,m.title));
-        menuAction(menu,"Убрать из библиотеки",()->confirmForget(m.title,()->forgetText(m.uri)));
+        if(!temporary){menuAction(menu,"Перенести в папку",()->chooseLibraryMove("text",m.uri,m.title));
+        menuAction(menu,"Убрать из библиотеки",()->confirmForget(m.title,()->forgetText(m.uri)));}
         menuAction(menu,"Удалить полностью",()->confirmFullDelete(m.title,()->LibraryDelete.text(getApplicationContext(),m.uri,m.title),()->{loadPrefs();forgetText(m.uri);}));
         menu.show();
     }
@@ -2205,6 +2216,7 @@ public class MainActivity extends NavigationActivity {
         super.onResume();
         ChteicoStore.markAppLaunch(this);
         AudiobookCoverStore.backfill(this,this::onCoverBackfilled);
+        if(!hasResumedOnce)new Thread(()->WebPageImporter.cleanCache(getApplicationContext(),false),"web-cache-clean").start();
         if (hasResumedOnce) {
             loadPrefs();
             screen = 0;

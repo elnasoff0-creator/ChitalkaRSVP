@@ -491,7 +491,7 @@ public class ReaderActivity extends NavigationActivity {
         // The numeric WPM control belongs to the lower floating overlay, not the packed toolbar.
         LinearLayout.LayoutParams settingsLp=new LinearLayout.LayoutParams(dp(44),dp(44));settingsLp.leftMargin=dp(5);
         ImageButton overflowMenu=icon(R.drawable.ic_more_vertical,v->{
-            ReaderSheets.overflow(this,mode==TTS,which->{if(which==0)showNotes();
+            ReaderSheets.overflow(this,mode==TTS,WebPageImporter.temporary(this,docUri),which->{if(which==(mode==TTS?7:6)){saveWebLocal(false);return;}if(which==0)showNotes();
                     else if(which==1)showBookmarks();
                     else if(which==2)showQuotes();
                     else if(mode==TTS&&which==3)chooseTtsVoice();
@@ -2099,7 +2099,7 @@ public class ReaderActivity extends NavigationActivity {
         }
     }
     private void saveLight(boolean force){
-        if(prefs==null)return;
+        if(prefs==null||webPromoted||webSaving||(WebPageImporter.temporary(this,docUri)&&!WebPageImporter.available(this,docUri)))return;
         long now=SystemClock.elapsedRealtime();
         if(!force&&now-lastLightSave<4000)return;
         lastLightSave=now;
@@ -2111,7 +2111,7 @@ public class ReaderActivity extends NavigationActivity {
     }
     private void save(){
         saveLight(true);
-        if(words.length==0||docUri.isEmpty())return;
+        if(words.length==0||docUri.isEmpty()||webPromoted||WebPageImporter.temporary(this,docUri))return;
         // Update library JSON only when pausing/leaving/changing book, never on each word.
         try{
             org.json.JSONArray old=new org.json.JSONArray(prefs.getString("library","[]"));
@@ -2240,6 +2240,9 @@ public class ReaderActivity extends NavigationActivity {
         }
     }
     private void load(Uri uri,boolean reset){
+        if(!pinnedWebUri.isEmpty())WebPageImporter.unpin(pinnedWebUri);
+        pinnedWebUri=WebPageImporter.temporary(this,uri.toString())?uri.toString():"";
+        if(!pinnedWebUri.isEmpty())WebPageImporter.pin(pinnedWebUri);
         final long requestAt=SystemClock.elapsedRealtime();
         new Thread(()->{
         try{
@@ -2266,6 +2269,7 @@ public class ReaderActivity extends NavigationActivity {
                 ReaderDiagnosticLog.event("ANNOTATIONS","read_failed type="+failure.getClass().getSimpleName());}
             final java.util.List<ReaderAnnotationsStore.Annotation> preparedAnnotations=bookAnnotations;
             runOnUiThread(()->{
+                if(isDestroyed()||isFinishing())return;
                 long uiBegin=SystemClock.elapsedRealtime();
                 stop();title=loadedTitle;author=loadedAuthor==null?"":loadedAuthor;body=loadedText;
                 map=prepared;words=prepared.words;chunks=indexed;
@@ -2819,11 +2823,31 @@ public class ReaderActivity extends NavigationActivity {
         chteicoCompleteIfReachedEnd();save();stop();super.onPause();
     }
     @Override protected void onDestroy(){
+        if(!pinnedWebUri.isEmpty())WebPageImporter.unpin(pinnedWebUri);
         if(ttsScrollController!=null){ttsScrollController.dispose();ttsScrollController=null;}
         dismissSelectionMenu();
         if(annotationStore!=null){annotationStore.close();annotationStore=null;}
         timingReader.shutdownNow();if(mode==TTS)releaseTts();stop();applySystemBars(false);super.onDestroy();}
-    @Override public void onBackPressed(){BackNavigation.back(this);}
+    private boolean webPromoted,webSaving;
+    private String pinnedWebUri="";
+    private void saveWebLocal(boolean exit){
+        if(webSaving)return;saveLight(true);webSaving=true;stop();final String original=docUri;final String name=title;
+        new Thread(()->{try{
+            final String[] next={original};DownloadOperationCoordinator.run(getApplicationContext(),DownloadsRepository.webMutation(this,original),()->next[0]=WebPageImporter.saveLocal(this,original,name));
+            runOnUiThread(()->{webSaving=false;webPromoted=true;if(isDestroyed())return;Toast.makeText(this,"Страница сохранена",Toast.LENGTH_SHORT).show();
+                if(!exit){startActivity(new Intent(this,ReaderActivity.class).putExtra("book_uri",next[0]).putExtra("reset",false));finish();}else BackNavigation.back(this);});
+        }catch(Exception e){ReaderDiagnosticLog.event("WEB_SAVE","ERROR type="+e.getClass().getSimpleName());runOnUiThread(()->{webSaving=false;if(!isDestroyed())Toast.makeText(this,"Не удалось сохранить веб-страницу: "+e.getMessage(),Toast.LENGTH_LONG).show();});}},"web-save").start();
+    }
+    @Override public void onBackPressed(){
+        if(UniversalDrawer.closeIfOpen(this))return;
+        if(webSaving)return;
+        if(!webPromoted&&WebPageImporter.temporary(this,docUri)){
+            new SwipeDialogs.Builder(this).setTitle("Сохранить веб-страницу?").setIcon(R.drawable.ic_save_local)
+                .setMessage(title+"\n\nСохраните страницу локально, чтобы продолжить чтение позднее без повторной загрузки.")
+                .setNegativeButton("Отмена",(d,w)->{ReaderDiagnosticLog.event("WEB_CLOSE","WITHOUT_SAVE");BackNavigation.back(this);})
+                .setPositiveButton("Сохранить",(d,w)->saveWebLocal(true)).show();return;
+        }BackNavigation.back(this);
+    }
     private class FocusLinesView extends View {
         final Paint paint=new Paint(Paint.ANTI_ALIAS_FLAG);
         FocusLinesView(Context ctx){super(ctx);setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);}

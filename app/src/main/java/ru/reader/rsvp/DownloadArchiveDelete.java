@@ -10,8 +10,7 @@ import java.util.ArrayList;
 final class DownloadArchiveDelete {
     private DownloadArchiveDelete(){}
     static void delete(Context c,DownloadArchiveStore.Entry archived)throws Exception{
-        DownloadsRepository.Item item=null;
-        for(DownloadsRepository.Item e:DownloadsRepository.load(c,null))if(archived.id.equals(e.id)){item=e;break;}
+        DownloadsRepository.Item item=DownloadsRepository.EDGE.equals(archived.type)&&!WebPageImporter.source(c,archived.bookUri).isEmpty()?DownloadsRepository.webMutation(c,archived.bookUri):DownloadsRepository.loadOne(c,archived.id);
         if(item!=null&&item.running)throw new Exception("Загрузка активна: сначала остановите её");
         switch(archived.type){
             case DownloadsRepository.WIFI:
@@ -91,7 +90,7 @@ final class DownloadArchiveDelete {
                         throw new Exception("Сначала приостановите загрузку Edge TTS");
                 }
                 if(!EdgeFolderPicker.available(c)&&EdgeFullBookStore.find(c,uri,archived.sourceTitle)!=null)throw new Exception("Нет доступа к папке Edge TTS. Выберите её повторно");
-                if(EdgeFolderPicker.available(c)&&!EdgeChapterArchive.deleteSavedBook(c,uri))
+                if(EdgeFolderPicker.available(c)&&(!WebPageImporter.temporary(c,uri)||EdgeFullBookStore.find(c,uri,archived.sourceTitle)!=null)&&!EdgeChapterArchive.deleteSavedBook(c,uri))
                     throw new Exception("Не удалось удалить сохранённые главы в выбранной папке Edge TTS");
                 // Remove only this book's task metadata and temporary synthesis cache.
                 EdgeFullBookStore.Job edgeJob=EdgeFullBookStore.find(c,uri,archived.sourceTitle);
@@ -113,11 +112,13 @@ final class DownloadArchiveDelete {
         Uri u=Uri.parse(value);
         DocumentFile doc=DocumentFile.fromSingleUri(c,u);
         if(doc==null)throw new Exception("Не удалось открыть загруженный файл");
-        if(doc.exists()&&!doc.delete())throw new Exception("Нет доступа к удалению загруженного файла");
+        if(doc.exists()&&(!doc.delete()||doc.exists())){ReaderDiagnosticLog.event("FILE_DELETE","ERROR file="+DownloadOperationCoordinator.token(value));throw new Exception("Нет доступа к удалению загруженного файла");}
+        ReaderDiagnosticLog.event("FILE_DELETE","COMPLETE file="+DownloadOperationCoordinator.token(value));
     }
     private static void deleteFiles(File f)throws Exception{
         if(f==null||!f.exists())return;
         File[] nested=f.listFiles();if(nested!=null)for(File child:nested)deleteFiles(child);
-        if(!f.delete())throw new Exception("Не удалось удалить "+f.getName());
+        if(!f.delete()||f.exists()){ReaderDiagnosticLog.event("FILE_DELETE","ERROR tree="+DownloadOperationCoordinator.token(f.getPath()));throw new Exception("Не удалось удалить "+f.getName());}
+        ReaderDiagnosticLog.event("FILE_DELETE","COMPLETE tree="+DownloadOperationCoordinator.token(f.getPath()));
     }
 }

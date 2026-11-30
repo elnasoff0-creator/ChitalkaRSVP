@@ -52,18 +52,22 @@ public final class TestReaderDiagnosticLog {
    yes(!initial.contains("SECRET_VALUE_123"),"authorization secret leaked");
    // Bounded files, old events rotated, export includes both files in order.
    String payload="x".repeat(230);
-   for(int i=0;i<4000;i++)ReaderDiagnosticLog.event("TEST","index="+i+" "+payload);
+   for(int i=0;i<10000;i++)ReaderDiagnosticLog.event("TEST","index="+i+" "+payload);
    String end=snapshot();
-   yes(end.contains("index=3999"),"most recent event missing");
+   yes(end.contains("index=9999"),"most recent event missing");
    File dir=new File(root,"diagnostics");
    File cur=new File(dir,"prochitalka_log_0.txt"),old=new File(dir,"prochitalka_log_1.txt");
-   yes(cur.length()<=512*1024,"current log exceeded size limit");
-   yes(old.length()<=512*1024,"rotated log exceeded size limit");
+   yes(cur.length()<=2*1024*1024,"current log exceeded size limit");
+   yes(old.length()<=2*1024*1024,"rotated log exceeded size limit");
    CountDownLatch done=new CountDownLatch(1);File[] exported={null};
    ReaderDiagnosticLog.prepareExport(f->{exported[0]=f;done.countDown();});
    yes(done.await(10,TimeUnit.SECONDS)&&exported[0].isFile(),"export failed");
    String output=Files.readString(exported[0].toPath());
-   yes(output.contains("index=3999"),"export missing final events");
+   yes(output.contains("index=9999"),"export missing final events");
+   yes(output.indexOf("index=9999")<output.indexOf("index=9998"),"export order");
+   yes(end.indexOf("index=9999")<end.indexOf("index=9998"),"snapshot order");
+   yes(exported[0].getName().startsWith("PROChitalka-v1.11.202-log-"),"dated export");
+   yes(old.isFile(),"rotation did not happen");
    CountDownLatch cleared=new CountDownLatch(1);
    ReaderDiagnosticLog.clear(cleared::countDown);
    yes(cleared.await(10,TimeUnit.SECONDS),"clear callback missing");
@@ -83,7 +87,7 @@ from pathlib import Path
 root=Path('app/src/main')
 manifest=(root/'AndroidManifest.xml').read_text()
 paths=(root/'res/xml/file_paths.xml').read_text()
-settings=(root/'java/ru/reader/rsvp/SettingsActivity.java').read_text()
+settings=(root/'java/ru/reader/rsvp/UniversalDrawer.java').read_text()
 viewer=(root/'java/ru/reader/rsvp/ReaderLogActivity.java').read_text()
 app=(root/'java/ru/reader/rsvp/ReaderApp.java').read_text()
 assert '<activity android:name=".ReaderLogActivity" android:exported="false" />' in manifest

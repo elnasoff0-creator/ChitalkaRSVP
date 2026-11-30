@@ -45,7 +45,7 @@ assert 'if(!mayPublish.getAsBoolean()){temp.delete();return false;}' in archive
 assert 'EdgeStartupTrace.firstAudio("media3_is_playing")' in play
 for stage in ('PLAY','SAF_PERMISSION','BOOK_READY','GROUP_INDEXED','SAF_RESTORE_CHECK','NETWORK_REQUEST','WS_CONNECTED','FIRST_MP3_PACKET','FIRST_AUDIO'):
     assert stage in (reader+stream+trace+play),stage
-assert 'private static final int MAX_BYTES=512*1024' in log
+assert 'private static final int MAX_BYTES=2*1024*1024' in log
 assert 'Без исходного текста книг' in log
 assert 'ReaderDiagnosticLog.prepareExport(' in get('ReaderLogActivity.java')
 for f in (root/'app/src/main').rglob('*.xml'):

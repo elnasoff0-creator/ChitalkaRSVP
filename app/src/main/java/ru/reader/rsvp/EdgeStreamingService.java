@@ -50,7 +50,7 @@ public final class EdgeStreamingService extends Service {
         EdgeStreamingService s=current;if(s==null)return;
         java.util.concurrent.FutureTask<Boolean> task=new java.util.concurrent.FutureTask<>(()->{
             if(!uri.equals(s.bookUri))return false;
-            s.persistNow();s.setActive(false);s.main.removeCallbacks(s.saveIndex);
+            s.setActive(false);s.main.removeCallbacks(s.saveIndex);
             ++s.bookLoadGeneration;s.dictionaryGeneration.incrementAndGet();
             for(java.util.concurrent.atomic.AtomicBoolean permit:s.lazyCommitPermits.values())permit.set(false);
             s.lazyCommitPermits.clear();s.lazyPending.clear();s.liveJobs.clear();
@@ -58,10 +58,11 @@ public final class EdgeStreamingService extends Service {
             if(s.player!=null)s.player.clearQueue();return true;
         });
         s.main.post(task);
-        if(task.get(10,java.util.concurrent.TimeUnit.SECONDS)){
-            for(ExecutorService e:new ExecutorService[]{s.dictionaryScan,s.clipRestore,s.io,s.chapterWriter,s.tailAnalysis})
-                e.submit(()->{}).get(25,java.util.concurrent.TimeUnit.SECONDS);
-        }
+        task.get(10,java.util.concurrent.TimeUnit.SECONDS);
+        // File writers use the per-work generation barrier; unrelated executors need not drain.
+    }
+    private void work(java.util.concurrent.ExecutorService lane,String uri,Runnable task){
+        lane.execute(DownloadOperationCoordinator.task("edge:"+uri,task));
     }
     private final Handler main=new Handler(Looper.getMainLooper());
     private final ExecutorService io=Executors.newSingleThreadExecutor();
@@ -458,7 +459,7 @@ public final class EdgeStreamingService extends Service {
         // background executor is still deleting/quarantining it.
         clip.awaitingUserRetry=true;
         clip.lastDiskProbe=Long.MAX_VALUE;
-        io.execute(()->{
+        work(io,bookUri,()->{
             if(failedFile!=null){
                 failedFile.delete();
                 EdgeWordTimings.sidecar(failedFile).delete();
@@ -695,7 +696,7 @@ public final class EdgeStreamingService extends Service {
         if(player!=null)player.prepareBook("edge:"+uri);
         changed();
         final String requested=uri;
-        io.execute(()->{
+        work(io,requested,()->{
             try{
                 long indexingStart=SystemClock.elapsedRealtime();
                 boolean reusedBook=UnifiedBookSession.current(requested)!=null;
@@ -733,10 +734,10 @@ public final class EdgeStreamingService extends Service {
                     bookReady=!offsets.isEmpty();restore();
                     EdgeStartupTrace.stage("BOOK_READY","words="+offsets.size());
                     // Recovery is pure disk I/O. It must never delay the first frame.
-                    io.execute(()->{
+                    work(io,bookUri,()->{
                       for(File pending:EdgeStreamCache.recover(dir)){
                         File meta=new File(pending.getParentFile(),pending.getName().replace(".ready",".json"));
-                        EdgeCacheCommitter.submit(this,pending,meta,dir,
+                        EdgeCacheCommitter.submit(this,requested,pending,meta,dir,
                             (key,file,problem)->main.post(()->{
                                 if(problem==null&&requested.equals(bookUri)){
                                     for(Clip c:archive)if(c.key.equals(key)){
@@ -1340,7 +1341,7 @@ public final class EdgeStreamingService extends Service {
             return false;
         }
         if(!lazyAttempted.add(identity))return false;
-        if(EdgeFolderPicker.selected(this)==null)return false;
+        if(WebPageImporter.temporary(this,bookUri)||EdgeFolderPicker.selected(this)==null)return false;
         final long waitMs=EdgeFirstAudioPolicy.restoreWaitMs(foreground);
         final java.util.concurrent.atomic.AtomicBoolean commitAllowed=
             new java.util.concurrent.atomic.AtomicBoolean(true);
@@ -1374,7 +1375,7 @@ public final class EdgeStreamingService extends Service {
             if(active)pump();else if(idlePrefetchRequested)warmCurrent();
         };
         main.postDelayed(restoreDeadline,waitMs);
-        clipRestore.execute(()->{
+        work(clipRestore,requested,()->{
             boolean restored=commitAllowed.get()&&EdgeChapterArchive.restoreClip(
                 this,requested,requestedTitle,folder,chapter,requestedKey,
                 commitAllowed::get);
@@ -1587,7 +1588,7 @@ public final class EdgeStreamingService extends Service {
                     }
                     if(!job.bookId.equals(bookUri)||DownloadOperationCoordinator.blocked("edge:"+job.bookId))return;
                     if(job.buffer!=null)job.buffer.complete();
-                    io.execute(()->{
+                    work(io,job.bookId,()->{
                         if(!job.bookId.equals(bookUri)||DownloadOperationCoordinator.blocked("edge:"+job.bookId))return;
                         File saved=null;String failed=null;
                         try{saved=EdgeSpeechFiles.saveMapped(job.folder,
@@ -1621,7 +1622,7 @@ public final class EdgeStreamingService extends Service {
                                     final File saveDir=directory;
                                     final BookChapterIndex saveChapters=chapters;
                                     final ArrayList<Integer> saveOffsets=new ArrayList<>(offsets);
-                                    if(saveDir!=null)chapterWriter.execute(()->{
+                                    if(saveDir!=null&&!WebPageImporter.temporary(this,saveUri))work(chapterWriter,saveUri,()->{
                                         EdgeChapterArchive.publishFragments(getApplicationContext(),
                                             saveUri,saveTitle,saveDir,pending,saveChapters,saveOffsets);
                                     });
@@ -1650,7 +1651,7 @@ public final class EdgeStreamingService extends Service {
         if(directory==null||part==null||!part.ready())return;
         final File folder=directory;final int start=part.start,end=part.end;
         final String key=part.key;
-        io.execute(()->{
+        work(io,bookUri,()->{
             try{
                 File index=new File(folder,"selected_clips.json");
                 JSONArray rows=new JSONArray();
@@ -1691,7 +1692,7 @@ public final class EdgeStreamingService extends Service {
                 if(live.request!=null)live.request.cancel();}
             if(player!=null)player.evictCachedTrack(c.key+":"+c.start);
             c.file=null;c.bytes=0;c.chunks=0;c.played=false;c.failures=0;c.retryAt=0;
-            File item=new File(directory,c.key+".mp3");io.execute(()->{item.delete();EdgeWordTimings.sidecar(item).delete();main.post(()->{persist();pump();});});
+            File item=new File(directory,c.key+".mp3");work(io,bookUri,()->{item.delete();EdgeWordTimings.sidecar(item).delete();main.post(()->{persist();pump();});});
             error="";changed();return true;
         }return false;
     }
@@ -1704,7 +1705,7 @@ public final class EdgeStreamingService extends Service {
                 if(live.request!=null)live.request.cancel();}
             if(player!=null)player.evictCachedTrack(c.key+":"+c.start);
             c.file=null;c.bytes=0;c.chunks=0;c.played=false;c.failures=0;c.retryAt=0;
-            File item=new File(directory,c.key+".mp3");io.execute(()->{item.delete();EdgeWordTimings.sidecar(item).delete();main.post(()->{persist();setActive(true);pump();});});
+            File item=new File(directory,c.key+".mp3");work(io,bookUri,()->{item.delete();EdgeWordTimings.sidecar(item).delete();main.post(()->{persist();setActive(true);pump();});});
             changed();return true;
         }return false;
     }
@@ -1721,7 +1722,7 @@ public final class EdgeStreamingService extends Service {
         archive.clear();byStart.clear();pendingStarts.clear();priorityStart=-1;
         invalidateSpeech();
         selectedOverrides.clear();selectedSeekWord=-1;File folder=directory;
-        io.execute(()->{if(folder!=null){File[] children=folder.listFiles();if(children!=null)for(File f:children)f.delete();}
+        work(io,bookUri,()->{if(folder!=null){File[] children=folder.listFiles();if(children!=null)for(File f:children)f.delete();}
             main.post(()->{restore();persist();changed();if(done!=null)done.run();});});
     }
     /** Restore only the ordered STRUCTURAL catalogue on the main thread.
@@ -1766,7 +1767,7 @@ public final class EdgeStreamingService extends Service {
                 .put("played",c.played);data.put(row);
         }}catch(Exception ex){Log.w("EdgeSentences","Cannot serialize index",ex);}
         final File folder=directory;final String json=data.toString();
-        io.execute(()->{
+        work(io,bookUri,()->{
             // Preserve previously downloaded MP3 index rows for unopened
             // fragments. Lazy restore must not erase older cache coverage.
             android.util.AtomicFile atomic=new android.util.AtomicFile(new File(folder,"sentences.json"));
