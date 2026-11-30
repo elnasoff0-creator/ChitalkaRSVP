@@ -354,6 +354,13 @@ public final class EdgePlaybackService extends Service {
         for(Track track:tracks)if(key.equals(track.key))return true;
         return false;
     }
+    /** Protect both cached and live tracks with the same audio key, including
+     * identical text used at another source index. */
+    boolean hasAudioKey(String key){
+        if(key==null||key.isEmpty())return false;
+        for(Track track:tracks)if(track.key.startsWith(key+":"))return true;
+        return false;
+    }
     /** Recover a prepared next item after Media3 entered ENDED before it was appended. */
     public boolean resumeEndedAt(int expectedStart){
         if(!requestedPlay||player==null||player.getPlaybackState()!=Player.STATE_ENDED)return false;

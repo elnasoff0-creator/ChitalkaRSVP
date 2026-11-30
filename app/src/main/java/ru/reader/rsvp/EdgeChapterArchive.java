@@ -12,6 +12,7 @@ import java.io.File;
 import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.InputStream;
+import java.io.IOException;
 import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
@@ -421,7 +422,7 @@ final class EdgeChapterArchive {
                 long newestClipAt=0L;
                 for(JSONObject row:parts){String key=row.optString("key","");
                     File f=new File(localMp3,key+".mp3");
-                    if(!key.matches("[a-f0-9]{64}")||!f.isFile()||f.length()<1500){complete=false;break;}
+                    if(!key.matches("[a-f0-9]{64}")||EdgeTimingRepair.pending(f)||!f.isFile()||f.length()<1500){complete=false;break;}
                     signature.append(key).append(':').append(f.length()).append(';');
                     newestClipAt=Math.max(newestClipAt,f.lastModified());
                 }
@@ -571,6 +572,9 @@ final class EdgeChapterArchive {
                         DocumentFile words=clips.findFile(row.optString("wordsFile",name+".words.json"));
                         if(src==null||words==null)continue;
                         File to=new File(target,key+".mp3");
+                        if(EdgeTimingRepair.pending(to))continue;
+                        // A complete repaired local pair can be newer than the SAF copy.
+                        if(EdgeTimingRepair.repairedLocal(to)){restored++;continue;}
                         if(to.length()!=src.length()||!row.optString("sha256").equals(digest(to))){
                             File temp=new File(target,key+".fragment.part");
                             try(InputStream in=ctx.getContentResolver().openInputStream(src.getUri());
@@ -612,7 +616,7 @@ final class EdgeChapterArchive {
                             int n=stream.read(buffer,0,(int)Math.min(buffer.length,offset-pos));
                             if(n<0)throw new Exception("Truncated MP3");pos+=n;
                         }
-                        File file=new File(target,key+".mp3");boolean present=file.isFile()&&file.length()==size;
+                        File file=new File(target,key+".mp3");boolean present=EdgeTimingRepair.pending(file)||EdgeTimingRepair.repairedLocal(file)||(file.isFile()&&file.length()==size);
                         File temp=new File(target,key+".restore.part");
                         try(OutputStream out=present?new ByteArrayOutputStream():new FileOutputStream(temp)){
                             int remaining=size;
@@ -622,8 +626,9 @@ final class EdgeChapterArchive {
                             }
                         }
                         if(!present){if(file.exists())file.delete();if(!temp.renameTo(file))throw new Exception("MP3 restore failed");}
+                        if(EdgeTimingRepair.pending(file))continue;
                         JSONArray boundary=row.optJSONArray("words");
-                        if(boundary!=null&&boundary.length()>0){
+                        if(!EdgeTimingRepair.repairedLocal(file)&&boundary!=null&&boundary.length()>0){
                             ArrayList<EdgeWordTimings.Word> words=new ArrayList<>();
                             for(int k=0;k<boundary.length();k++){
                                 JSONArray w=boundary.optJSONArray(k);if(w!=null&&w.length()==4)
@@ -685,6 +690,7 @@ final class EdgeChapterArchive {
         if(key==null||!key.matches("[a-fA-F0-9]{64}")||!mayPublish.getAsBoolean())return false;
         File audio=new File(target,key+".mp3");
         File words=new File(target,key+".mp3.words.json");
+        if(EdgeTimingRepair.pending(audio))return false;
         if(audio.isFile()&&audio.length()>1500&&words.isFile()&&words.length()>0)return true;
         try{
             if(!target.isDirectory()&&!target.mkdirs())return false;
@@ -766,7 +772,7 @@ final class EdgeChapterArchive {
                     String clipKey=row.optString("key");
                     File f=new File(localMp3,clipKey+".mp3");
                     File timings=new File(localMp3,clipKey+".mp3.words.json");
-                    if(!f.isFile()||f.length()<1500){
+                    if(EdgeTimingRepair.pending(f)||!f.isFile()||f.length()<1500){
                         complete=false;missingAudio++;
                         if(firstMissing.isEmpty())firstMissing=clipKey.substring(0,Math.min(12,clipKey.length()));
                         continue;
@@ -854,6 +860,72 @@ final class EdgeChapterArchive {
             }
             if(count>0){invalidate();DownloadChangeBus.publish("edge:"+uri);}return count;
         }catch(Exception e){publishFailure(e);Log.w(TAG,"Failed to publish fragments",e);return 0;}
+    }
+    /** Update only one already indexed v2 SAF fragment. Never rebuild a merged
+     * chapter or replace an exported audio book. New documents are verified
+     * before publishing their names in the existing chapter manifest. */
+    static synchronized String publishTimingRepair(Context ctx,String uri,String title,int chapterNumber,
+            String key,int start,int end,File audio){
+        if(!EdgeTimingRepair.repairedLocal(audio)||EdgeTimingRepair.pending(audio))return "local_changed";
+        if(!key.matches("[a-f0-9]{64}"))return "invalid_key";
+        DocumentFile nextAudio=null,nextWords=null;boolean manifestAttempted=false;
+        try{
+            DocumentFile all=chapters(ctx,uri,title,false);if(all==null)return "no_saved_chapter";
+            String prefix=String.format(Locale.ROOT,"%03d - ",chapterNumber+1);
+            for(DocumentFile chapter:all.listFiles()){
+                if(chapter==null||!chapter.isDirectory()||chapter.getName()==null||!chapter.getName().startsWith(prefix))continue;
+                DocumentFile manifest=chapter.findFile(INDEX_NAME);if(manifest==null)continue;
+                JSONObject index=new JSONObject(text(ctx,manifest,16*1024*1024));
+                if(!hash(BookUriMigration.legacy(ctx,uri)).equals(index.optString("bookId")))continue;
+                if(index.optInt("version")!=2||!"fragments".equals(index.optString("mode")))return "merged_archive_unchanged";
+                DocumentFile folder=chapter.findFile("fragments");JSONArray rows=index.optJSONArray("segments");
+                if(folder==null||rows==null)return "missing_manifest_data";
+                for(int i=0;i<rows.length();i++){
+                    JSONObject row=rows.optJSONObject(i);
+                    if(row==null||!key.equals(row.optString("key"))||row.optInt("start",-1)!=start||row.optInt("end",-1)!=end)continue;
+                    String oldAudio=row.optString("audioFile",""),oldWords=row.optString("wordsFile","");
+                    if(!simpleFileName(oldAudio,".mp3")||!simpleFileName(oldWords,".json"))return "invalid_manifest_names";
+                    String no=String.format(Locale.ROOT,"%04d",i+1);
+                    File side=EdgeWordTimings.sidecar(audio);
+                    nextAudio=writeNew(ctx,folder,no+".mp3","audio/mpeg",audio);
+                    nextWords=writeNew(ctx,folder,no+".words.json","application/json",side);
+                    if(!simpleFileName(nextAudio.getName(),".mp3")||!simpleFileName(nextWords.getName(),".json"))throw new IOException("SAF repair invalid names");
+                    if(nextAudio.length()!=audio.length()||nextWords.length()!=side.length())throw new IOException("SAF repair length mismatch");
+                    String checksum=digest(audio);
+                    try(InputStream saved=ctx.getContentResolver().openInputStream(nextAudio.getUri())){
+                        if(saved==null||!checksum.equals(digest(saved)))throw new IOException("SAF repair checksum mismatch");
+                    }
+                    try(InputStream saved=ctx.getContentResolver().openInputStream(nextWords.getUri())){
+                        if(saved==null||!digest(side).equals(digest(saved)))throw new IOException("SAF repair timing checksum mismatch");
+                    }
+                    row.put("audioFile",nextAudio.getName());row.put("wordsFile",nextWords.getName());row.put("sha256",checksum);
+                    // The remainder of the chapter and its dictionary revision stay unchanged.
+                    index.put("fingerprint",hash(index.optString("fingerprint","")+"|repair|"+key+"|"+checksum));
+                    manifestAttempted=true;writeManifest(ctx,chapter,index);
+                    // Never remove a document still referenced by another row.
+                    boolean audioReferenced=false,wordsReferenced=false;
+                    for(int j=0;j<rows.length();j++){
+                        JSONObject other=rows.optJSONObject(j);if(other==null)continue;
+                        audioReferenced|=oldAudio.equals(other.optString("audioFile"));
+                        wordsReferenced|=oldWords.equals(other.optString("wordsFile"));
+                    }
+                    try{if(!audioReferenced){DocumentFile old=folder.findFile(oldAudio);if(old!=null)old.delete();}}
+                    catch(Exception ignored){}
+                    try{if(!wordsReferenced){DocumentFile old=folder.findFile(oldWords);if(old!=null)old.delete();}}
+                    catch(Exception ignored){}
+                    invalidate();DownloadChangeBus.publish("edge:"+uri);return "saved";
+                }
+                return "fragment_not_indexed";
+            }
+            return "no_saved_chapter";
+        }catch(Exception e){
+            // If manifest publication was attempted, keep both generations:
+            // a non-atomic document provider may have accepted the update despite
+            // reporting a close failure. Existing files are never deleted here.
+            if(!manifestAttempted){try{if(nextAudio!=null)nextAudio.delete();}catch(Exception ignored){}
+                try{if(nextWords!=null)nextWords.delete();}catch(Exception ignored){}}
+            invalidate();return "save_failed";
+        }
     }
     /** Read the durable manifest when the temporary full-book queue has been evicted. */
     static synchronized JSONArray queueFromSAF(Context c,String uri,String title,int number){

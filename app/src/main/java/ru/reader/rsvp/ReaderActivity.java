@@ -44,6 +44,10 @@ public class ReaderActivity extends NavigationActivity {
     private boolean initialSpeechCatchUp;
     private java.util.List<EdgeWordTimings.Word> cachedTimingWords=java.util.Collections.emptyList();
     private String timingLoadingKey="",lastMissingTimingKey="";
+    private EdgeWordTimings.TimingRead cachedTimingAssessment;
+    private EdgeSpeechTextTransform.Result cachedTimingSpeech;
+    private boolean cachedTimingRepairChecked;
+    private long lastTimingRepairProbe;
     private long cachedTimingSidecarLength=-1L,cachedTimingSidecarModified=-1L;
     private final java.util.concurrent.ExecutorService timingReader=java.util.concurrent.Executors.newSingleThreadExecutor();
     private boolean toolbarExpanded=true;
@@ -1274,14 +1278,14 @@ public class ReaderActivity extends NavigationActivity {
                     span(word,from,to);
                     if(ReaderDiagnosticLog.detailedTts()&&lastLoggedHighlight!=first){
                         lastLoggedHighlight=first;
-                        ReaderDiagnosticLog.event("TTS_DETAIL","HIGHLIGHT_APPLIED word="+first+" first="+(ttsSentenceIndex.beginning(first)==first)+" duration_ms="+highlightDurationMs);
+                        ReaderDiagnosticLog.event("TTS_DETAIL","HIGHLIGHT_APPLIED word="+first+" first="+isFirstSpokenWord(first)+" duration_ms="+highlightDurationMs);
                     }
                     // A 70ms opacity transition softens the edge without delaying
                     // the WordBoundary or shifting the caret/scroll position.
                     boolean motionAllowed=android.os.Build.VERSION.SDK_INT<26
                         ||android.animation.ValueAnimator.areAnimatorsEnabled();
                     if(motionAllowed&&TtsWpm.rate(ReaderActivity.this)<3f
-                            &&highlightDurationMs>=140L&&ttsSentenceIndex.beginning(first)!=first){
+                            &&highlightDurationMs>=140L&&!isFirstSpokenWord(first)){
                         word.setOpacity(.63f);
                         wordFade=android.animation.ValueAnimator.ofFloat(.63f,1f);
                         wordFade.setDuration(Math.min(70L,highlightDurationMs/3L));
@@ -1407,6 +1411,12 @@ public class ReaderActivity extends NavigationActivity {
             if(row instanceof Holder)((Holder)row).highlight(chunkId);
         }
     }
+    private boolean isFirstSpokenWord(int word){
+        if(word<0||word>=words.length||!EdgeWordTimings.TOKENS.matcher(words[word]).find())return false;
+        int start=ttsSentenceIndex.beginning(word);
+        for(int w=Math.max(0,start);w<word;w++)if(EdgeWordTimings.TOKENS.matcher(words[w]).find())return false;
+        return true;
+    }
     private void refreshHighlight(int previousWord){
         if(chunks==null||chunkAdapter==null||words.length==0)return;
         int current=chunks.chunkForWord(index),old=chunks.chunkForWord(previousWord);
@@ -1414,7 +1424,7 @@ public class ReaderActivity extends NavigationActivity {
         if(old!=current)chunkAdapter.updateVisible(current);
         if(mode==TTS&&ReaderDiagnosticLog.detailedTts()&&previousWord!=index&&textList!=null&&
                 textList.findViewHolderForAdapterPosition(current+1)==null)
-            ReaderDiagnosticLog.event("TTS_DETAIL","HIGHLIGHT_ROW_UNAVAILABLE word="+index+" first="+(ttsSentenceIndex.beginning(index)==index));
+            ReaderDiagnosticLog.event("TTS_DETAIL","HIGHLIGHT_ROW_UNAVAILABLE word="+index+" first="+isFirstSpokenWord(index));
         lastHighlightedChunk=current;
     }
     private void updateModeUI(){
@@ -2378,7 +2388,7 @@ public class ReaderActivity extends NavigationActivity {
     private void releaseTts(){
         cancelTtsUi();ttsPendingPlay=false;pendingTtsWord=-1;
         speechPosition.reset();observedStreamSelectionSerial=-1L;
-        cachedTimingKey="";timingLoadingKey="";
+        cachedTimingKey="";timingLoadingKey="";cachedTimingAssessment=null;cachedTimingSpeech=null;
         cachedTimingSidecarLength=-1L;cachedTimingSidecarModified=-1L;
         cachedTimingWords=java.util.Collections.emptyList();lastTtsError="";
         if(ttsLocal){
@@ -2576,16 +2586,31 @@ public class ReaderActivity extends NavigationActivity {
                                 java.io.File currentSide=EdgeWordTimings.sidecar(file);
                                 if(currentSide.length()!=requestedLength||currentSide.lastModified()!=requestedModified){scheduleTtsUi();return;}
                                 cachedTimingWords=loaded;
+                                cachedTimingAssessment=timing;cachedTimingSpeech=speech;
+                                cachedTimingRepairChecked=false;lastTimingRepairProbe=0L;
                                 cachedTimingKey=requested;cachedTimingRevision=timingRevision;
                                 java.io.File side=EdgeWordTimings.sidecar(file);
                                 cachedTimingSidecarLength=side.isFile()?side.length():0L;
                                 cachedTimingSidecarModified=side.isFile()?side.lastModified():0L;
-                                if(ReaderDiagnosticLog.detailedTts()&&ttsStreamer!=null){
-                                    int base=ttsStreamer.charForWord(clip.start);
-                                    java.util.HashSet<Integer> covered=new java.util.HashSet<>();
-                                    for(EdgeWordTimings.Word mark:loaded)covered.add(map.atCharacter(base+mark.from));
-                                    for(int w=clip.start;w<clip.end&&w<words.length;w++)if(ttsSentenceIndex.beginning(w)==w)
-                                        ReaderDiagnosticLog.event("TTS_DETAIL","SENTENCE_FIRST_WORD word="+w+" timing="+covered.contains(w)+" clip="+clip.start);
+                                if(ttsStreamer!=null&&timing.coverage!=null&&timing.coverage.expected.length==clip.end-clip.start){
+                                    EdgeWordTimings.Coverage quality=timing.coverage;
+                                    if(ReaderDiagnosticLog.detailedTts()){
+                                        ReaderDiagnosticLog.event("TTS_DETAIL","TIMING_COVERAGE start="+clip.start+" status="+timing.status+" expected="+quality.spokenCount+" covered="+quality.coveredCount+" missing="+quality.missing+" raw="+timing.raw.size());
+                                        int lastSentence=-1;
+                                        for(int w=clip.start;w<clip.end&&w<words.length;w++){
+                                            int relative=w-clip.start;
+                                            if(!quality.expected(relative))continue;
+                                            if(!quality.covered(relative))ReaderDiagnosticLog.event("TTS_DETAIL","TIMING_MISSING_WORD word="+w+" clip="+clip.start);
+                                            int sentence=ttsSentenceIndex.beginning(w);
+                                            if(sentence!=lastSentence){lastSentence=sentence;
+                                                if(sentence>=clip.start)ReaderDiagnosticLog.event("TTS_DETAIL","SENTENCE_FIRST_WORD word="+w+" timing="+quality.covered(relative)+" clip="+clip.start+" structural_start="+sentence);
+                                            }
+                                        }
+                                    }
+                                    if(timing.repairRequired()&&speech!=null)cachedTimingRepairChecked=ttsStreamer.requestTimingRepair(clip,file,speech,timing);
+                                }else if(timing.coverage!=null&&timing.coverage.expected.length!=clip.end-clip.start){
+                                    cachedTimingRepairChecked=true;
+                                    ReaderDiagnosticLog.event("TTS_DETAIL","TIMING_INDEX_MAP_MISMATCH start="+clip.start+" expected="+(clip.end-clip.start)+" source_tokens="+timing.coverage.expected.length);
                                 }
                                 if(loaded.isEmpty()&&!requested.equals(lastMissingTimingKey)){
                                     lastMissingTimingKey=requested;
@@ -2594,6 +2619,12 @@ public class ReaderActivity extends NavigationActivity {
                                 scheduleTtsUi();
                             });
                         });
+                    }
+                    if(timingKey.equals(cachedTimingKey)&&!changed&&cachedTimingAssessment!=null&&
+                            cachedTimingAssessment.repairRequired()&&!cachedTimingRepairChecked&&
+                            ttsPlayer.playRequested()&&SystemClock.elapsedRealtime()-lastTimingRepairProbe>=1000L){
+                        lastTimingRepairProbe=SystemClock.elapsedRealtime();
+                        cachedTimingRepairChecked=ttsStreamer.requestTimingRepair(clip,clip.file,cachedTimingSpeech,cachedTimingAssessment);
                     }
                     ticks=timingKey.equals(cachedTimingKey)&&!cachedTimingWords.isEmpty()
                         ?cachedTimingWords:ttsStreamer.liveWords(clip);
@@ -2632,9 +2663,21 @@ public class ReaderActivity extends NavigationActivity {
         }
         actual=checked;
         if(ReaderDiagnosticLog.detailedTts()&&actual>=0&&actual!=index&&precisePosition){
-            ReaderDiagnosticLog.event("TTS_DETAIL","WORD_BOUNDARY_MAPPED word="+actual+" pos_ms="+audibleMs+" first="+(ttsSentenceIndex.beginning(actual)==actual));
-            if(active&&actual>index+1&&actual-index<=50&&!awaitingTtsResumeFollow()&&pendingTtsWord<0)
-                ReaderDiagnosticLog.event("TTS_DETAIL","HIGHLIGHT_INDEX_GAP from="+index+" to="+actual+" pos_ms="+audibleMs);
+            ReaderDiagnosticLog.event("TTS_DETAIL","WORD_BOUNDARY_MAPPED word="+actual+" pos_ms="+audibleMs+" first="+isFirstSpokenWord(actual));
+            if(active&&actual>index+1&&actual-index<=50&&!awaitingTtsResumeFollow()&&pendingTtsWord<0){
+                int lexical=0,missing=0,timed=0,grouped=0,ignored=0,unknown=0;
+                EdgeWordTimings.Coverage coverage=cachedTimingAssessment!=null&&cachedTimingKey.equals(audibleKey)?cachedTimingAssessment.coverage:null;
+                for(int w=Math.max(0,index+1);w<actual&&w<words.length;w++){
+                    if(!EdgeWordTimings.TOKENS.matcher(words[w]).find())continue;
+                    lexical++;int rel=w-audibleStart;
+                    if(coverage==null||rel<0||rel>=coverage.expected.length)unknown++;
+                    else if(!coverage.expected(rel))ignored++;
+                    else if(!coverage.covered(rel))missing++;
+                    else if(coverage.starts(rel))timed++;
+                    else grouped++;
+                }
+                ReaderDiagnosticLog.event("TTS_DETAIL",(lexical==0?"HIGHLIGHT_SEPARATOR_SKIP":"HIGHLIGHT_INDEX_GAP")+" from="+index+" to="+actual+" lexical="+lexical+" missing_timing="+missing+" timed="+timed+" grouped="+grouped+" ignored="+ignored+" unknown="+unknown+" pos_ms="+audibleMs);
+            }
         }
         if(pendingTtsWord>=0&&!speechPosition.pending()){
             ReaderDiagnosticLog.event("NAVIGATION","PENDING_SELECTION_CONFIRMED word="+actual);
@@ -2671,7 +2714,7 @@ public class ReaderActivity extends NavigationActivity {
             if(resumeFollow){
                 // A clip-start fallback can arrive before its timing sidecar.
                 // Keep the catch-up armed until a precise position is available.
-                if(moved||(!restoringScroll&&!isActiveWordVisible()))
+                if(moved||(!restoringScroll&&!isActiveWordVisible())||(precisePosition&&restoringScroll))
                     jumpToResumedTtsWord(precisePosition);
                 else if(precisePosition)resumeTtsFollowEpoch=-1L;
             }

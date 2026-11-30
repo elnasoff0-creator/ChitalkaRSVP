@@ -63,6 +63,7 @@ jobs:
           python3 qa/check_v203_contracts.py
           python3 qa/check_v204_contracts.py
           bash qa/test_tts_mapping_204.sh
+          python3 qa/check_timing_hotfix_204.py
           python3 qa/test_tts_foreground_resume_203.py
           python3 qa/test_comic_first_frame_203.py
           python3 qa/check_v199_contracts.py

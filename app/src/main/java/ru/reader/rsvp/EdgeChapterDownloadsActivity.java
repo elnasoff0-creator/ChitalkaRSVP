@@ -461,6 +461,7 @@ public final class EdgeChapterDownloadsActivity extends NavigationActivity {
                                     if(row.optInt("end")<=start||row.optInt("start")>=end)continue;
                                 }
                                 String key=row.optString("key","");if(!key.matches("[a-f0-9]{64}"))continue;
+                                EdgeTimingRepair.discard(new File(current.mp3Folder(),key+".mp3"));
                                 new File(current.mp3Folder(),key+".mp3").delete();
                                 new File(current.mp3Folder(),key+".mp3.words.json").delete();
                             }

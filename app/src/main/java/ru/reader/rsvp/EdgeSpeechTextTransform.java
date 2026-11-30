@@ -159,13 +159,67 @@ final class EdgeSpeechTextTransform {
             }
             return mapped;
         }
+        /** Source-token coverage, without expecting punctuation-only separators
+         * or tokens removed by the dictionary. No timing is inferred. */
+        EdgeWordTimings.Coverage coverage(java.util.List<EdgeWordTimings.Word> mapped){
+            ArrayList<int[]> source=new ArrayList<>();Matcher tokens=Pattern.compile("\\S+").matcher(original);
+            while(tokens.find())source.add(new int[]{tokens.start(),tokens.end()});
+            boolean[] expected=new boolean[source.size()],covered=new boolean[source.size()],starts=new boolean[source.size()];
+            Matcher lexical=EdgeWordTimings.TOKENS.matcher(spoken);
+            while(lexical.find()){
+                int a=Integer.MAX_VALUE,b=-1;
+                for(int i=lexical.start();i<lexical.end();i++){a=Math.min(a,from[i]);b=Math.max(b,to[i]);}
+                markCoverage(source,expected,a,b);
+            }
+            for(EdgeWordTimings.Word w:mapped){
+                int first=markCoverage(source,covered,w.from,w.to);
+                if(first>=0)starts[first]=true;
+            }
+            return new EdgeWordTimings.Coverage(expected,covered,starts);
+        }
+        EdgeWordTimings.Coverage spokenCoverage(java.util.List<EdgeWordTimings.Word> aligned){
+            ArrayList<int[]> spans=new ArrayList<>();Matcher m=EdgeWordTimings.TOKENS.matcher(spoken);
+            while(m.find())spans.add(new int[]{m.start(),m.end()});
+            boolean[] expected=new boolean[spans.size()],covered=new boolean[spans.size()],starts=new boolean[spans.size()];
+            java.util.Arrays.fill(expected,true);
+            for(EdgeWordTimings.Word w:aligned){int first=markCoverage(spans,covered,w.from,w.to);if(first>=0)starts[first]=true;}
+            return new EdgeWordTimings.Coverage(expected,covered,starts);
+        }
+        private static int markCoverage(ArrayList<int[]> spans,boolean[] result,int a,int b){
+            if(a<0||b<=a)return -1;
+            int lo=0,hi=spans.size();
+            while(lo<hi){int mid=(lo+hi)>>>1;if(spans.get(mid)[1]<=a)lo=mid+1;else hi=mid;}
+            int first=-1;
+            for(int i=lo;i<spans.size();i++){
+                int[] span=spans.get(i);if(span[0]>=b)break;
+                result[i]=true;if(first<0)first=i;
+            }
+            return first;
+        }
         void storeTimings(java.io.File audio,java.util.List<EdgeWordTimings.Boundary> boundaries){
             java.util.List<EdgeWordTimings.Word> spokenWords=EdgeWordTimings.align(spoken,boundaries);
-            EdgeWordTimings.storeMapped(audio,original,mapWords(spokenWords),EdgeWordTimings.hash(spoken),mapHash(),spokenWords);
+            EdgeWordTimings.storeMapped(audio,original,mapWords(spokenWords),EdgeWordTimings.hash(spoken),mapHash(),spokenWords,boundaries);
         }
         EdgeWordTimings.TimingRead readTimings(java.io.File audio){
             EdgeWordTimings.TimingRead read=EdgeWordTimings.readMapped(audio,original,EdgeWordTimings.hash(spoken),mapHash(),spoken.length());
-            return read.remap?new EdgeWordTimings.TimingRead(mapWords(read.words),read.status,false):read;
+            java.util.List<EdgeWordTimings.Word> mapped=read.remap?mapWords(read.words):read.words;
+            EdgeWordTimings.Coverage quality=coverage(mapped);
+            String state=read.status;
+            // Old v204 files can still carry spoken spans. Reproject those;
+            // for new files also attempt realignment of the actual raw boundaries.
+            if(!quality.complete()&&!read.spokenWords.isEmpty()){
+                java.util.List<EdgeWordTimings.Word> candidate=mapWords(read.spokenWords);
+                EdgeWordTimings.Coverage q=coverage(candidate);
+                if(q.missing<quality.missing){mapped=candidate;quality=q;state="remapped";}
+            }
+            if(!quality.complete()&&!read.raw.isEmpty()){
+                java.util.List<EdgeWordTimings.Word> candidate=aligned(read.raw);
+                EdgeWordTimings.Coverage q=coverage(candidate);
+                if(q.missing<quality.missing){mapped=candidate;quality=q;state="remapped";}
+            }
+            if("verified".equals(state)||"legacy".equals(state)||"remapped".equals(state))
+                state+=quality.complete()?"_complete":"_incomplete";
+            return new EdgeWordTimings.TimingRead(mapped,state,false,read.spokenWords,read.raw,quality);
         }
     }
     private static final class Buffer {

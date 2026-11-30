@@ -57,6 +57,7 @@ public class ResumeTest {
    a=new ResumeTest();a.arm();a.selectionFrom=1;a.tick(true,150,true);yes(a.jumps==0&&a.normal==0,"selection wins");
    a=new ResumeTest();a.arm();a.viewportNavigationEpoch++;a.tick(true,150,true);yes(a.jumps==0,"stale epoch cannot jump");
    a=new ResumeTest();a.arm();a.visible=false;a.tick(true,10,true);yes(a.jumps==1&&a.jumpedWord==10,"same word offscreen");
+   a=new ResumeTest();a.arm();a.restoringScroll=true;a.tick(true,10,true);yes(a.jumps==1&&a.resumeTtsFollowEpoch<0,"pending old layout replaced by confirmed direct jump");
    System.out.println("PASS: foreground direct jump, confirmed timing, normal follow, manual selection, stale epoch and unchanged position (extracted Java branch, viewport stub)");
  }
 }

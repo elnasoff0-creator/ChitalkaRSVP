@@ -36,7 +36,7 @@ final class EdgeWordTimings {
             this.startMs=startMs;this.durationMs=durationMs;this.from=from;this.to=to;
         }
     }
-    private static final Pattern TOKENS=Pattern.compile("[\\p{L}\\p{N}][\\p{L}\\p{N}\\p{M}\\u00ad\\u200b]*");
+    static final Pattern TOKENS=Pattern.compile("[\\p{L}\\p{N}][\\p{L}\\p{N}\\p{M}\\u00ad\\u200b]*");
     private EdgeWordTimings() {}
 
     static void parseMetadata(String body,List<Boundary> into) {
@@ -88,14 +88,14 @@ final class EdgeWordTimings {
                     String gap=text.substring(spans.get(j-1)[1],spans.get(j)[0]);
                     crossed|=gap.matches("(?s).*[.!?…\\n].*");
                 }
-                int count=matchPieces(text,spans,names,j,target);
+                int count=matchPieces(text,spans,names,j,target,b.spoken);
                 if(count==0)continue;
                 if(j>cursor&&crossed){
                     // A missing event at a sentence boundary is not permission
                     // to steal the first word of the following sentence. Require
                     // a second consecutive matching boundary to resynchronise.
                     if(i+1>=sorted.size()||matchPieces(text,spans,names,j+count,
-                            normalized(sorted.get(i+1).spoken))==0)continue;
+                            normalized(sorted.get(i+1).spoken),sorted.get(i+1).spoken)==0)continue;
                 }
                 selected=j;consumed=count;break;
             }
@@ -109,14 +109,16 @@ final class EdgeWordTimings {
         return result;
     }
     /** A boundary can cover a hyphenated word, abbreviation or decimal.
-     * Only join contiguous lexical pieces separated by non-whitespace symbols. */
-    private static int matchPieces(String text,List<int[]> spans,List<String> names,int start,String target){
+     * Join across whitespace only when the boundary itself explicitly reports it;
+     * never jump over a sentence break to invent a match. */
+    private static int matchPieces(String text,List<int[]> spans,List<String> names,int start,String target,String reported){
         if(start<0||start>=names.size()||target.isEmpty())return 0;
         String joined="";
+        boolean explicitSpace=reported!=null&&reported.matches("(?s).*\\s.*");
         for(int k=start;k<Math.min(names.size(),start+8);k++){
             if(k>start){
                 String gap=text.substring(spans.get(k-1)[1],spans.get(k)[0]);
-                if(gap.isEmpty()||gap.matches("(?s).*[\\s].*"))break;
+                if(gap.isEmpty()||(!explicitSpace&&gap.matches("(?s).*[\\s].*"))||(gap.matches("(?s).*\\s.*")&&gap.matches("(?s).*[.!?…\\n].*")))break;
             }
             joined+=names.get(k);
             if(target.equals(joined))return k-start+1;
@@ -138,7 +140,10 @@ final class EdgeWordTimings {
         storeMapped(audio,text,aligned,null,null,null);
     }
     static void storeMapped(File audio,String text,List<Word> aligned,String spokenHash,String mapHash,List<Word> spokenWords) {
-        if(aligned==null||aligned.isEmpty())return;
+        storeMapped(audio,text,aligned,spokenHash,mapHash,spokenWords,null);
+    }
+    static void storeMapped(File audio,String text,List<Word> aligned,String spokenHash,String mapHash,List<Word> spokenWords,List<Boundary> raw) {
+        if(aligned==null||(aligned.isEmpty()&&raw==null))return;
         File file=sidecar(audio);File tmp=new File(file.getAbsolutePath()+".part");
         try{
             JSONObject obj=new JSONObject();obj.put("version",1);obj.put("sha256",hash(text));
@@ -152,21 +157,57 @@ final class EdgeWordTimings {
                 for(Word w:spokenWords){JSONArray row=new JSONArray();row.put(w.startMs);row.put(w.durationMs);row.put(w.from);row.put(w.to);spoken.put(row);}
                 obj.put("spokenWords",spoken);
             }
+            if(raw!=null){
+                JSONArray rows=new JSONArray();
+                for(Boundary b:raw){JSONObject row=new JSONObject();row.put("offset",b.offsetTicks);row.put("duration",b.durationTicks);row.put("spoken",b.spoken);rows.put(row);}
+                obj.put("rawBoundaries",rows);
+            }
             try(FileOutputStream out=new FileOutputStream(tmp,false)){
                 out.write(obj.toString().getBytes(StandardCharsets.UTF_8));out.getFD().sync();}
-            if(!tmp.renameTo(file)){
-                if(file.exists()&&!file.delete())throw new Exception("Cannot replace timing file");
-                if(!tmp.renameTo(file))throw new Exception("Cannot write timing file");
-            }
+            // Never delete the previous usable sidecar when publication fails.
+            if(!tmp.renameTo(file))throw new Exception("Cannot atomically replace timing file");
         }catch(Exception ignored){tmp.delete();}
     }
+    /** Coverage uses the unchanged reader's whitespace-token indexes, but only
+     * expects tokens actually represented by lexical speech after transformation. */
+    static final class Coverage {
+        final boolean[] expected,covered,starts;
+        final int missing,spokenCount,coveredCount;
+        Coverage(boolean[] expected,boolean[] covered,boolean[] starts){
+            this.expected=expected;this.covered=covered;this.starts=starts;int e=0,c=0;
+            for(int i=0;i<expected.length;i++)if(expected[i]){e++;if(covered[i])c++;}
+            spokenCount=e;coveredCount=c;missing=e-c;
+        }
+        boolean complete(){return missing==0;}
+        boolean expected(int index){return index>=0&&index<expected.length&&expected[index];}
+        boolean covered(int index){return index>=0&&index<covered.length&&covered[index];}
+        boolean starts(int index){return index>=0&&index<starts.length&&starts[index];}
+    }
     static final class TimingRead {
-        final List<Word> words;final String status;final boolean remap;
-        TimingRead(List<Word> words,String status,boolean remap){this.words=words;this.status=status;this.remap=remap;}
+        final List<Word> words,spokenWords;final List<Boundary> raw;
+        final String status;final boolean remap;final Coverage coverage;
+        TimingRead(List<Word> words,String status,boolean remap){this(words,status,remap,Collections.emptyList(),Collections.emptyList(),null);}
+        TimingRead(List<Word> words,String status,boolean remap,List<Word> spokenWords,List<Boundary> raw,Coverage coverage){
+            this.words=words;this.status=status;this.remap=remap;this.spokenWords=spokenWords;this.raw=raw;this.coverage=coverage;
+        }
+        boolean repairRequired(){return coverage!=null&&!coverage.complete();}
     }
     static List<Word> read(File audio,String text){return readMapped(audio,text,null,null,0).words;}
+    private static List<Word> readRows(JSONArray list,int maxLength){
+        ArrayList<Word> words=new ArrayList<>();long last=-1;
+        if(list==null)return words;
+        for(int i=0;i<list.length()&&i<12000;i++){
+            JSONArray row=list.optJSONArray(i);if(row==null||row.length()<4)continue;
+            long start=row.optLong(0,-1),duration=row.optLong(1,0);
+            int from=row.optInt(2,-1),to=row.optInt(3,-1);
+            if(start<0||start<last||from<0||to<=from||to>maxLength)continue;
+            words.add(new Word(start,Math.max(0,duration),from,to));last=start;
+        }
+        return words;
+    }
     static TimingRead readMapped(File audio,String text,String spokenHash,String mapHash,int spokenLength){
         if(audio==null||text==null)return new TimingRead(Collections.emptyList(),"missing_or_invalid",false);
+        if(new File(audio.getAbsolutePath()+".timing-repair.txn").exists())return new TimingRead(Collections.emptyList(),"repair_transaction_pending",false);
         File file=sidecar(audio);
         if(!file.isFile()||file.length()<8||file.length()>2*1024*1024)return new TimingRead(Collections.emptyList(),"missing_or_invalid",false);
         try{
@@ -186,16 +227,16 @@ final class EdgeWordTimings {
             }
             JSONArray list=obj.optJSONArray(remap?"spokenWords":"words");
             if(list==null)return new TimingRead(Collections.emptyList(),"missing_or_invalid",false);
-            int maxLength=remap?spokenLength:text.length();
-            ArrayList<Word> words=new ArrayList<>();long last=-1;
-            for(int i=0;i<list.length()&&i<12000;i++){
-                JSONArray row=list.optJSONArray(i);if(row==null||row.length()<4)continue;
-                long start=row.optLong(0,-1),duration=row.optLong(1,0);
-                int from=row.optInt(2,-1),to=row.optInt(3,-1);
-                if(start<0||start<last||from<0||to<=from||to>maxLength)continue;
-                words.add(new Word(start,Math.max(0,duration),from,to));last=start;
+            List<Word> words=readRows(list,remap?spokenLength:text.length());
+            List<Word> spoken=known&&spokenHash!=null?readRows(obj.optJSONArray("spokenWords"),spokenLength):Collections.emptyList();
+            ArrayList<Boundary> raw=new ArrayList<>();
+            JSONArray rows=known&&spokenHash!=null?obj.optJSONArray("rawBoundaries"):null;
+            if(rows!=null)for(int i=0;i<rows.length()&&i<12000;i++){
+                JSONObject row=rows.optJSONObject(i);if(row==null)continue;
+                long offset=row.optLong("offset",-1);String token=row.optString("spoken","");
+                if(offset>=0&&!token.isEmpty())raw.add(new Boundary(offset,Math.max(0,row.optLong("duration",0)),token));
             }
-            return new TimingRead(words,status,remap);
+            return new TimingRead(words,status,remap,spoken,raw,null);
         }catch(Exception ignored){return new TimingRead(Collections.emptyList(),"missing_or_invalid",false);}
     }
     /** Resolve a word only within its spoken duration, without an artificial

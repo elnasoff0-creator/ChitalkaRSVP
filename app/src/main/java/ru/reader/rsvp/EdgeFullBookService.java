@@ -257,9 +257,10 @@ public final class EdgeFullBookService extends Service {
                 for(int k=0;k<index.length();k++){
                     JSONObject row=index.getJSONObject(k);
                     if(only!=null&&EdgeChapterArchive.chapterFor(book.chapters,wordOffsets,row.optInt("start",0))!=job.chapter)continue;
-                    if(!readyClip(new File(job.mp3Folder(),row.getString("key")+".mp3"))){
-                        missingCache=true;break;
-                    }
+                    File candidate=new File(job.mp3Folder(),row.getString("key")+".mp3");
+                    if(EdgeTimingRepair.pending(candidate)&&!EdgeTimingRepair.recover(candidate))
+                        throw new Exception("Timing repair transaction could not be recovered");
+                    if(!readyClip(candidate)){missingCache=true;break;}
                 }
                 if(missingCache)EdgeChapterArchive.restoreChapter(this,job.uri,job.title,
                     job.mp3Folder(),job.chapter);
@@ -269,6 +270,7 @@ public final class EdgeFullBookService extends Service {
                     JSONObject row=index.getJSONObject(k);
                     if(only!=null&&EdgeChapterArchive.chapterFor(book.chapters,wordOffsets,row.optInt("start",0))!=job.chapter)continue;
                     File old=new File(job.mp3Folder(),row.getString("key")+".mp3");
+                    EdgeTimingRepair.discard(old);
                     if(old.isFile())old.delete();
                     File wordFile=new File(old.getAbsolutePath()+".words.json");
                     if(wordFile.isFile())wordFile.delete();
@@ -292,6 +294,8 @@ public final class EdgeFullBookService extends Service {
                     i++;continue; // never synthesize unselected chapters
                 }
                 File target=new File(job.mp3Folder(),key+".mp3");
+                if(EdgeTimingRepair.pending(target)&&!EdgeTimingRepair.recover(target))
+                    throw new Exception("Timing repair transaction could not be recovered");
                 if(readyClip(target)){i++;continue;}
                 if(!EdgeGenerationGuard.claim(target.getAbsolutePath())){
                     Thread.sleep(500);continue;
@@ -434,7 +438,7 @@ public final class EdgeFullBookService extends Service {
     /** A published Edge fragment needs both audio and WordBoundary sidecar. */
     private static boolean readyClip(File file){
         File timings=new File(file.getAbsolutePath()+".words.json");
-        return EdgeFullBookStore.ready(file)&&timings.isFile()&&timings.length()>0;
+        return !EdgeTimingRepair.pending(file)&&EdgeFullBookStore.ready(file)&&timings.isFile()&&timings.length()>0;
     }
     private static int readyInRange(EdgeFullBookStore.Job job,JSONArray index,
                                    BookChapterIndex chapters,ArrayList<Integer> offsets,int chapter){

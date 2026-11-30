@@ -87,21 +87,70 @@ class TestMapping204 {
    try{
      t.storeTimings(f,b);
      EdgeWordTimings.TimingRead read=t.readTimings(f);
-     yes(read.status.equals("verified")&&read.words.size()==8,"verified sidecar");
+     yes(read.status.equals("verified_complete")&&read.words.size()==8,"verified sidecar");
      int[] changed=t.from.clone(),changedTo=t.to.clone();
      // Same speech but different source map, with a known real boundary.
      int p=t.spoken.indexOf("металл");changed[p]=t.from[p]+1;
      EdgeSpeechTextTransform.Result other=new EdgeSpeechTextTransform.Result(t.original,t.spoken,changed,changedTo);
      yes(other.cacheKey("voice","rate").equals(t.cacheKey("voice","rate")),"compatible audio key changed");
-     yes(other.readTimings(f).status.equals("remapped"),"map change must remap without resynthesis");
+     yes(other.readTimings(f).status.equals("remapped_complete"),"map change must remap without resynthesis");
      yes(apply(raw,"МЭХ","другое").readTimings(f).status.equals("spoken_mismatch"),"stale speech sidecar accepted");
      yes(Arrays.equals(Files.readAllBytes(f.toPath()),new byte[]{1,2,3}),"audio changed during map reload");
      EdgeWordTimings.storeAligned(f,raw,mapped);
-     yes(t.readTimings(f).status.equals("legacy")&&t.readTimings(f).words.size()==8,"legacy compatible");
+     yes(t.readTimings(f).status.equals("legacy_complete")&&t.readTimings(f).words.size()==8,"legacy compatible");
    }finally{EdgeWordTimings.sidecar(f).delete();f.delete();}
+   EdgeSpeechTextTransform.Options plain=new EdgeSpeechTextTransform.Options("off",",",List.of(),3);
+   String dialogue="Он ушёл. — Потом вернулся. « Да! »";
+   EdgeSpeechTextTransform.Result d=plain.apply(dialogue);
+   List<EdgeWordTimings.Boundary> db=marks("Он","ушел","Потом","вернулся","Да");
+   EdgeWordTimings.Coverage dc=d.coverage(d.aligned(db));
+   yes(dc.complete()&&dc.spokenCount==5&&dc.expected.length==8,"punctuation-only reader indices falsely classified as missing speech");
+   yes(!dc.expected(2)&&dc.expected(3)&&dc.covered(3),"dash before first lexical word");
+   EdgeWordTimings.Coverage ic=ignored.coverage(ignored.aligned(marks("Он","Потом","ушел")));
+   yes(ic.complete()&&!ic.expected(1)&&ic.spokenCount==3,"dictionary ignored words falsely trigger repair");
+   yes(mm.get(2).from==multi.indexOf("большой")&&m.coverage(mm).covered(3)&&!m.coverage(mm).starts(3),"grouped source words must not be reported as missing");
+   yes(EdgeWordTimings.align("Нью Йорк. Потом ушёл.",marks("Нью Йорк","Потом","ушёл")).size()==3,"explicit multiword boundary");
+   List<EdgeWordTimings.Boundary> missing=marks("Он","ушел","вернулся","Да");
+   yes(d.coverage(d.aligned(missing)).missing>0,"actual missing word undetected");
+   File repair=File.createTempFile("repair204",".mp3");
+   byte[] original=new byte[2500],replacement=new byte[3000];
+   original[0]='I';original[1]='D';original[2]='3';replacement[0]='I';replacement[1]='D';replacement[2]='3';replacement[100]=42;
+   Files.write(repair.toPath(),original);
+   try{
+     d.storeTimings(repair,missing);
+     EdgeWordTimings.TimingRead bad=d.readTimings(repair);
+     yes(bad.status.equals("verified_incomplete")&&bad.repairRequired()&&!bad.raw.isEmpty(),"verified status does not distinguish incomplete metadata");
+     String stamp=EdgeTimingRepair.stamp(repair,d.mapHash());
+     yes(EdgeTimingRepair.prepare(repair,stamp,d,replacement,missing).equals("provider_incomplete"),"bad response accepted");
+     yes(EdgeTimingRepair.attempted(repair,stamp)&&!EdgeTimingRepair.staged(repair),"bounded retry marker missing");
+     yes(Arrays.equals(Files.readAllBytes(repair.toPath()),original),"failed repair damaged audio");
+     EdgeWordTimings.sidecar(repair).setLastModified(System.currentTimeMillis()+5000);
+     stamp=EdgeTimingRepair.stamp(repair,d.mapHash());
+     yes(EdgeTimingRepair.prepare(repair,stamp,d,replacement,db).equals("staged"),"valid repair not staged");
+     yes(Arrays.equals(Files.readAllBytes(repair.toPath()),original),"staging replaced the original prematurely");
+     yes(EdgeTimingRepair.publish(repair,stamp),"pair commit failed");
+     yes(Arrays.equals(Files.readAllBytes(repair.toPath()),replacement)&&d.readTimings(repair).status.equals("verified_complete"),"committed pair invalid");
+     yes(EdgeTimingRepair.repairedLocal(repair),"repaired cache marker absent");
+     // Simulate process death after backing up both files and publishing only the MP3.
+     File backup=new File(repair.getAbsolutePath()+".timing-repair.bak");
+     File marker=new File(repair.getAbsolutePath()+".timing-repair.txn");
+     Files.write(marker.toPath(),"1".getBytes(java.nio.charset.StandardCharsets.UTF_8));
+     yes(repair.renameTo(backup)&&EdgeWordTimings.sidecar(repair).renameTo(EdgeWordTimings.sidecar(backup)),"crash fixture setup");
+     Files.write(repair.toPath(),original);
+     yes(d.readTimings(repair).status.equals("repair_transaction_pending"),"reader accepted mixed pair during transaction");
+     yes(EdgeTimingRepair.recover(repair)&&Arrays.equals(Files.readAllBytes(repair.toPath()),replacement)&&d.readTimings(repair).coverage.complete(),"journal rollback failed");
+     // Raw metadata from the same MP3 repairs an incomplete map without synthesis.
+     List<EdgeWordTimings.Word> partial=EdgeWordTimings.align(d.spoken,missing);
+     EdgeWordTimings.storeMapped(repair,d.original,d.aligned(missing),EdgeWordTimings.hash(d.spoken),d.mapHash(),partial,db);
+     yes(d.readTimings(repair).status.equals("remapped_complete"),"raw recovery failed");
+     yes(Arrays.equals(Files.readAllBytes(repair.toPath()),replacement),"remap touched audio");
+     EdgeWordTimings.storeAligned(repair,d.original,d.aligned(db));
+     yes(d.readTimings(repair).status.equals("legacy_complete"),"legacy punctuation-compatible pair not recognized");
+   }finally{EdgeTimingRepair.discard(repair);EdgeWordTimings.sidecar(repair).delete();repair.delete();}
+   System.out.println("PASS: coverage excludes separators and ignored words, distinguishes grouped ranges, validates new/legacy timing, repairs raw metadata, stages/commits pair and rolls back interrupted publication");
    System.out.println("PASS: compound, repeated first word, one/many ranges, accents, punctuation, regex/context/ignore, map compatibility and legacy cache (JVM, JSON double)");
  }
 }
 JAVA
-javac --release 17 -encoding UTF-8 -d "$T/classes" "$T/src/android/content/SharedPreferences.java" "$T/src/org/json/JSONArray.java" "$T/src/org/json/JSONObject.java" "$T/src/ru/reader/rsvp/EdgeAudioManager.java" "$ROOT/app/src/main/java/ru/reader/rsvp/EdgeWordTimings.java" "$ROOT/app/src/main/java/ru/reader/rsvp/EdgeSpeechTextTransform.java" "$ROOT/app/src/main/java/ru/reader/rsvp/EdgeSpeechSize.java" "$T/src/ru/reader/rsvp/TestMapping204.java"
+javac --release 17 -encoding UTF-8 -d "$T/classes" "$T/src/android/content/SharedPreferences.java" "$T/src/org/json/JSONArray.java" "$T/src/org/json/JSONObject.java" "$T/src/ru/reader/rsvp/EdgeAudioManager.java" "$ROOT/app/src/main/java/ru/reader/rsvp/EdgeWordTimings.java" "$ROOT/app/src/main/java/ru/reader/rsvp/EdgeSpeechTextTransform.java" "$ROOT/app/src/main/java/ru/reader/rsvp/EdgeSpeechSize.java" "$ROOT/app/src/main/java/ru/reader/rsvp/EdgeTimingRepair.java" "$ROOT/app/src/main/java/ru/reader/rsvp/EdgeAudioFormat.java" "$ROOT/app/src/main/java/ru/reader/rsvp/EdgeGenerationGuard.java" "$T/src/ru/reader/rsvp/TestMapping204.java"
 java -cp "$T/classes" ru.reader.rsvp.TestMapping204
