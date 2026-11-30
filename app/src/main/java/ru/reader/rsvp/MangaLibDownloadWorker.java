@@ -132,6 +132,14 @@ public final class MangaLibDownloadWorker extends Worker {
         }
     }
     @NonNull @Override public Result doWork(){
+        Context app=getApplicationContext();String jobId=getInputData().getString(JOB_ID);
+        MangaLibStorage.Job job=jobId==null?null:MangaLibStorage.find(app,jobId);
+        if(job==null)return Result.failure();
+        String operationKey="manga:"+job.slug;
+        if(!DownloadOperationCoordinator.enter(operationKey))return Result.success();
+        try{return doWorkGuarded();}finally{DownloadOperationCoordinator.leave(operationKey);}
+    }
+    private Result doWorkGuarded(){
         Context ctx=getApplicationContext();String id=getInputData().getString(JOB_ID);
         MangaLibStorage.Job job=id==null?null:MangaLibStorage.find(ctx,id);
         if(job==null)return Result.failure();

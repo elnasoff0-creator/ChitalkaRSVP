@@ -56,6 +56,8 @@ jobs:
       - name: Verify Web Transfer, Wi-Fi download history and regressions v1.11.200
         run: |
           bash qa/check_java_syntax.sh
+          python3 qa/check_v201_contracts.py
+          bash qa/test_download_operation_201.sh
           python3 qa/check_v199_contracts.py
           python3 qa/check_drawable_duplicates_200.py
           bash qa/test_universal_media_200.sh

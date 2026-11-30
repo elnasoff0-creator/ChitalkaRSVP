@@ -16,8 +16,9 @@ for icon in icons:
 s=read('DownloadActivity'); i=s.index('popup.getMenu().add("Подробнее").setOnMenuItemClickListener(m->{wifiDetails'); section=s[i:i+4000]
 for label in ['Подробнее','Переименовать','В архив','Путь к файлам','Открыть файлы','Перенести файлы','Убрать из списка','Удалить скачанные файлы','Wi-Fi облако']:
     assert '"'+label+'"' in section,label
-for method in ['WifiDownloadActions.open','WifiDownloadActions.delete','setSourceButtonState','downloadIcons()']:
+for method in ['WifiDownloadActions.open','setSourceButtonState','downloadIcons()']:
     assert method in s,method
+assert 'WifiDownloadActions.delete' in read('DownloadArchiveDelete')
 s=read('WifiDownloadActions');assert s.index('WebTransferDownloadStore.relocate')<s.index('if(source.delete())')
 assert 'SafeDownloadTransfer.copyUri' in s and 'Нельзя изменять корень хранилища' in s
 assert 'frame.addView(overlay' in read('BrowserTabs') and 'pane.setForeground(null)' in read('BrowserTabs')
@@ -35,5 +36,5 @@ for folder in res.iterdir():
                 if e.get('name') and e.tag not in ('declare-styleable','public'):
                     seen[(e.get('type') if e.tag=='item' else e.tag,e.get('name'))]+=1
     assert not [k for k,v in seen.items() if v>1],(folder,seen)
-assert "versionCode 20000; versionName '1.11.200-beta'" in (root/'app/build.gradle').read_text()
+assert "versionCode 20100; versionName '1.11.201-beta'" in (root/'app/build.gradle').read_text()
 print('PASS: v199 menu, vector XML, safe move order, fixed viewport, feeding wiring and resource duplicates (structural checks)')

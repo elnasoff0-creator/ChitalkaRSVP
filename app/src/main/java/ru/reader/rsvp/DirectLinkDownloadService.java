@@ -24,8 +24,14 @@ public final class DirectLinkDownloadService extends Service {
     private static final int NOTIFICATION_ID=4118;
     private volatile boolean halt,cancel;
     private Thread worker;
-    private String activeId="";
-    @Override public void onCreate(){super.onCreate();if(Build.VERSION.SDK_INT>=26){NotificationChannel ch=new NotificationChannel(CHANNEL,"Загрузка файлов по ссылке",NotificationManager.IMPORTANCE_LOW);getSystemService(NotificationManager.class).createNotificationChannel(ch);}}
+    private volatile String activeId="";
+    private static volatile DirectLinkDownloadService current;
+    static void pauseForMutation(android.content.Context c,String id)throws Exception{
+        DirectLinkDownloadService service=current;
+        if(service!=null){service.commands.submit(()->{if(id.equals(service.activeId)){service.halt=true;service.cancel=false;} LinkDownloadStore.Batch b=LinkDownloadStore.get(c,id);if(b!=null&&!"completed".equals(b.status)){b.status="paused";LinkDownloadStore.put(c,b);}}).get(15,java.util.concurrent.TimeUnit.SECONDS);}
+        else {LinkDownloadStore.Batch b=LinkDownloadStore.get(c,id);if(b!=null&&!"completed".equals(b.status)){b.status="paused";LinkDownloadStore.put(c,b);}}
+    }
+    @Override public void onCreate(){super.onCreate();current=this;if(Build.VERSION.SDK_INT>=26){NotificationChannel ch=new NotificationChannel(CHANNEL,"Загрузка файлов по ссылке",NotificationManager.IMPORTANCE_LOW);getSystemService(NotificationManager.class).createNotificationChannel(ch);}}
     private Notification note(String text,int count,int total){Notification.Builder n=Build.VERSION.SDK_INT>=26?new Notification.Builder(this,CHANNEL):new Notification.Builder(this);return n.setSmallIcon(android.R.drawable.stat_sys_download).setContentTitle("Скачать по ссылке").setContentText(text).setOnlyAlertOnce(true).setOngoing(true).setProgress(Math.max(1,total),Math.min(count,Math.max(1,total)),false).build();}
     private final java.util.concurrent.ExecutorService commands=java.util.concurrent.Executors.newSingleThreadExecutor();
     @Override public int onStartCommand(Intent intent,int flags,int id){
@@ -47,7 +53,7 @@ public final class DirectLinkDownloadService extends Service {
         if(START.equals(action)){
             commands.execute(()->{
                 LinkDownloadStore.Batch batch=LinkDownloadStore.get(this,batchId);
-                if(batch==null)return;
+                if(batch==null||DownloadOperationCoordinator.blocked("link:"+batchId))return;
                 batch.status="queued";batch.error="";LinkDownloadStore.put(this,batch);
                 if(worker==null||!worker.isAlive()){
                     halt=false;cancel=false;
@@ -57,6 +63,9 @@ public final class DirectLinkDownloadService extends Service {
             return START_STICKY;
         }
         return START_NOT_STICKY;
+    }
+    static void deleteParts(android.content.Context c,String id)throws java.io.IOException{
+        File root=c.getExternalFilesDir(null);if(root==null)root=c.getFilesDir();File dir=new File(root,"direct-link-parts");File[] list=dir.listFiles();if(list!=null)for(File f:list)if(f.getName().startsWith(id+"_")&&f.getName().endsWith(".part")&&!f.delete())throw new java.io.IOException("Не удалён временный файл");
     }
     private File part(String id,int index){File root=getExternalFilesDir(null);if(root==null)root=getFilesDir();File dir=new File(root,"direct-link-parts");if(!dir.exists())dir.mkdirs();return new File(dir,id+"_"+index+".part");}
     private DocumentFile destination(LinkDownloadStore.Batch b)throws Exception{
@@ -131,9 +140,14 @@ public final class DirectLinkDownloadService extends Service {
     }
     private void drain(){try {
         for(;;){LinkDownloadStore.Batch next=null;
-            for(LinkDownloadStore.Batch b:LinkDownloadStore.load(this))if("queued".equals(b.status)){next=b;break;}
+            for(LinkDownloadStore.Batch b:LinkDownloadStore.load(this))if("queued".equals(b.status)&&!DownloadOperationCoordinator.blocked("link:"+b.id)){next=b;break;}
             if(next==null)break;
-            activeId=next.id;halt=false;cancel=false;next.status="running";LinkDownloadStore.put(this,next);
+            if(!DownloadOperationCoordinator.enter("link:"+next.id))continue;
+            String operationId=next.id;
+            try{next=LinkDownloadStore.get(this,operationId);if(next==null||!"queued".equals(next.status))continue;
+            activeId=next.id;halt=false;cancel=false;
+            if(DownloadOperationCoordinator.blocked("link:"+next.id))continue;
+            next.status="running";LinkDownloadStore.put(this,next);
             try{
                 destination(next);
                 for(int i=0;i<next.files.size();i++){
@@ -145,10 +159,10 @@ public final class DirectLinkDownloadService extends Service {
                 else next.status=next.completed()==next.files.size()?"completed":"error";
             }catch(Exception ex){next.status="error";next.error=ex.getMessage()==null?"Ошибка папки":ex.getMessage();}
             next.updated=System.currentTimeMillis();LinkDownloadStore.put(this,next);
-            activeId="";
+            }finally{activeId="";DownloadOperationCoordinator.leave("link:"+operationId);}
         }
         }finally{activeId="";stopForeground(true);stopSelf();}
     }
-    @Override public void onDestroy(){halt=true;commands.shutdownNow();super.onDestroy();}
+    @Override public void onDestroy(){if(current==this)current=null;halt=true;commands.shutdownNow();super.onDestroy();}
     @Override public IBinder onBind(Intent i){return null;}
 }

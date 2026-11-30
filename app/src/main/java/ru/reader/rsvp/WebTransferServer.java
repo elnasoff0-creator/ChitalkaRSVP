@@ -94,6 +94,7 @@ final class WebTransferServer {
     long idleMs(){return SystemClock.elapsedRealtime()-lastActivity;}
     int idleMinutes(){return idleMinutes;}
     boolean wifiSame(){return ip.equals(wifiIpv4(app));}
+    boolean hasTransfer(String id){return transfers.containsKey(id);}
     boolean cancelTransfer(String id){
         Socket uploading=transfers.get(id);
         if(uploading==null||!WebTransferDownloadStore.cancel(app,id))return false;

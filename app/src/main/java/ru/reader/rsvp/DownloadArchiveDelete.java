@@ -14,7 +14,13 @@ final class DownloadArchiveDelete {
         for(DownloadsRepository.Item e:DownloadsRepository.load(c,null))if(archived.id.equals(e.id)){item=e;break;}
         if(item!=null&&item.running)throw new Exception("Загрузка активна: сначала остановите её");
         switch(archived.type){
-            case DownloadsRepository.WIFI: WifiDownloadActions.delete(c,archived.id);break;
+            case DownloadsRepository.WIFI:
+                WebTransferDownloadStore.Entry transfer=WebTransferDownloadStore.one(c,archived.id);
+                if(transfer==null)throw new Exception("Передача не найдена");
+                if(WebTransferDownloadStore.DONE.equals(transfer.state))WifiDownloadActions.delete(c,archived.id);
+                else if(transfer.uri.isEmpty())WebTransferDownloadStore.remove(c,archived.id);
+                else throw new Exception("Не удалось подтвердить принадлежность файлов передачи");
+                break;
             case DownloadsRepository.AUDIO:
                 if(item==null||item.job==null)throw new Exception("Задание аудиокниги не найдено; удаление файлов нельзя подтвердить");
                 BookImportManager.Job job=item.job;
@@ -34,10 +40,13 @@ final class DownloadArchiveDelete {
                 LinkDownloadStore.Batch batch=item!=null?item.link:LinkDownloadStore.get(c,archived.id.replaceFirst("^link:",""));
                 if(batch==null)throw new Exception("Задание загрузки по ссылке не найдено");
                 for(LinkDownloadStore.Entry e:batch.files)if(!e.savedUri.isEmpty())deleteDocument(c,e.savedUri);
+                DirectLinkDownloadService.deleteParts(c,batch.id);
                 LinkDownloadStore.remove(c,batch.id);
                 ArrayList<AudioLibrary.Book> linked=AudioLibrary.load(c);
                 linked.removeIf(b->b.id.equals("direct:"+batch.id));AudioLibrary.save(c,linked);
                 break;
+            case DownloadsRepository.RANOBES:
+                RanobesStorage.deleteSeries(c,archived.source);break;
             case DownloadsRepository.RANOBE:
                 String novelSlug=archived.source;
                 if(novelSlug.isEmpty())novelSlug=archived.id.replaceFirst("^ranobe:","");
@@ -81,8 +90,8 @@ final class DownloadArchiveDelete {
                         ||EdgeFullBookStore.SAVING.equals(work.status)))
                         throw new Exception("Сначала приостановите загрузку Edge TTS");
                 }
-                if(!EdgeFolderPicker.available(c))throw new Exception("Нет доступа к папке Edge TTS. Выберите её повторно");
-                if(!EdgeChapterArchive.deleteSavedBook(c,uri))
+                if(!EdgeFolderPicker.available(c)&&EdgeFullBookStore.find(c,uri,archived.sourceTitle)!=null)throw new Exception("Нет доступа к папке Edge TTS. Выберите её повторно");
+                if(EdgeFolderPicker.available(c)&&!EdgeChapterArchive.deleteSavedBook(c,uri))
                     throw new Exception("Не удалось удалить сохранённые главы в выбранной папке Edge TTS");
                 // Remove only this book's task metadata and temporary synthesis cache.
                 EdgeFullBookStore.Job edgeJob=EdgeFullBookStore.find(c,uri,archived.sourceTitle);

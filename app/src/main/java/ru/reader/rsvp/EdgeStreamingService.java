@@ -45,6 +45,24 @@ public final class EdgeStreamingService extends Service {
     public static final String ACTION_RESUME_FROM_BACKUP="ru.reader.rsvp.edge.RESUME_BACKUP";
     public static final String EXTRA_URI="book_uri";
     public static final String EXTRA_ANCHOR="anchor_word";
+    private static volatile EdgeStreamingService current;
+    static void quiesce(String uri)throws Exception{
+        EdgeStreamingService s=current;if(s==null)return;
+        java.util.concurrent.FutureTask<Boolean> task=new java.util.concurrent.FutureTask<>(()->{
+            if(!uri.equals(s.bookUri))return false;
+            s.persistNow();s.setActive(false);s.main.removeCallbacks(s.saveIndex);
+            ++s.bookLoadGeneration;s.dictionaryGeneration.incrementAndGet();
+            for(java.util.concurrent.atomic.AtomicBoolean permit:s.lazyCommitPermits.values())permit.set(false);
+            s.lazyCommitPermits.clear();s.lazyPending.clear();s.liveJobs.clear();
+            s.bookReady=false;s.loadingBook=false;s.pendingBookUri="";s.bookUri="";s.directory=null;
+            if(s.player!=null)s.player.clearQueue();return true;
+        });
+        s.main.post(task);
+        if(task.get(10,java.util.concurrent.TimeUnit.SECONDS)){
+            for(ExecutorService e:new ExecutorService[]{s.dictionaryScan,s.clipRestore,s.io,s.chapterWriter,s.tailAnalysis})
+                e.submit(()->{}).get(25,java.util.concurrent.TimeUnit.SECONDS);
+        }
+    }
     private final Handler main=new Handler(Looper.getMainLooper());
     private final ExecutorService io=Executors.newSingleThreadExecutor();
     // Speech-only, bounded verification never blocks Media3, the active synthesis lane or disk IO.
@@ -207,7 +225,7 @@ public final class EdgeStreamingService extends Service {
     private final ArrayList<Clip> selectedOverrides=new ArrayList<>();
 
     private final ArrayList<Observer> observers=new ArrayList<>();
-    private String bookUri="",title="",bookText="",error="";
+    private volatile String bookUri="";private String title="",bookText="",error="";
     private String pendingBookUri="";private int pendingBookWord=0;
     // Set before failing a live buffer so Media3's generic I/O error cannot
     // accidentally surface the same HTTP 429 as a user-visible Toast.
@@ -473,7 +491,7 @@ public final class EdgeStreamingService extends Service {
         }
         @Override public void onServiceDisconnected(ComponentName n){player=null;}
     };
-    @Override public void onCreate(){super.onCreate();
+    @Override public void onCreate(){super.onCreate();current=this;
         EdgeSettings.migrate(getSharedPreferences("reader",0));
         // v2 keeps only explicit Retry-After deadlines. Discard legacy synthetic
         // 30-minute exponential blocking from pre-v1.11.92 versions.
@@ -642,7 +660,7 @@ public final class EdgeStreamingService extends Service {
         pump();
     }
     public void openBook(String uri,int initialWord){
-        if(uri==null||uri.isEmpty())return;
+        if(uri==null||uri.isEmpty()||DownloadOperationCoordinator.blocked("edge:"+uri))return;
         if(player!=null&&player.playRequested()&&!bookUri.isEmpty()&&!uri.equals(bookUri)){
             // The current book keeps playing while another reader is opened.
             pendingBookUri=uri;pendingBookWord=Math.max(0,initialWord);return;
@@ -1567,8 +1585,10 @@ public final class EdgeStreamingService extends Service {
                         });
                         return;
                     }
+                    if(!job.bookId.equals(bookUri)||DownloadOperationCoordinator.blocked("edge:"+job.bookId))return;
                     if(job.buffer!=null)job.buffer.complete();
                     io.execute(()->{
+                        if(!job.bookId.equals(bookUri)||DownloadOperationCoordinator.blocked("edge:"+job.bookId))return;
                         File saved=null;String failed=null;
                         try{saved=EdgeSpeechFiles.saveMapped(job.folder,
                             job.speech.cacheKey(voiceNameAtRequest,rateAtRequest),clip.text,
@@ -1780,7 +1800,7 @@ public final class EdgeStreamingService extends Service {
         });
     }
     @Override public void onDestroy(){
-        if(player!=null){player.setResumeSelection(null);player.setSentenceNavigation(null);player.setPauseSelection(null);}
+        if(current==this)current=null;        if(player!=null){player.setResumeSelection(null);player.setSentenceNavigation(null);player.setPauseSelection(null);}
         main.removeCallbacks(idleExpiry);
         main.removeCallbacks(saveIndex);
         persistNow(); // Last selected sentence / interrupted work survives process shutdown.

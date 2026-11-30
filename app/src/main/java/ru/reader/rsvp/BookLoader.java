@@ -139,7 +139,8 @@ public class BookLoader {
         if(!original.select("section[data-chapter]").isEmpty()&&original.title().matches("(?s).*( — оригинал| — русский машинный перевод)$"))
             return ranobeHtml(markup,fallback);
         HtmlReading r=readHtml(readingBody(markup));
-        return new Book(fallback,"",r.text,BookChapterIndex.build(r.headings,r.text.length()));
+        String label=original.selectFirst("meta[name=prochitalka-web]")!=null&&!original.title().trim().isEmpty()?original.title().trim():fallback;
+        return new Book(label,"",r.text,BookChapterIndex.build(r.headings,r.text.length()));
     }
 
     static String xmlText(Element el) {

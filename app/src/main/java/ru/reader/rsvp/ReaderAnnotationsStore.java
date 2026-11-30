@@ -90,6 +90,7 @@ final class ReaderAnnotationsStore extends SQLiteOpenHelper {
             db.setTransactionSuccessful();
         }finally{db.endTransaction();}
     }
+    synchronized void deleteBook(String book){getWritableDatabase().delete("annotations","book=?",new String[]{book});}
     synchronized void delete(long id,String book){
         if(id>0)getWritableDatabase().delete("annotations","id=? AND book=?",new String[]{Long.toString(id),book});
     }

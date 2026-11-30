@@ -30,16 +30,18 @@ final class PalettePopupMenu extends PopupMenu {
         switch(label){
             case "Главы и загрузка": case "Подробнее / главы": return R.drawable.ic_list_audio;
             case "Найти другие главы": return R.drawable.ic_search;
-            case "Слушать": return R.drawable.ic_play;
+            case "Открыть / Продолжить": case "Слушать": return R.drawable.ic_play;
             case "Перенести готовые аудиоглавы едиными файлами в аудиотеку": return R.drawable.ic_download_action_folder_input;
             case "Подробнее": return R.drawable.ic_download_action_info;
             case "Переименовать": return R.drawable.ic_download_action_pencil;
             case "В архив": return R.drawable.ic_download_archive;
             case "Путь к файлам": return R.drawable.ic_download_action_folder_tree;
             case "Открыть файлы": return R.drawable.ic_folder_audio;
-            case "Перенести файлы": return R.drawable.ic_download_action_folder_input;
-            case "Убрать из списка": return R.drawable.ic_download_action_list_minus;
-            case "Удалить скачанные файлы": return R.drawable.ic_download_action_trash;
+            case "Перенести в папку": case "Перенести файлы": return R.drawable.ic_download_action_folder_input;
+            case "Убрать из библиотеки": case "Убрать из списка": return R.drawable.ic_download_action_list_minus;
+            case "Удалить полностью": case "Удалить скачанные файлы": return R.drawable.ic_download_action_trash;
+            case "Изменить обложку": return R.drawable.ic_drawer_comic;
+            case "Открыть оригинал в браузере": return R.drawable.ic_import_link;
             case "Wi-Fi облако": return R.drawable.ic_wifi_transfer;
             default:return 0;
         }

@@ -182,6 +182,26 @@ final class RanobesStorage {
         register(c,key,display,first.author);
         ReaderBookCache.invalidate(c,Uri.parse(bookUri(c,key)));
     }
+    static synchronized void deleteSeries(Context c,String key)throws Exception{
+        if(!validKey(key))throw new IOException("Неизвестная книга Ranobes");
+        String uri=bookUri(c,key);String recorded=c.getSharedPreferences(PUBLISHED,0).getString(key,"");
+        String tree=c.getSharedPreferences("reader",0).getString(DownloadFolderPicker.BOOK,"");
+        if(!tree.isEmpty()){
+            DocumentFile root=DocumentFile.fromTreeUri(c,Uri.parse(tree));
+            if(root==null||!root.isDirectory())throw new IOException("Нет доступа к папке книг");
+            DocumentFile dir=root.findFile(safeOutputDir(key));
+            if(dir!=null){for(String name:new String[]{"book.html","book.json","cover.jpg"}){DocumentFile f=dir.findFile(name);if(f!=null&&f.isFile()&&!f.delete())throw new IOException("Не удалось удалить "+name);}
+                DocumentFile chapters=dir.findFile("chapters");if(chapters!=null&&chapters.isDirectory())for(Job job:jobs(c,key)){DocumentFile f=chapters.findFile("chapter_"+job.chapterId+".html");if(f!=null&&f.isFile()&&!f.delete())throw new IOException("Не удалось удалить главу");}}
+        }
+        if(!recorded.isEmpty())LibraryDelete.deleteFile(c,recorded);
+        LibraryDelete.deleteTree(folder(c,key));
+        JSONArray keep=new JSONArray();for(Job job:jobs(c))if(!key.equals(job.sourceKey()))keep.put(job.json());
+        android.content.SharedPreferences prefs=c.getSharedPreferences("reader",0);
+        JSONArray books=new JSONArray(prefs.getString("library","[]")),remaining=new JSONArray();
+        for(int i=0;i<books.length();i++){JSONObject b=books.optJSONObject(i);if(b!=null&&!uri.equals(b.optString("uri"))&&!recorded.equals(b.optString("uri")))remaining.put(b);}
+        if(!prefs.edit().putString(STORE,keep.toString()).putString("library",remaining.toString()).commit())throw new IOException("Не сохранена библиотека");
+        c.getSharedPreferences(PUBLISHED,0).edit().remove(key).commit();ReaderBookCache.invalidate(c,Uri.parse(uri));UnifiedBookSession.invalidate(uri);DownloadChangeBus.publish("ranobes:"+key);
+    }
     private static byte[] read(File file,long max)throws IOException {if(!file.isFile()||file.length()>max)throw new IOException("Файл недоступен: "+file.getName());
         try(FileInputStream in=new FileInputStream(file);java.io.ByteArrayOutputStream out=new java.io.ByteArrayOutputStream()){byte[] buffer=new byte[16384];int n;while((n=in.read(buffer))!=-1){out.write(buffer,0,n);if(out.size()>max)throw new IOException("HTML слишком велик");}return out.toByteArray();}}
     private static String escape(String s){return s==null?"":s.replace("&","&amp;").replace("<","&lt;").replace(">","&gt;").replace("\"","&quot;");}

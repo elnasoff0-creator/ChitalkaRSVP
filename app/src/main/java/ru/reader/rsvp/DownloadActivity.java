@@ -542,13 +542,11 @@ public final class DownloadActivity extends NavigationActivity {
     }
     private void wifiFiles(DownloadsRepository.Item item){try{WifiDownloadActions.openFiles(this,item.id);}catch(Exception ex){Toast.makeText(this,ex.getMessage(),Toast.LENGTH_LONG).show();}}
     private void wifiRemove(DownloadsRepository.Item item){
-        new SwipeDialogs.Builder(this).setTitle("Убрать из списка?").setMessage("Файлы и произведение в библиотеке сохранятся.").setNegativeButton("Отмена",null).setPositiveButton("Убрать",(d,w)->{WebTransferDownloadStore.remove(this,item.id);refreshCurrent(item.id);}).show();
+        new SwipeDialogs.Builder(this).setTitle("Убрать из списка?").setMessage("Файлы и произведение в библиотеке сохранятся.").setNegativeButton("Отмена",null).setPositiveButton("Убрать",(d,w)->{runMutation(item,()->{if(!WebTransferDownloadStore.remove(this,item.id))throw new java.io.IOException("Не удалена запись");},null);}).show();
     }
     private void wifiDelete(DownloadsRepository.Item item){
-        new SwipeDialogs.Builder(this).setTitle("Удалить скачанные файлы?").setMessage("Файлы произведения, включая вложенные каталоги переданной папки, будут удалены. Общая статистика сохраняется. Действие нельзя отменить.").setNegativeButton("Отмена",null).setPositiveButton("Удалить",(d,w)->scan.execute(()->{
-            try{WifiDownloadActions.delete(getApplicationContext(),item.id);main.post(()->{refreshCurrent(item.id);Toast.makeText(this,"Файлы удалены",Toast.LENGTH_SHORT).show();});}
-            catch(Exception ex){main.post(()->Toast.makeText(this,"Удаление не завершено: "+ex.getMessage(),Toast.LENGTH_LONG).show());}
-        })).show();
+        new SwipeDialogs.Builder(this).setTitle("Удалить скачанные файлы?").setMessage("Передача будет остановлена. Файлы этой загрузки будут удалены. Действие необратимо.")
+            .setNegativeButton("Отмена",null).setPositiveButton("Удалить",(d,w)->runMutation(item,()->{DownloadArchiveDelete.delete(this,deletionEntry(item));DownloadArchiveStore.removedFiles(this,item.id);},null)).show();
     }
     private void wifiDetails(DownloadsRepository.Item item){
         WebTransferDownloadStore.Entry e=WebTransferDownloadStore.one(this,item.id);
@@ -590,14 +588,22 @@ public final class DownloadActivity extends NavigationActivity {
         new SwipeDialogs.Builder(this).setTitle("Отменить загрузку?")
             .setMessage("Можно сохранить уже скачанные главы или удалить файлы этой аудиокниги.")
             .setNegativeButton("Назад",null)
-            .setNeutralButton("Сохранить файлы",(d,w)->send(item,DownloadWorker.CANCEL))
+            .setNeutralButton("Сохранить файлы",(d,w)->eraseAudio(item,false))
             .setPositiveButton("Удалить файлы",(d,w)->eraseAudio(item,true)).show();
+    }
+    private void runMutation(DownloadsRepository.Item item,DownloadOperationCoordinator.Operation operation,Runnable success){
+        Toast.makeText(this,"Остановка связанных процессов…",Toast.LENGTH_SHORT).show();
+        new Thread(()->{try{DownloadOperationCoordinator.run(getApplicationContext(),item,operation);main.post(()->{if(!isFinishing()&&!isDestroyed()){refreshCurrent(item.id);if(success!=null)success.run();}});}
+            catch(Exception e){main.post(()->{refreshCurrent(item.id);Toast.makeText(this,"Операция не завершена: "+e.getMessage(),Toast.LENGTH_LONG).show();});}},"download-mutation").start();
+    }
+    private DownloadArchiveStore.Entry deletionEntry(DownloadsRepository.Item item){
+        DownloadArchiveStore.Entry e=new DownloadArchiveStore.Entry();e.id=item.id;e.type=item.type;e.source=item.source;e.bookUri=item.bookUri;e.sourceTitle=item.sourceTitle.isEmpty()?item.title:item.sourceTitle;return e;
     }
     private void eraseAudio(DownloadsRepository.Item item,boolean files){
         if(item!=null&&item.previewOnly){resolvePreview(item,checked->eraseAudio(checked, files));return;}
-        if(item.job==null)return;
-        send(item,DownloadWorker.CANCEL);
-        new Thread(()->{BookImportManager.remove(this,item.job,files);runOnUiThread(()->refreshCurrent(item.id));},"remove-audiobook-task").start();
+        runMutation(item,()->{DownloadsRepository.Item latest=DownloadsRepository.loadOne(this,item.id);if(latest==null||latest.job==null)throw new java.io.IOException("Задание не найдено");
+            if(files)DownloadArchiveDelete.delete(this,deletionEntry(latest));else BookImportManager.remove(this,latest.job,false);
+            DownloadArchiveStore.removedFiles(this,item.id);},null);
     }
     private void openFolder(DownloadsRepository.Item item){
         if(item!=null&&item.previewOnly){resolvePreview(item,checked->openFolder(checked));return;}
@@ -609,17 +615,8 @@ public final class DownloadActivity extends NavigationActivity {
     }
     private void eraseEdge(DownloadsRepository.Item item,boolean files){
         if(item!=null&&item.previewOnly){resolvePreview(item,checked->eraseEdge(checked, files));return;}
-        if(item.fullJob!=null&&item.running){
-            Toast.makeText(this,"Сначала приостановите полную подготовку",Toast.LENGTH_LONG).show();return;
-        }
-        if(edge!=null&&item.bookUri.equals(edge.bookUri())&&edge.isActive())edge.setActive(false);
-        if(item.fullJob!=null)fullCommand(item,true);
-        if(files){
-            if(edge!=null&&item.bookUri.equals(edge.bookUri()))edge.clearAudio(null);
-            DownloadsRepository.hideEdge(this,item.bookUri);
-            EdgeBookStorage.removeBook(this,item.bookUri);
-        }else DownloadsRepository.hideEdge(this,item.bookUri);
-        refreshCurrent(item.id);
+        runMutation(item,()->{if(files)DownloadArchiveDelete.delete(this,deletionEntry(item));else DownloadsRepository.hideEdge(this,item.bookUri);
+            DownloadArchiveStore.removedFiles(this,item.id);},null);
     }
     private void confirmDelete(DownloadsRepository.Item item,boolean files){
         if(item!=null&&item.previewOnly){resolvePreview(item,checked->confirmDelete(checked, files));return;}
@@ -640,66 +637,25 @@ public final class DownloadActivity extends NavigationActivity {
     }
     private void deleteLink(DownloadsRepository.Item item,boolean files){
         if(item!=null&&item.previewOnly){resolvePreview(item,checked->deleteLink(checked, files));return;}
-        if(item.running){Toast.makeText(this,"Сначала поставьте загрузку на паузу",Toast.LENGTH_LONG).show();return;}
-        if(files){for(LinkDownloadStore.Entry e:item.link.files){
-            if(!e.savedUri.isEmpty())try{androidx.documentfile.provider.DocumentFile doc=androidx.documentfile.provider.DocumentFile.fromSingleUri(this,android.net.Uri.parse(e.savedUri));if(doc!=null)doc.delete();}catch(Exception ignored){}
-        }}
-        LinkDownloadStore.remove(this,item.link.id);refreshCurrent(item.id);
+        runMutation(item,()->{if(files)DownloadArchiveDelete.delete(this,deletionEntry(item));else LinkDownloadStore.remove(this,item.id.replaceFirst("^link:",""));
+            DownloadArchiveStore.removedFiles(this,item.id);},null);
     }
     /** Explicitly confirmed cleanup of completed download jobs, never original book sources. */
     private void confirmDeleteAllDownloads(){
         new SwipeDialogs.Builder(this).setTitle("Удалить скачанные файлы?")
-            .setMessage("Будут удалены загруженные файлы неактивных заданий. Задания, исходные книги и настройки сохраняются; активные загрузки пропускаются. Записи без файлов можно будет загрузить повторно.")
-            .setNegativeButton("Отмена",null)
-            .setPositiveButton("Удалить",(dialog,which)->deleteAllDownloads()).show();
+            .setMessage("Связанные активные загрузки будут остановлены, скачанные файлы и записи удалены. Исходные текстовые книги Edge TTS и общая статистика сохранятся.")
+            .setNegativeButton("Отмена",null).setPositiveButton("Удалить",(d,w)->deleteAllDownloads()).show();
     }
     private void deleteAllDownloads(){
-        final String playingBook=edge!=null&&edge.isActive()?edge.bookUri():"";
         new Thread(()->{
-            final ArrayList<DownloadsRepository.Item> items=DownloadsRepository.load(getApplicationContext(),null);
-            int deleted=0,skipped=0;
-            for(DownloadsRepository.Item item:items){
-                if(item.running || (DownloadsRepository.EDGE.equals(item.type)&&item.bookUri.equals(playingBook))){skipped++;continue;}
-                try{
-                    if(DownloadsRepository.AUDIO.equals(item.type)&&item.job!=null){
-                        BookImportManager.Job job=item.job;
-                        for(int n=0;n<job.chapters.size();n++){
-                            java.io.File file=BookImportManager.trackFile(this,job,n);
-                            if(file.isFile()&&file.delete()&&n<job.states.size())job.states.set(n,0);
-                        }
-                        job.paused=true;job.status="paused";job.bytes=0;job.total=0;
-                        BookImportManager.put(this,job);
-                        deleted++;
-                    }else if(DownloadsRepository.EDGE.equals(item.type)){
-                        // Keep queue metadata, chapter index, source book and cover.
-                        java.io.File folder=item.folder;
-                        if(folder!=null&&folder.isDirectory()){
-                            java.io.File[] cached=folder.listFiles();
-                            if(cached!=null)for(java.io.File file:cached){
-                                String name=file.getName();
-                                if(file.isFile()&&(name.endsWith(".mp3")||name.endsWith(".mp3.words.json")
-                                    ||name.endsWith(".mp3.part")))file.delete();
-                            }
-                        }
-                        EdgeAudioManager.invalidate(folder);
-                        deleted++;
-                    }else if(DownloadsRepository.LINK.equals(item.type)&&item.link!=null){
-                        for(LinkDownloadStore.Entry entry:item.link.files){
-                            if(entry.savedUri.isEmpty())continue;
-                            androidx.documentfile.provider.DocumentFile doc=androidx.documentfile.provider.DocumentFile.fromSingleUri(this,android.net.Uri.parse(entry.savedUri));
-                            if(doc!=null&&doc.delete()){
-                                entry.savedUri="";entry.status="queued";entry.bytes=0;
-                            }
-                        }
-                        LinkDownloadStore.put(this,item.link);deleted++;
-                    }
-                }catch(Exception ignored){skipped++;}
+            int deleted=0,failed=0;String lastError="";
+            for(DownloadsRepository.Item item:DownloadsRepository.load(getApplicationContext(),null)){
+                if(DownloadArchiveStore.hiddenIds(this).contains(item.id))continue;
+                try{DownloadOperationCoordinator.run(this,item,()->{DownloadArchiveDelete.delete(this,deletionEntry(item));DownloadArchiveStore.removedFiles(this,item.id);});deleted++;}
+                catch(Exception e){failed++;lastError=e.getMessage();}
             }
-            final int ok=deleted,skip=skipped;
-            runOnUiThread(()->{
-                refresh();
-                Toast.makeText(this,"Обработано загрузок: "+ok+(skip>0?" · пропущено: "+skip:""),Toast.LENGTH_LONG).show();
-            });
+            final String message="Удалено загрузок: "+deleted+" · ошибок: "+failed+(lastError.isEmpty()?"":" · "+lastError);
+            main.post(()->{refresh();Toast.makeText(this,message,Toast.LENGTH_LONG).show();});
         },"download-bulk-cleanup").start();
     }
     private void exportMangaChapter(String slug){
@@ -752,7 +708,7 @@ public final class DownloadActivity extends NavigationActivity {
     }
     private void transferDialog(DownloadsRepository.Item item){
         if(item!=null&&item.previewOnly){resolvePreview(item,checked->transferDialog(checked));return;}
-        if(item.running){Toast.makeText(this,"Сначала приостановите загрузку",Toast.LENGTH_LONG).show();return;}
+        
         new SwipeDialogs.Builder(this).setTitle("Перенести файлы")
             .setMessage("Выберите папку назначения. Каждый файл проверяется по SHA-256. " +
                 "Для RanobeLIB, MangaLib, аудиокниг и ссылок обновляются пути, " +
@@ -790,7 +746,7 @@ public final class DownloadActivity extends NavigationActivity {
     }
     private void chooseMangaFilesToDelete(DownloadsRepository.Item item){
         if(item!=null&&item.previewOnly){resolvePreview(item,checked->chooseMangaFilesToDelete(checked));return;}
-        if(item.running){Toast.makeText(this,"Приостановите загрузку перед удалением",Toast.LENGTH_LONG).show();return;}
+        
         java.util.ArrayList<MangaLibStorage.Job> jobs=MangaLibStorage.seriesJobs(this,item.source);
         if(jobs.isEmpty()){Toast.makeText(this,"Нет скачанных CBZ",Toast.LENGTH_SHORT).show();return;}
         String[] titles=new String[jobs.size()];boolean[] checked=new boolean[jobs.size()];
@@ -805,10 +761,11 @@ public final class DownloadActivity extends NavigationActivity {
                     .setMessage("Будут удалены "+count+" скачанных CBZ. Действие нельзя отменить. Остальные тома и их прогресс останутся.")
                     .setNegativeButton("Отмена",null)
                     .setPositiveButton("Удалить",(dialog,which)->{
-                        scan.execute(()->{
+                        runMutation(item,()->{
                             int removed=0;
                             for(int i=0;i<jobs.size();i++)if(checked[i]){
-                                MangaLibStorage.Job job=jobs.get(i);
+                                MangaLibStorage.Job job=MangaLibStorage.find(getApplicationContext(),jobs.get(i).id());
+                                if(job==null)continue;
                                 boolean removedFile=false;
                                 try{
                                     if(MangaLibStorage.isUri(job.file)){
@@ -830,7 +787,7 @@ public final class DownloadActivity extends NavigationActivity {
                             if(!remaining.isEmpty())MangaDownloadCover.ensure(getApplicationContext(),remaining.get(0));
                             final int deleted=removed;
                             main.post(()->{Toast.makeText(this,"Удалено CBZ: "+deleted,Toast.LENGTH_SHORT).show();refreshCurrent(item.id);});
-                        });
+                        },null);
                     }).show();
             }).show();
     }
@@ -901,6 +858,9 @@ public final class DownloadActivity extends NavigationActivity {
             PopupMenu popup=new PalettePopupMenu(this,anchor).downloadIcons();
             popup.getMenu().add("Подробнее").setOnMenuItemClickListener(m->{wifiDetails(item);return true;});
             if(item.running){
+                popup.getMenu().add("В архив").setOnMenuItemClickListener(m->{archive(item);return true;});
+                popup.getMenu().add("Убрать из списка").setOnMenuItemClickListener(m->{wifiRemove(item);return true;});
+                popup.getMenu().add("Удалить скачанные файлы").setOnMenuItemClickListener(m->{wifiDelete(item);return true;});
                 if("Импорт в библиотеку".equals(item.status))popup.getMenu().add("Сохранение файла…").setEnabled(false);
                 else popup.getMenu().add("Отменить передачу").setOnMenuItemClickListener(m->{if(!WebTransferService.cancelTransfer(this,item.id))Toast.makeText(this,"Передача уже завершена",Toast.LENGTH_SHORT).show();refreshCurrent(item.id);return true;});
             }else{
@@ -912,7 +872,7 @@ public final class DownloadActivity extends NavigationActivity {
                     popup.getMenu().add("Перенести файлы").setOnMenuItemClickListener(m->{transferDialog(item);return true;});
                 }
                 popup.getMenu().add("Убрать из списка").setOnMenuItemClickListener(m->{wifiRemove(item);return true;});
-                if(item.ready)popup.getMenu().add("Удалить скачанные файлы").setOnMenuItemClickListener(m->{wifiDelete(item);return true;});
+                popup.getMenu().add("Удалить скачанные файлы").setOnMenuItemClickListener(m->{wifiDelete(item);return true;});
             }
             popup.getMenu().add("Wi-Fi облако").setOnMenuItemClickListener(m->{startActivity(new Intent(this,WebTransferActivity.class));return true;});
             popup.show();return;
@@ -921,7 +881,7 @@ public final class DownloadActivity extends NavigationActivity {
         if(DownloadsRepository.RANOBES.equals(item.type)){
             PopupMenu popup=new PalettePopupMenu(this,anchor).downloadIcons();
             popup.getMenu().add("Переименовать").setOnMenuItemClickListener(m->{renameDownload(item);return true;});
-            if(item.ready)popup.getMenu().add("В архив").setOnMenuItemClickListener(m->{archive(item);return true;});
+            popup.getMenu().add("В архив").setOnMenuItemClickListener(m->{archive(item);return true;});
             popup.getMenu().add("Мета, файлы и обложка").setOnMenuItemClickListener(m->{open(item);return true;});
             popup.getMenu().add("Тома и главы").setOnMenuItemClickListener(m->{startActivity(new Intent(this,RanobesBookActivity.class).putExtra("ranobes_id",item.source));return true;});
             popup.getMenu().add("Читать HTML").setOnMenuItemClickListener(m->{openNovelIfAvailable(item);return true;});
@@ -932,13 +892,15 @@ public final class DownloadActivity extends NavigationActivity {
                 });
                 popup.getMenu().add("Отменить очередь").setOnMenuItemClickListener(m->{RanobesQueue.cancel(this,item.source);refreshCurrent(item.id);return true;});
             }
+            popup.getMenu().add("Убрать из списка").setOnMenuItemClickListener(m->{confirmSeriesRemoval(item,false);return true;});
+            popup.getMenu().add("Удалить скачанные файлы").setOnMenuItemClickListener(m->{confirmSeriesRemoval(item,true);return true;});
             popup.getMenu().add("Выбрать папку ранобэ").setOnMenuItemClickListener(m->{DownloadFolderPicker.choose(this,DownloadFolderPicker.RANOBE_REQUEST,DownloadFolderPicker.RANOBE);return true;});
             popup.show();return;
         }
         if(DownloadsRepository.RANOBE.equals(item.type)){
             PopupMenu popup=new PalettePopupMenu(this,anchor).downloadIcons();
             popup.getMenu().add("Переименовать").setOnMenuItemClickListener(m->{renameDownload(item);return true;});
-            if(item.ready)popup.getMenu().add("В архив").setOnMenuItemClickListener(m->{archive(item);return true;});
+            popup.getMenu().add("В архив").setOnMenuItemClickListener(m->{archive(item);return true;});
             popup.getMenu().add("Тома и главы").setOnMenuItemClickListener(m->{open(item);return true;});
             popup.getMenu().add("Читать HTML").setOnMenuItemClickListener(m->{openNovelIfAvailable(item);return true;});
             popup.getMenu().add(item.running?"Пауза":"Продолжить / повторить ошибки").setOnMenuItemClickListener(m->{
@@ -949,19 +911,19 @@ public final class DownloadActivity extends NavigationActivity {
                 RanobeLibQueue.cancel(this,item.source);refreshCurrent(item.id);return true;});
             popup.getMenu().add("Перенести файлы в папку")
                 .setOnMenuItemClickListener(m->{transferDialog(item);return true;});
+            popup.getMenu().add("Убрать из списка").setOnMenuItemClickListener(m->{confirmSeriesRemoval(item,false);return true;});
             popup.getMenu().add("Удалить скачанную книгу и задания").setOnMenuItemClickListener(m->{
                 new SwipeDialogs.Builder(this).setTitle("Удалить книгу RanobeLIB?")
                     .setMessage("HTML, главы и обложка этой книги будут удалены. Остальные произведения не затрагиваются.")
                     .setNegativeButton("Отмена",null).setPositiveButton("Удалить",(d,w)->{
-                        RanobeLibQueue.cancel(this,item.source);
-                        scan.execute(()->{RanobeLibStorage.deleteSeries(getApplicationContext(),item.source);main.post(()->{refreshCurrent(item.id);});});
+                        runMutation(item,()->{RanobeLibStorage.deleteSeries(getApplicationContext(),item.source);DownloadArchiveStore.removedFiles(this,item.id);},null);
                     }).show();return true;});
             popup.show();return;
         }
         if(DownloadsRepository.MANGA.equals(item.type)){
             PopupMenu p=new PalettePopupMenu(this,anchor).downloadIcons();
             p.getMenu().add("Переименовать").setOnMenuItemClickListener(m->{renameDownload(item);return true;});
-            if(item.ready)p.getMenu().add(0,81,0,"В архив").setOnMenuItemClickListener(m->{archive(item);return true;});
+            p.getMenu().add(0,81,0,"В архив").setOnMenuItemClickListener(m->{archive(item);return true;});
             p.getMenu().add(0,1,0,"Главы и загрузка").setOnMenuItemClickListener(m->{openMangaChapters(item);return true;});
             p.getMenu().add(0,4,1,"Найти другие главы").setOnMenuItemClickListener(m->{
                 startActivity(new Intent(this,MangaLibSearchActivity.class)
@@ -985,6 +947,7 @@ public final class DownloadActivity extends NavigationActivity {
                 refreshCurrent(item.id);return true;
             });
             p.getMenu().add(0,32,6,"Открыть папку").setOnMenuItemClickListener(m->{showMangaFolder(item.source);return true;});
+            p.getMenu().add("Убрать из списка").setOnMenuItemClickListener(m->{confirmSeriesRemoval(item,false);return true;});
             p.getMenu().add(0,33,7,"Удалить скачанные файлы").setOnMenuItemClickListener(m->{chooseMangaFilesToDelete(item);return true;});
             p.getMenu().add(0,31,5,"Перенести файлы").setOnMenuItemClickListener(m->{transferDialog(item);return true;});
             p.show();return;
@@ -992,7 +955,7 @@ public final class DownloadActivity extends NavigationActivity {
         if(DownloadsRepository.LINK.equals(item.type)){
             PopupMenu p=new PalettePopupMenu(this,anchor).downloadIcons();
             p.getMenu().add(0,77,0,"Переименовать");
-            if(item.ready)p.getMenu().add(0,81,0,"В архив");
+            p.getMenu().add(0,81,0,"В архив");
             p.getMenu().add(0,1,0,"Список файлов");p.getMenu().add(0,2,1,"Добавить MP3 в библиотеку");
             if(!item.ready)p.getMenu().add(0,3,2,"Продолжить загрузку");
             p.getMenu().add(0,4,3,"Удалить из библиотеки/аудиотеки");p.getMenu().add(0,5,4,"Удалить скачанные файлы");
@@ -1013,7 +976,7 @@ public final class DownloadActivity extends NavigationActivity {
         }
         PopupMenu popup=new PalettePopupMenu(this,anchor).downloadIcons();
         popup.getMenu().add(0,77,0,"Переименовать");
-        if(item.ready)popup.getMenu().add(0,81,0,"В архив");
+        popup.getMenu().add(0,81,0,"В архив");
         if(DownloadsRepository.EDGE.equals(item.type)){
             popup.getMenu().add(0,1,0,"Главы и загрузка");
             popup.getMenu().add(0,9,1,"Слушать");
@@ -1073,41 +1036,24 @@ public final class DownloadActivity extends NavigationActivity {
             });
         },"edge-export-count").start();
     }
-    private void archive(DownloadsRepository.Item item){
-        if(DownloadsRepository.WIFI.equals(item.type)&&!item.ready){Toast.makeText(this,"Дождитесь завершения передачи",Toast.LENGTH_SHORT).show();return;}
-        if(item.previewOnly){resolvePreview(item,this::archive);return;}
-        if(!item.ready&&!item.paused){
-            new SwipeDialogs.Builder(this).setTitle("Архивировать незавершённую загрузку?")
-                .setMessage("Сначала приостановим задачу. Файлы и кэш останутся на месте, " +
-                    "а после восстановления из архива загрузку можно продолжить.")
-                .setNegativeButton("Отмена",(d,w)->{revealedSwipeId="";adapter.notifyDataSetChanged();})
-                .setPositiveButton("Приостановить и в архив",(d,w)->{
-                    if(pauseForArchive(item)){item.running=false;item.paused=true;archive(item);}
-                }).show();
-            return;
-        }
-        if(!DownloadArchiveStore.archive(getApplicationContext(),item)){
-            Toast.makeText(this,"Не удалось сохранить запись архива",Toast.LENGTH_LONG).show();refreshCurrent(item.id);return;
-        }
-        archiveRevision++;
-        revealedSwipeId="";
-        showCachedFilter();
-        Toast.makeText(this,"Перемещено в архив · файлы сохранены",Toast.LENGTH_SHORT).show();
-        if(DownloadsRepository.WIFI.equals(item.type))new SwipeDialogs.Builder(this).setTitle("Перемещено в архив").setMessage("Файлы сохранены.").setNegativeButton("Отменить",(d,w)->{DownloadArchiveStore.restore(this,item.id);archiveRevision++;showCachedFilter();}).setPositiveButton("Готово",null).show();
+    private void confirmSeriesRemoval(DownloadsRepository.Item item,boolean files){
+        new SwipeDialogs.Builder(this).setTitle(files?"Удалить скачанные файлы?":"Убрать из списка?")
+            .setMessage(files?"Загрузка будет остановлена, принадлежащие ей файлы удалены.":"Загрузка будет остановлена, файлы останутся.")
+            .setNegativeButton("Отмена",null).setPositiveButton(files?"Удалить":"Убрать",(d,w)->runMutation(item,()->{
+                if(files)DownloadArchiveDelete.delete(this,deletionEntry(item));DownloadArchiveStore.removedFiles(this,item.id);
+            },null)).show();
     }
-    private boolean pauseForArchive(DownloadsRepository.Item item){
-        try{
-            if(DownloadsRepository.RANOBES.equals(item.type))RanobesQueue.pause(this,item.source);
-            else if(DownloadsRepository.RANOBE.equals(item.type))RanobeLibQueue.pause(this,item.source);
-            else if(DownloadsRepository.MANGA.equals(item.type))MangaLibQueue.pause(this,item.source);
-            else if(DownloadsRepository.LINK.equals(item.type))linkCommand(item,DirectLinkDownloadService.PAUSE);
-            else if(DownloadsRepository.AUDIO.equals(item.type))send(item,DownloadWorker.PAUSE);
-            else if(DownloadsRepository.EDGE.equals(item.type)&&item.fullJob!=null)fullCommand(item,true);
-            else if(DownloadsRepository.EDGE.equals(item.type)){
-                Toast.makeText(this,"Остановите текущее воспроизведение Edge TTS перед архивированием",Toast.LENGTH_LONG).show();return false;
-            }else return false;
-            return true;
-        }catch(Exception error){Toast.makeText(this,"Не удалось приостановить: "+error.getMessage(),Toast.LENGTH_LONG).show();return false;}
+    private void archive(DownloadsRepository.Item item){
+        if(item.previewOnly){resolvePreview(item,this::archive);return;}
+        Runnable action=()->runMutation(item,()->{
+            DownloadsRepository.Item latest=DownloadsRepository.loadOne(this,item.id);if(latest==null)throw new java.io.IOException("Задание не найдено");
+            latest.running=false;latest.paused=true;
+            if(!DownloadArchiveStore.archive(getApplicationContext(),latest))throw new java.io.IOException("Не удалось сохранить запись архива");
+        },()->{archiveRevision++;revealedSwipeId="";showCachedFilter();Toast.makeText(this,"Перемещено в архив · файлы сохранены",Toast.LENGTH_SHORT).show();});
+        if(!item.ready)new SwipeDialogs.Builder(this).setTitle("Архивировать незавершённую загрузку?")
+            .setMessage("Связанные процессы будут остановлены. Скачанные файлы сохранятся.")
+            .setNegativeButton("Отмена",null).setPositiveButton("В архив",(d,w)->action.run()).show();
+        else action.run();
     }
     /** Open the archive actions with a RIGHT swipe, without ItemTouchHelper's
      * swipe-to-dismiss pending-cleanup state (which intercepted button clicks).
@@ -1130,7 +1076,7 @@ public final class DownloadActivity extends NavigationActivity {
                     RecyclerView.ViewHolder holder=rv.getChildViewHolder(row);
                     int pos=holder.getBindingAdapterPosition();
                     if(pos<0||pos>=rows.size()||rows.get(pos).item==null)return false;
-                    if(DownloadsRepository.WIFI.equals(rows.get(pos).item.type)&&!rows.get(pos).item.ready)return false;
+                    
                     LinearLayout itemRoot=(LinearLayout)holder.itemView;
                     if(itemRoot.getChildCount()==0||!(itemRoot.getChildAt(0) instanceof FrameLayout))return false;
                     FrameLayout frame=(FrameLayout)itemRoot.getChildAt(0);
@@ -1418,7 +1364,9 @@ public final class DownloadActivity extends NavigationActivity {
                 try{
                     DownloadsRepository.Item target=DownloadsRepository.loadOne(getApplicationContext(),selectedId);
                     if(target==null)throw new java.io.IOException("Загрузка не найдена");
-                    SafeDownloadTransfer.Result report=SafeDownloadTransfer.copy(getApplicationContext(),target,destination);
+                    final SafeDownloadTransfer.Result[] resultHolder={null};
+                    DownloadOperationCoordinator.run(getApplicationContext(),target,()->resultHolder[0]=SafeDownloadTransfer.copy(getApplicationContext(),target,destination));
+                    SafeDownloadTransfer.Result report=resultHolder[0];
                     runOnUiThread(()->Toast.makeText(this,"Скопировано "+report.copied+", уже были: "+report.existing+", старых удалено: "+report.deleted+". "+report.note,Toast.LENGTH_LONG).show());
                 }catch(Exception ex){runOnUiThread(()->Toast.makeText(this,
                     "Перенос остановлен: "+ex.getMessage()+". Исходные файлы сохранены.",Toast.LENGTH_LONG).show());}

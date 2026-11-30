@@ -55,12 +55,10 @@ public final class DownloadArchiveActivity extends NavigationActivity {
         LinearLayout root=new LinearLayout(this);root.setOrientation(LinearLayout.VERTICAL);root.setPadding(dp(12),dp(24),dp(12),dp(10));
         root.setBackgroundColor(BG);setContentView(root);SafeSystemBars.matchBackground(this,BG);
         LinearLayout heading=new LinearLayout(this);heading.setGravity(Gravity.CENTER_VERTICAL);root.addView(heading,new LinearLayout.LayoutParams(-1,dp(54)));
-        ImageView back=image(R.drawable.ic_download_restore,"Назад к загрузкам");heading.addView(back,new LinearLayout.LayoutParams(dp(46),dp(46)));
-        back.setOnClickListener(v->finish());
         TextView label=text("Архив загрузок",23,true);label.setTypeface(Typeface.SERIF,Typeface.BOLD);
-        LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,-2,1);lp.leftMargin=dp(9);heading.addView(label,lp);
+        LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,-2,1);heading.addView(label,lp);
         ImageView clear=image(R.drawable.ic_download_action_trash,"Очистить архив");heading.addView(clear,new LinearLayout.LayoutParams(dp(46),dp(46)));
-        clear.setOnClickListener(v->confirmClear());
+        clear.setColorFilter(0xffba4840);clear.setOnClickListener(v->confirmClear());
         EditText find=new EditText(this);find.setSingleLine(true);find.setTextSize(16);find.setTextColor(INK);
         find.setHint("Поиск в архиве…");find.setHintTextColor(MUTED);find.setHighlightColor(UiColorScheme.selected(this));find.setPadding(dp(16),dp(8),dp(16),dp(8));
         find.setBackground(background(PANEL,14));find.setText(query);
@@ -179,7 +177,9 @@ public final class DownloadArchiveActivity extends NavigationActivity {
                 for(DownloadsRepository.Item item:DownloadsRepository.load(getApplicationContext(),null))
                     if(item.id.equals(id)){match=item;break;}
                 if(match==null)throw new java.io.IOException("Исходная загрузка отсутствует");
-                SafeDownloadTransfer.Result report=SafeDownloadTransfer.copy(getApplicationContext(),match,destination);
+                final DownloadsRepository.Item selected=match;final SafeDownloadTransfer.Result[] holder={null};
+                DownloadOperationCoordinator.run(getApplicationContext(),selected,()->holder[0]=SafeDownloadTransfer.copy(getApplicationContext(),selected,destination));
+                SafeDownloadTransfer.Result report=holder[0];
                 message="Перенесено: "+(report.copied+report.existing)+" файлов, удалено старых: "+report.deleted+
                     ". "+report.note;
             }catch(Exception ex){message="Перенос остановлен: "+ex.getMessage()+". Исходные файлы сохранены.";}
@@ -198,7 +198,9 @@ public final class DownloadArchiveActivity extends NavigationActivity {
                 Toast.makeText(this,"Удаляем файлы…",Toast.LENGTH_SHORT).show();
                 disk.execute(()->{
                     String failure=null;
-                    try{DownloadArchiveDelete.delete(getApplicationContext(),entry);
+                    try{DownloadsRepository.Item target=DownloadsRepository.loadOne(getApplicationContext(),entry.id);
+                        if(target==null)throw new java.io.IOException("Задание не найдено");
+                        DownloadOperationCoordinator.run(getApplicationContext(),target,()->DownloadArchiveDelete.delete(getApplicationContext(),entry));
                         if(!DownloadArchiveStore.removedFiles(getApplicationContext(),entry.id))
                             throw new Exception("Не удалось сохранить изменение архива");}
                     catch(Exception ex){failure=ex.getMessage();}
@@ -244,9 +246,9 @@ public final class DownloadArchiveActivity extends NavigationActivity {
             LinearLayout.LayoutParams rsp=new LinearLayout.LayoutParams(0,-1,1);rsp.leftMargin=dp(7);actions.addView(restoreText,rsp);
             ImageView rename=image(R.drawable.ic_more_vertical,"Меню загрузки");
             rename.setBackground(null);rename.setColorFilter(UiColorScheme.prefs(DownloadArchiveActivity.this).getInt("fg",INK));
-            actions.addView(rename,new LinearLayout.LayoutParams(dp(46),dp(46)));
             ImageView delete=image(R.drawable.ic_download_action_trash,"Удалить файлы");
-            actions.addView(delete,new LinearLayout.LayoutParams(dp(46),dp(46)));
+            delete.setColorFilter(0xffba4840);actions.addView(delete,new LinearLayout.LayoutParams(dp(46),dp(46)));
+            actions.addView(rename,new LinearLayout.LayoutParams(dp(46),dp(46)));
             rename.setOnClickListener(v->{
                 PopupMenu menu=new PalettePopupMenu(DownloadArchiveActivity.this,rename).downloadIcons();
                 menu.getMenu().add("Переименовать").setOnMenuItemClickListener(action->{rename(e);return true;});

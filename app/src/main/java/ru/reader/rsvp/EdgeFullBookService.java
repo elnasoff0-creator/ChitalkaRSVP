@@ -6,6 +6,7 @@ import android.app.NotificationManager;
 import android.app.PendingIntent;
 import android.app.Service;
 import android.content.Intent;
+import android.content.Context;
 import android.net.Uri;
 import android.os.Build;
 import android.os.IBinder;
@@ -42,6 +43,12 @@ public final class EdgeFullBookService extends Service {
     private volatile int latestStartId;
     private volatile boolean destroyed,processing;
     private static volatile boolean serviceAlive;
+    private static volatile EdgeFullBookService current;
+    static void pauseForMutation(Context c,String uri)throws Exception{
+        EdgeFullBookService s=current;
+        if(s!=null){s.commandLane.submit(()->s.applyCommand(new Intent().setAction(PAUSE).putExtra(EXTRA_URI,uri))).get(15,java.util.concurrent.TimeUnit.SECONDS);}
+        else for(EdgeFullBookStore.Job job:EdgeFullBookStore.list(c))if(uri.equals(job.uri))EdgeFullBookStore.pauseAll(job);
+    }
     static boolean isServiceAlive(){return serviceAlive;}
     private volatile EdgeTtsClient currentClient;
     private volatile String synthesizingUri="";
@@ -96,7 +103,7 @@ public final class EdgeFullBookService extends Service {
     }
 
     @Override public void onCreate(){super.onCreate();
-        serviceAlive=true;
+        serviceAlive=true;current=this;
         commandLane.execute(()->EdgeFullBookStore.recoverInterrupted(this));
         EdgeSpeechQueue.restoreCooldown(getSharedPreferences("reader",0)
                 .getLong("edge_v2_retry_after_epoch_ms",0));
@@ -129,6 +136,7 @@ public final class EdgeFullBookService extends Service {
         if(intent!=null){
             String action=intent.getAction(),uri=intent.getStringExtra(EXTRA_URI);
             if(ADD.equals(action)&&uri!=null&&!uri.isEmpty()){
+                if(DownloadOperationCoordinator.blocked("edge:"+uri))return;
                 String title=intent.getStringExtra(EXTRA_TITLE),voice=intent.getStringExtra(EXTRA_VOICE),rate=intent.getStringExtra(EXTRA_RATE);
                 int chars=EdgeSegmentSettings.clamp(intent.getIntExtra(EXTRA_CHARS,EdgeSegmentSettings.DEFAULT));
                 EdgeFullBookStore.Job created=EdgeFullBookStore.create(this,uri,title==null?"Книга":title,
@@ -145,6 +153,7 @@ public final class EdgeFullBookService extends Service {
                 }
             }else if((RESUME.equals(action)||PAUSE.equals(action))&&uri!=null){
                 for(EdgeFullBookStore.Job job:EdgeFullBookStore.list(this))if(uri.equals(job.uri)){
+                    if(RESUME.equals(action)&&DownloadOperationCoordinator.blocked("edge:"+uri))return;
                     if(PAUSE.equals(action))EdgeFullBookStore.pauseAll(job);
                     else EdgeFullBookStore.resumeAll(job);
                     if(PAUSE.equals(action)&&uri.equals(synthesizingUri)){
@@ -179,7 +188,12 @@ public final class EdgeFullBookService extends Service {
             while(!destroyed){
                 EdgeFullBookStore.Job next=EdgeFullBookStore.next(this);
                 if(next==null)break;
-                runJob(next);
+                if(!DownloadOperationCoordinator.enter("edge:"+next.uri))break;
+                try{EdgeFullBookStore.Job currentJob=EdgeFullBookStore.find(this,next.uri,next.title);
+                    EdgeFullBookStore.Task selected=currentJob==null?null:EdgeFullBookStore.task(currentJob,next.chapter);
+                    if(selected!=null&&EdgeFullBookStore.QUEUED.equals(selected.status)&&!DownloadOperationCoordinator.blocked("edge:"+next.uri))runJob(next);
+                }
+                finally{DownloadOperationCoordinator.leave("edge:"+next.uri);}
             }
         }finally{
             synchronized(this){processing=false;}
@@ -489,6 +503,6 @@ public final class EdgeFullBookService extends Service {
         for(EdgeFullBookStore.Job job:EdgeFullBookStore.list(this))
             if(EdgeFullBookStore.RUNNING.equals(job.status)||EdgeFullBookStore.WAITING.equals(job.status)||
                 EdgeFullBookStore.SAVING.equals(job.status))EdgeFullBookStore.pauseRunning(job);
-        serviceAlive=false;
+        serviceAlive=false;if(current==this)current=null;
         EdgeTtsClient client=currentClient;if(client!=null)client.cancel();worker.shutdownNow();commandLane.shutdownNow();super.onDestroy();}
 }

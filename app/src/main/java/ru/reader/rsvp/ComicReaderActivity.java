@@ -520,7 +520,7 @@ public final class ComicReaderActivity extends NavigationActivity {
         html.append("<style>html,body{margin:0;padding:0;background:").append(background)
             .append("}img{display:block;margin:0 auto;image-rendering:auto;}");
         if(mode==0) html.append("#pages{display:flex;overflow-x:auto;overflow-y:hidden;scroll-snap-type:x mandatory;width:100vw;height:100vh;-webkit-overflow-scrolling:touch}img{width:100vw;height:100vh;object-fit:contain;flex-shrink:0;scroll-snap-align:start}");
-        else html.append("html{overflow-anchor:auto}#pages{display:block}img{width:100%;height:auto;aspect-ratio:3 / 4;overflow-anchor:auto}");
+        else html.append("html{overflow-anchor:auto}#pages{display:block}img{width:100%;height:auto;object-fit:contain;overflow-anchor:auto}");
         html.append("</style></head><body><div id='pages'>");
         for(int i=0;i<pages.size();i++){
             PageAsset asset=pages.get(i);

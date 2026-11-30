@@ -209,7 +209,8 @@ public class MainActivity extends NavigationActivity {
             JSONArray arr = new JSONArray(data);
             for (int i = 0; i < arr.length(); i++) {
                 BookMeta m=BookMeta.fromJson(arr.optJSONObject(i));
-                m.title=BookTitleStore.title(this,BookTitleStore.TEXT,m.uri,m.title);
+                String webTitle=WebPageImporter.title(this,m.uri);
+                m.title=BookTitleStore.title(this,BookTitleStore.TEXT,m.uri,webTitle.isEmpty()?m.title:webTitle);
                 library.add(m);
             }
         } catch (Exception ignored) {}
@@ -557,7 +558,7 @@ public class MainActivity extends NavigationActivity {
             String audioPosition=(seconds/60)+":"+String.format(Locale.ROOT,"%02d",seconds%60);
             TextView pos=text("Глава "+(chapter+1)+"/"+Math.max(1,lastBook.uris.size())+" · "+audioPosition+" · "+listenProgress+"%",12,false);
             pos.setSingleLine(true);pos.setEllipsize(TextUtils.TruncateAt.END);pos.setTextColor(listenProgress >= 100 ? subduedText() : faintText());recentInfo.addView(pos);
-            addResumeButton(recentInfo,()->openAudioBook(lastBook.id,true),listenProgress>=100?"Слушать снова":"Продолжить");
+            addResumeButton(recentInfo,()->openAudioBook(lastBook.id,true),listenProgress>=100?"Слушать снова":"Продолжить",v->audioMenu(lastBook,v));
             recentCard.setOnClickListener(v->openAudioBook(lastBook.id));
             add(contentWrap,recentCard);
             audioLibraryStart[0]=contentWrap.getChildCount();
@@ -585,7 +586,7 @@ public class MainActivity extends NavigationActivity {
                     String detailLine = finished ? "Завершено · 100% прослушано" : "Глава "+(Math.min(saved+1, Math.max(1, ab.uris.size())))+" из "+ab.uris.size()+" · "+listenedPercent+"% прослушано";
                     TextView detail=text(detailLine,12,false);detail.setTextColor(finished ? subduedText() : faintText());info.addView(detail);
                     LinearLayout.LayoutParams audioInfoLp=new LinearLayout.LayoutParams(0,dp(82),1);audioInfoLp.leftMargin=dp(10);r.addView(info,audioInfoLp);
-                    View more=itemMenuButton(v->audioMenu(ab));
+                    View more=itemMenuButton(v->audioMenu(ab,v));
                     r.addView(more,new LinearLayout.LayoutParams(dp(38),dp(42)));
                     r.setOnClickListener(v->openAudioBook(ab.id));
                     r.setOnLongClickListener(v->true);
@@ -797,12 +798,14 @@ public class MainActivity extends NavigationActivity {
     }
 
     /** All three resume cards share the original compact book Continue button. */
-    private TextView addResumeButton(LinearLayout info,Runnable action,String label){
+    private TextView addResumeButton(LinearLayout info,Runnable action,String label,View.OnClickListener menu){
         TextView button=buttonish(label,accent(),Color.WHITE,true);
         button.setTextSize(12);
         pad(button,8,6,8,6);
-        LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-2,-2);
-        lp.topMargin=dp(8);info.addView(button,lp);
+        LinearLayout line=row();line.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2);lp.topMargin=dp(8);info.addView(line,lp);
+        line.addView(button,new LinearLayout.LayoutParams(0,-2,1));
+        line.addView(itemMenuButton(menu),new LinearLayout.LayoutParams(dp(42),dp(42)));
         button.setOnClickListener(v->action.run());
         return button;
     }
@@ -825,7 +828,7 @@ public class MainActivity extends NavigationActivity {
         info.addView(name);
         TextView progress=text(readingResumeStats(m),12,false);progress.setTextColor(faintText());
         progress.setMaxLines(2);progress.setEllipsize(TextUtils.TruncateAt.END);info.addView(progress);
-        addResumeButton(info,()->openBook(m.uri,false,true),"Продолжить");
+        addResumeButton(info,()->openBook(m.uri,false,true),"Продолжить",v->bookMenu(m,v));
         card.setOnClickListener(v->openBook(m.uri,false,true));
         return card;
     }
@@ -880,7 +883,7 @@ public class MainActivity extends NavigationActivity {
         percent.setTextColor(finished ? subduedText() : faintText());
         info.addView(percent);
         row.addView(info,infoLp);
-        View more=itemMenuButton(v->bookMenu(m));
+        View more=itemMenuButton(v->bookMenu(m,v));
         row.addView(more,new LinearLayout.LayoutParams(dp(38),dp(42)));
         row.setOnClickListener(v->openBook(m.uri,false,true));
         row.setOnLongClickListener(v->true); // Only the explicit ⋮ menu opens actions.
@@ -1361,7 +1364,7 @@ public class MainActivity extends NavigationActivity {
     private void pickUniversal(boolean folder){
         Intent i=new Intent(folder?Intent.ACTION_OPEN_DOCUMENT_TREE:Intent.ACTION_OPEN_DOCUMENT);
         if(!folder){i.setType("*/*");i.addCategory(Intent.CATEGORY_OPENABLE);}
-        i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION|Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);
+        i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION|Intent.FLAG_GRANT_WRITE_URI_PERMISSION|Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);
         startActivityForResult(i,folder?UNIVERSAL_FOLDER:UNIVERSAL_FILE);
     }
     private void universalScan(Uri uri,boolean folder){
@@ -1421,7 +1424,9 @@ public class MainActivity extends NavigationActivity {
         new Thread(()->{try{
             Uri page=WebPageImporter.open(getApplicationContext(),address);
             BookLoader.Book parsed=BookLoader.load(getApplicationContext(),page);
-            runOnUiThread(()->{if(!isFinishing()&&!isDestroyed()){loadPrefs();if(meta(page.toString())==null){BookMeta m=new BookMeta();m.uri=page.toString();m.title=parsed.title;m.format="HTML";library.add(0,m);saveAll();}openBook(page.toString(),false,true);}});
+            String resolvedTitle=WebPageImporter.resolveTitle(getApplicationContext(),page.toString());
+            if(!resolvedTitle.isEmpty())parsed.title=resolvedTitle;
+            runOnUiThread(()->{if(!isFinishing()&&!isDestroyed()&&!WebPageImporter.source(this,page.toString()).isEmpty()){loadPrefs();if(meta(page.toString())==null){BookMeta m=new BookMeta();m.uri=page.toString();m.title=parsed.title;m.format="HTML";m.wordCount=ReadingWordMap.parse(parsed.text).size();library.add(0,m);saveAll();}openBook(page.toString(),false,true);}});
         }catch(Exception e){runOnUiThread(()->{if(!isFinishing()&&!isDestroyed())new SwipeDialogs.Builder(this).setTitle("Не удалось открыть веб-страницу").setMessage(String.valueOf(e.getMessage())).setNegativeButton("Закрыть",null).setPositiveButton("В браузере",(d,w)->openWebOriginal(address)).show();});}},"web-page-import").start();
     }
     private void openWebOriginal(String address){try{Uri uri=Uri.parse(address.trim());if(!"https".equalsIgnoreCase(uri.getScheme())&&!"http".equalsIgnoreCase(uri.getScheme()))return;startActivity(new Intent(Intent.ACTION_VIEW,uri));}catch(Exception e){importError(e);}}
@@ -1506,7 +1511,7 @@ public class MainActivity extends NavigationActivity {
         detailLp.leftMargin=dp(12);content.addView(info,detailLp);
         TextView name=text(recent.title,17,true);name.setMaxLines(2);name.setEllipsize(TextUtils.TruncateAt.END);info.addView(name);
         TextView progress=text(recent.compactProgress(),12,false);progress.setTextColor(faintText());info.addView(progress);
-        addResumeButton(info,()->openComic(recent.uri),"Продолжить");
+        addResumeButton(info,()->openComic(recent.uri),"Продолжить",v->comicMenu(recent,v));
         card.setOnClickListener(v->openComic(recent.uri));
         add(host,card);
     }
@@ -1535,7 +1540,7 @@ public class MainActivity extends NavigationActivity {
                 title.setEllipsize(TextUtils.TruncateAt.END);info.addView(title);
                 TextView progress=text(item.compactProgress(),12,false);
                 progress.setTextColor(faintText());info.addView(progress);
-                View more=itemMenuButton(v->comicMenu(item));
+                View more=itemMenuButton(v->comicMenu(item,v));
                 line.addView(more,new LinearLayout.LayoutParams(dp(38),dp(42)));
                 line.setOnClickListener(v->openComic(item.uri));
                 line.setOnLongClickListener(v->true);
@@ -1574,46 +1579,74 @@ public class MainActivity extends NavigationActivity {
             .setPositiveButton("Убрать",(d,w)->remove.run())
             .setNegativeButton("Отмена",null).show();
     }
-    private void audioMenu(AudioLibrary.Book book){
-        new SwipeDialogs.Builder(this).setTitle(book.name)
-            .setItems(new String[]{"Открыть / Продолжить","Сделать текущей","Переименовать","Изменить обложку","Перенести в папку","Убрать из библиотеки"},(d,which)->{
-                if(which==0)openAudioBook(book.id);
-                else if(which==1){prefs.edit().putString("audio_last_book",book.id).apply();draw();}
-                else if(which==2)BookRenameDialog.show(this,book.name,newName->{
-                    if(!BookTitleStore.renameAudio(this,book.id,newName))return false;
-                    book.name=newName;book.customName=true;
-                    ArrayList<AudioLibrary.Book> all=AudioLibrary.load(this);
-                    for(AudioLibrary.Book candidate:all)if(book.id.equals(candidate.id)){
-                        candidate.name=newName;candidate.customName=true;break;
-                    }
-                    AudioLibrary.save(this,all);draw();return true;
-                });
-                else if(which==3)Toast.makeText(this,"Изменение обложки здесь пока недоступно",Toast.LENGTH_SHORT).show();
-                else if(which==4)chooseLibraryMove("audio",book.id,book.name);
-                else confirmForget(book.name,()->{
-                    ArrayList<AudioLibrary.Book> all=AudioLibrary.load(this);
-                    all.removeIf(item->book.id.equals(item.id));AudioLibrary.save(this,all);
-                    if(book.id.equals(prefs.getString("audio_last_book",""))){
-                        SharedPreferences.Editor e=prefs.edit();
-                        e.putString("audio_last_book",all.isEmpty()?"":all.get(0).id);e.apply();
-                    }
-                    draw();
-                });
+    private void menuAction(PalettePopupMenu menu,String label,Runnable action){
+        menu.getMenu().add(label).setOnMenuItemClickListener(m->{action.run();return true;});
+    }
+    private void confirmFullDelete(String name,DownloadOperationCoordinator.Operation operation,Runnable success){
+        new SwipeDialogs.Builder(this).setTitle("Удалить полностью?")
+            .setMessage("«"+name+"» и принадлежащие произведению файлы, позиция и заметки будут удалены. Общая статистика и награды сохранятся. Действие необратимо.")
+            .setNegativeButton("Отмена",null).setPositiveButton("Удалить",(d,w)->{
+                Toast.makeText(this,"Остановка процессов и удаление…",Toast.LENGTH_SHORT).show();
+                new Thread(()->{try{operation.run();runOnUiThread(()->{if(!isFinishing()&&!isDestroyed()){success.run();Toast.makeText(this,"Удалено",Toast.LENGTH_SHORT).show();}});}
+                    catch(Exception ex){runOnUiThread(()->Toast.makeText(this,"Удаление не завершено: "+ex.getMessage(),Toast.LENGTH_LONG).show());}},"library-delete").start();
             }).show();
     }
-    private void comicMenu(ComicLibrary.Comic item){
-        new SwipeDialogs.Builder(this).setTitle(item.title)
-            .setItems(new String[]{"Открыть / Продолжить","Сделать текущей","Переименовать","Изменить обложку","Перенести в папку","Убрать из библиотеки"},(d,which)->{
-                if(which==0)openComic(item.uri);
-                else if(which==1){item.opened=System.currentTimeMillis();ComicLibrary.save(this,item);draw();}
-                else if(which==2)BookRenameDialog.show(this,item.title,newName->{
-                    if(!BookTitleStore.renameComic(this,item.uri,newName))return false;
-                    item.title=newName;ComicLibrary.save(this,item);draw();return true;
-                });
-                else if(which==3)chooseComicCover(item);
-                else if(which==4)chooseLibraryMove("comic",item.uri,item.title);
-                else confirmForget(item.title,()->{ComicLibrary.remove(this,item.uri);draw();});
-            }).show();
+    private void audioMenu(AudioLibrary.Book book,View anchor){
+        PalettePopupMenu menu=new PalettePopupMenu(this,anchor).downloadIcons();
+        menuAction(menu,"Открыть / Продолжить",()->openAudioBook(book.id,true));
+        menuAction(menu,"Переименовать",()->BookRenameDialog.show(this,book.name,newName->{
+            if(!BookTitleStore.renameAudio(this,book.id,newName))return false;
+            ArrayList<AudioLibrary.Book> all=AudioLibrary.load(this);
+            for(AudioLibrary.Book candidate:all)if(book.id.equals(candidate.id)){candidate.name=newName;candidate.customName=true;break;}
+            AudioLibrary.save(this,all);draw();return true;
+        }));
+        menuAction(menu,"Изменить обложку",()->pickLibraryCover("audio",book.id));
+        menuAction(menu,"Перенести в папку",()->chooseLibraryMove("audio",book.id,book.name));
+        menuAction(menu,"Убрать из библиотеки",()->confirmForget(book.name,()->forgetAudio(book.id)));
+        menuAction(menu,"Удалить полностью",()->confirmFullDelete(book.name,()->LibraryDelete.audio(getApplicationContext(),book),()->{loadPrefs();draw();}));
+        menu.show();
+    }
+    private void forgetAudio(String id){
+        ArrayList<AudioLibrary.Book> all=AudioLibrary.load(this);all.removeIf(item->id.equals(item.id));AudioLibrary.save(this,all);
+        if(id.equals(prefs.getString("audio_last_book","")))prefs.edit().putString("audio_last_book",all.isEmpty()?"":all.get(0).id).apply();draw();
+    }
+    private void comicMenu(ComicLibrary.Comic item,View anchor){
+        PalettePopupMenu menu=new PalettePopupMenu(this,anchor).downloadIcons();
+        menuAction(menu,"Открыть / Продолжить",()->openComic(item.uri));
+        menuAction(menu,"Переименовать",()->BookRenameDialog.show(this,item.title,newName->{
+            if(!BookTitleStore.renameComic(this,item.uri,newName))return false;
+            item.title=newName;ComicLibrary.save(this,item);draw();return true;
+        }));
+        menuAction(menu,"Изменить обложку",()->chooseComicCover(item));
+        menuAction(menu,"Перенести в папку",()->chooseLibraryMove("comic",item.uri,item.title));
+        menuAction(menu,"Убрать из библиотеки",()->confirmForget(item.title,()->{ComicLibrary.remove(this,item.uri);draw();}));
+        menuAction(menu,"Удалить полностью",()->confirmFullDelete(item.title,()->LibraryDelete.comic(getApplicationContext(),item),()->{loadPrefs();draw();}));
+        menu.show();
+    }
+    private static final int LIBRARY_COVER_REQUEST=12601;
+    private String pendingCoverKind="",pendingCoverId="";
+    private void pickLibraryCover(String kind,String id){
+        pendingCoverKind=kind;pendingCoverId=id;
+        Intent i=new Intent(Intent.ACTION_OPEN_DOCUMENT).setType("image/*").addCategory(Intent.CATEGORY_OPENABLE);
+        i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION|Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);
+        startActivityForResult(i,LIBRARY_COVER_REQUEST);
+    }
+    private void finishLibraryCover(Uri uri){
+        String kind=pendingCoverKind,id=pendingCoverId;pendingCoverKind="";pendingCoverId="";if(id.isEmpty())return;
+        new Thread(()->{try{
+            android.graphics.Bitmap bitmap;
+            android.graphics.BitmapFactory.Options opts=new android.graphics.BitmapFactory.Options();opts.inJustDecodeBounds=true;
+            try(java.io.InputStream in=getContentResolver().openInputStream(uri)){android.graphics.BitmapFactory.decodeStream(in,null,opts);}
+            if(opts.outWidth<=0||opts.outHeight<=0)throw new java.io.IOException("Неверное изображение");
+            opts.inSampleSize=Math.max(1,Math.max(opts.outWidth/900,opts.outHeight/1200));opts.inJustDecodeBounds=false;
+            try(java.io.InputStream in=getContentResolver().openInputStream(uri)){bitmap=android.graphics.BitmapFactory.decodeStream(in,null,opts);}
+            if(bitmap==null)throw new java.io.IOException("Не удалось прочитать изображение");
+            java.io.File file="audio".equals(kind)?new java.io.File(getFilesDir(),"custom_audio_cover_"+Integer.toHexString(id.hashCode())+".jpg"):CoverLoader.target(this,id);
+            try(java.io.FileOutputStream out=new java.io.FileOutputStream(file)){if(!bitmap.compress(android.graphics.Bitmap.CompressFormat.JPEG,90,out))throw new java.io.IOException("Не сохранена обложка");}
+            if("audio".equals(kind))prefs.edit().putString("audio_cover:"+id,Uri.fromFile(file).toString()).commit();
+            else {prefs.edit().putBoolean("custom_cover:"+id,true).commit();invalidateBookCover(id);CoverImageLoader.invalidateBook(this,id);}
+            runOnUiThread(()->{if(!isFinishing())draw();});
+        }catch(Exception e){runOnUiThread(()->Toast.makeText(this,"Обложка: "+e.getMessage(),Toast.LENGTH_LONG).show());}},"library-cover").start();
     }
     private void chooseComicCover(ComicLibrary.Comic comic){
         new Thread(()->{
@@ -1731,8 +1764,9 @@ public class MainActivity extends NavigationActivity {
     }
     @Override protected void onActivityResult(int req, int res, Intent data) {
         super.onActivityResult(req, res, data);
+        if(req==LIBRARY_COVER_REQUEST){if(res==RESULT_OK&&data!=null&&data.getData()!=null)finishLibraryCover(data.getData());return;}
         if(req==UNIVERSAL_FILE||req==UNIVERSAL_FOLDER){
-            if(res==RESULT_OK&&data!=null&&data.getData()!=null){Uri uri=data.getData();try{getContentResolver().takePersistableUriPermission(uri,Intent.FLAG_GRANT_READ_URI_PERMISSION);universalScan(uri,req==UNIVERSAL_FOLDER);}catch(Exception e){importError(e);}}return;
+            if(res==RESULT_OK&&data!=null&&data.getData()!=null){Uri uri=data.getData();try{getContentResolver().takePersistableUriPermission(uri,data.getFlags()&(Intent.FLAG_GRANT_READ_URI_PERMISSION|Intent.FLAG_GRANT_WRITE_URI_PERMISSION));universalScan(uri,req==UNIVERSAL_FOLDER);}catch(Exception e){importError(e);}}return;
         }
         if(DownloadFolderPicker.receive(this,req,res,data,DownloadFolderPicker.BOOK_REQUEST,
                 DownloadFolderPicker.BOOK,ok->{
@@ -2063,38 +2097,25 @@ public class MainActivity extends NavigationActivity {
                 .show();
     }
 
-    void bookMenu(BookMeta m) {
-        java.util.ArrayList<String> actions=new java.util.ArrayList<>();
-        actions.add("Открыть / Продолжить");
-        String webSource=WebPageImporter.source(this,m.uri);if(!webSource.isEmpty())actions.add("Открыть оригинал в браузере");
-        actions.add("Сделать текущей");
-        actions.add("Переименовать");
-        actions.add("Перенести в папку");
-        actions.add("Убрать из библиотеки");
-        new SwipeDialogs.Builder(this).setTitle(m.title)
-            .setItems(actions.toArray(new String[0]), (d,which)->{
-                String action=actions.get(which);
-                if(action.equals("Открыть / Продолжить"))openBook(m.uri,false,true);
-                else if(action.equals("Открыть оригинал в браузере"))openWebOriginal(webSource);
-                else if(action.equals("Сделать текущей")){
-                    currentUri=m.uri;screen=0;saveAll();
-                    Toast.makeText(this,"Книга отмечена как текущая",Toast.LENGTH_SHORT).show();draw();
-                }else if(action.equals("Переименовать")){
-                    BookRenameDialog.show(this,m.title,newName->{
-                        if(!BookTitleStore.renameText(this,m.uri,newName))return false;
-                        m.title=newName;if(m.uri.equals(currentUri))title=newName;
-                        saveAll();draw();return true;
-                    });
-                }else if(action.equals("Перенести в папку"))chooseLibraryMove("text",m.uri,m.title);
-                else if(action.equals("Убрать из библиотеки"))confirmForget(m.title,()->{
-                    library.remove(m);
-                    if(m.uri.equals(currentUri)){
-                        currentUri=library.isEmpty()?"":library.get(0).uri;
-                        body="";title="";author="";words=new String[0];wordStarts=new int[0];screen=0;
-                    }
-                    saveAll();draw();
-                });
-            }).show();
+    void bookMenu(BookMeta m,View anchor) {
+        PalettePopupMenu menu=new PalettePopupMenu(this,anchor).downloadIcons();
+        menuAction(menu,"Открыть / Продолжить",()->openBook(m.uri,false,true));
+        String webSource=WebPageImporter.source(this,m.uri);
+        if(!webSource.isEmpty())menuAction(menu,"Открыть оригинал в браузере",()->openWebOriginal(webSource));
+        menuAction(menu,"Переименовать",()->BookRenameDialog.show(this,m.title,newName->{
+            if(!BookTitleStore.renameText(this,m.uri,newName))return false;
+            m.title=newName;if(m.uri.equals(currentUri))title=newName;saveAll();draw();return true;
+        }));
+        menuAction(menu,"Изменить обложку",()->pickLibraryCover("text",m.uri));
+        menuAction(menu,"Перенести в папку",()->chooseLibraryMove("text",m.uri,m.title));
+        menuAction(menu,"Убрать из библиотеки",()->confirmForget(m.title,()->forgetText(m.uri)));
+        menuAction(menu,"Удалить полностью",()->confirmFullDelete(m.title,()->LibraryDelete.text(getApplicationContext(),m.uri,m.title),()->{loadPrefs();forgetText(m.uri);}));
+        menu.show();
+    }
+    private void forgetText(String uri){
+        library.removeIf(m->uri.equals(m.uri));
+        if(uri.equals(currentUri)){currentUri=library.isEmpty()?"":library.get(0).uri;body="";title="";author="";words=new String[0];wordStarts=new int[0];screen=0;}
+        saveAll();draw();
     }
 
     void displayDialog() {

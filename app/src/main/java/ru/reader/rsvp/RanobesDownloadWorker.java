@@ -23,7 +23,15 @@ public final class RanobesDownloadWorker extends Worker {
     private static boolean stopped(Context ctx,RanobesStorage.Job job){RanobesStorage.Job saved=RanobesStorage.find(ctx,job.id());
         return saved==null||"paused".equals(saved.status)||"cancelled".equals(saved.status);}
     private static void save(Context ctx,RanobesStorage.Job job,String state,String error){job.status=state;job.error=error==null?"":error;RanobesStorage.put(ctx,job);}
-    @NonNull @Override public Result doWork(){Context c=getApplicationContext();String id=getInputData().getString(JOB_ID);
+    @NonNull @Override public Result doWork(){
+        Context app=getApplicationContext();String jobId=getInputData().getString(JOB_ID);
+        RanobesStorage.Job job=jobId==null?null:RanobesStorage.find(app,jobId);
+        if(job==null)return Result.failure();
+        String operationKey="ranobes:"+job.sourceKey();
+        if(!DownloadOperationCoordinator.enter(operationKey))return Result.success();
+        try{return doWorkGuarded();}finally{DownloadOperationCoordinator.leave(operationKey);}
+    }
+    private Result doWorkGuarded(){Context c=getApplicationContext();String id=getInputData().getString(JOB_ID);
         RanobesStorage.Job job=id==null?null:RanobesStorage.find(c,id);if(job==null)return Result.failure();
         if(stopped(c,job))return Result.success();
         File target=RanobesStorage.chapter(c,job);

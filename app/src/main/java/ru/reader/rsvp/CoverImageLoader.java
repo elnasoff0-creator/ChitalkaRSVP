@@ -28,6 +28,7 @@ final class CoverImageLoader {
     static void invalidateLocal(String uri){
         if(uri!=null&&!uri.isEmpty())MEMORY.remove("web:"+uri);
     }
+    static void invalidateBook(Context c,String uri){MEMORY.remove("book:"+uri);new File(new File(c.getCacheDir(),"download_covers"),key("book:"+uri)+".img").delete();}
     private static Bitmap scaled(byte[] data){
         BitmapFactory.Options check=new BitmapFactory.Options();check.inJustDecodeBounds=true;
         BitmapFactory.decodeByteArray(data,0,data.length,check);

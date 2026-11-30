@@ -33,6 +33,17 @@ public final class WebTransferService extends Service {
         }
         handler.postDelayed(this,2000);
     }};
+    static void awaitTransfer(Context c,String id)throws Exception{
+        WebTransferServer server=current;
+        if(server!=null)server.cancelTransfer(id);
+        long end=android.os.SystemClock.elapsedRealtime()+45000;
+        while(server!=null&&server.hasTransfer(id)){
+            if(android.os.SystemClock.elapsedRealtime()>=end)throw new java.io.IOException("Передача ещё записывает файлы; повторите операцию");
+            Thread.sleep(100);
+        }
+        WebTransferDownloadStore.Entry entry=WebTransferDownloadStore.one(c,id);
+        if(entry!=null&&(WebTransferDownloadStore.RUNNING.equals(entry.state)||WebTransferDownloadStore.IMPORTING.equals(entry.state)))throw new java.io.IOException("Передача ещё не завершена");
+    }
     static boolean cancelTransfer(Context context,String id){
         WebTransferServer server=current;
         if(server==null)return false;

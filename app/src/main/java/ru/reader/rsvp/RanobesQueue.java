@@ -22,6 +22,7 @@ final class RanobesQueue {
         HashMap<String,RanobesStorage.Job> stored=new HashMap<>();for(RanobesStorage.Job job:RanobesStorage.jobs(ctx))stored.put(job.id(),job);
         ArrayList<RanobesStorage.Job> accepted=new ArrayList<>();HashSet<String> seen=new HashSet<>();
         for(RanobesStorage.Job candidate:requested){
+            if(DownloadOperationCoordinator.blocked("ranobes:"+candidate.sourceKey()))continue;
             if(!seen.add(candidate.id()))continue;
             RanobesStorage.Job old=stored.get(candidate.id());
             if(old!=null){if("complete".equals(old.status)&&RanobesStorage.chapter(ctx,old).isFile())continue;

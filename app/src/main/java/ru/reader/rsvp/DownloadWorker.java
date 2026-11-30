@@ -6,8 +6,14 @@ import android.os.*;
 /** Foreground download service: sequential queue, persisted after every update. */
 public class DownloadWorker extends Service {
     public static final String START="ru.reader.rsvp.DOWNLOAD_START",PAUSE="ru.reader.rsvp.DOWNLOAD_PAUSE",CANCEL="ru.reader.rsvp.DOWNLOAD_CANCEL";
+    private static volatile DownloadWorker current;
+    static void pauseForMutation(Context c,String source)throws Exception{
+        DownloadWorker service=current;
+        if(service!=null){service.commandLane.submit(()->service.handleCommand(PAUSE,source)).get(15,java.util.concurrent.TimeUnit.SECONDS);}
+        else for(BookImportManager.Job job:BookImportManager.load(c))if(source.equals(job.source)){job.paused=true;job.status="paused";BookImportManager.put(c,job);}
+    }
     static final String CHANNEL="audio_downloads";volatile boolean halt=false, cancel=false;Thread thread;String source="";
-    @Override public void onCreate(){super.onCreate();if(Build.VERSION.SDK_INT>=26){NotificationChannel c=new NotificationChannel(CHANNEL,"Загрузки аудиокниг",NotificationManager.IMPORTANCE_LOW);getSystemService(NotificationManager.class).createNotificationChannel(c);}}
+    @Override public void onCreate(){super.onCreate();current=this;if(Build.VERSION.SDK_INT>=26){NotificationChannel c=new NotificationChannel(CHANNEL,"Загрузки аудиокниг",NotificationManager.IMPORTANCE_LOW);getSystemService(NotificationManager.class).createNotificationChannel(c);}}
     Notification note(String msg,int done,int total){Notification.Builder n=Build.VERSION.SDK_INT>=26?new Notification.Builder(this,CHANNEL):new Notification.Builder(this);Intent open=new Intent(this,UnifiedDownloadManagerActivity.class)
             .putExtra(UnifiedDownloadManagerActivity.EXTRA_ID,"audio:"+source)
             .putExtra(UnifiedDownloadManagerActivity.EXTRA_TYPE,DownloadsRepository.AUDIO)
@@ -44,7 +50,7 @@ public class DownloadWorker extends Service {
             if(thread==null||!thread.isAlive())startNext();
             return;
         }
-        if(!START.equals(action))return;
+        if(!START.equals(action)||DownloadOperationCoordinator.blocked("audio:"+requested))return;
         if(requested.equals(source)&&thread!=null&&thread.isAlive())return;
         if(!waiting.contains(requested))waiting.addLast(requested);
         BookImportManager.Job job=lookup(requested);
@@ -58,7 +64,7 @@ public class DownloadWorker extends Service {
         while(!waiting.isEmpty()){
             String next=waiting.removeFirst();
             BookImportManager.Job job=lookup(next);
-            if(job==null||job.paused||job.cancelled)continue;
+            if(job==null||job.paused||job.cancelled||!DownloadOperationCoordinator.enter("audio:"+next))continue;
             source=next;halt=false;cancel=false;
             job.status="running";BookImportManager.put(this,job);
             thread=new Thread(()->runQueue(job),"AudioBookDownloader");
@@ -95,7 +101,7 @@ public class DownloadWorker extends Service {
             BookImportManager.updateLibrary(this,job);
         }if(!halt){job.status="finished";}else job.status=cancel?"cancelled":"paused";
         }catch(Exception e){job.status=halt?(cancel?"cancelled":"paused"):"error";job.error=e.getMessage()==null?e.getClass().getSimpleName():e.getMessage();}finally{
-            BookImportManager.put(this,job);
+            try{BookImportManager.put(this,job);}finally{DownloadOperationCoordinator.leave("audio:"+job.source);}
             commandLane.execute(()->{thread=null;startNext();});
         }}
     private void exportAudioCover(BookImportManager.Job job){
@@ -133,6 +139,6 @@ public class DownloadWorker extends Service {
             if(!track.delete())android.util.Log.w("PROChitalka-SAF","Не удалось удалить временный MP3: "+track.getName());
         }
     }
-    @Override public void onDestroy(){halt=true;commandLane.shutdownNow();super.onDestroy();}
+    @Override public void onDestroy(){if(current==this)current=null;halt=true;commandLane.shutdownNow();super.onDestroy();}
     @Override public android.os.IBinder onBind(Intent i){return null;}
 }

@@ -21,6 +21,7 @@ final class MangaLibQueue {
         WorkContinuation chain=null;int count=0;
         ArrayList<MangaLibStorage.Job> changed=new ArrayList<>();
         for(MangaLibStorage.Job job:selected){
+            if(DownloadOperationCoordinator.blocked("manga:"+job.slug))continue;
             if("complete".equals(job.status)||"running".equals(job.status))continue;
             job.status="queued";job.error="";changed.add(job);
             Constraints connected=new Constraints.Builder()

@@ -14,6 +14,8 @@ public class CoverLoader {
     static File target(Context ctx,String uri){return new File(ctx.getCacheDir(),"cover_"+Integer.toHexString(uri.hashCode())+".img");}
     static byte[] get(Context ctx,String uri){
         try{
+            File custom=target(ctx,uri);
+            if(ctx.getSharedPreferences("reader",0).getBoolean("custom_cover:"+uri,false)&&custom.isFile()){try(FileInputStream in=new FileInputStream(custom)){return BookLoader.readAll(in);}}
             // RanobeLIB HTML stores its real artwork next to book.html, not in EPUB/FB2.
             byte[] artwork=HtmlFolderLibrary.coverBytes(ctx,uri);
             if(artwork!=null)return artwork;

@@ -1152,8 +1152,8 @@ final class EdgeChapterArchive {
     static boolean deleteSavedBook(Context ctx,String uri){
         if(!EdgeFolderPicker.available(ctx))return false;
         try{
-            DocumentFile folder=book(ctx,uri,"",false);if(folder==null)return false;
-            DocumentFile chapters=folder.findFile("Главы");if(chapters==null)return false;
+            DocumentFile folder=book(ctx,uri,"",false);if(folder==null)return true;
+            DocumentFile chapters=folder.findFile("Главы");if(chapters==null)return true;
             for(DocumentFile chapter:chapters.listFiles()){
                 if(!chapter.isDirectory())continue;
                 DocumentFile idx=chapter.findFile(INDEX_NAME);

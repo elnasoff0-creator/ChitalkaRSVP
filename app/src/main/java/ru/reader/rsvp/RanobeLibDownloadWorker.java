@@ -33,6 +33,14 @@ public final class RanobeLibDownloadWorker extends Worker {
     // Permanent failure must not cancel the dependent WorkManager chain:
     // other public chapters should still download after an unavailable one.
     @NonNull @Override public Result doWork(){
+        Context app=getApplicationContext();String jobId=getInputData().getString(JOB_ID);
+        RanobeLibStorage.Job job=jobId==null?null:RanobeLibStorage.find(app,jobId);
+        if(job==null)return Result.failure();
+        String operationKey="ranobe:"+job.slug;
+        if(!DownloadOperationCoordinator.enter(operationKey))return Result.success();
+        try{return doWorkGuarded();}finally{DownloadOperationCoordinator.leave(operationKey);}
+    }
+    private Result doWorkGuarded(){
         Context ctx=getApplicationContext();String id=getInputData().getString(JOB_ID);
         RanobeLibStorage.Job job=id==null?null:RanobeLibStorage.find(ctx,id);
         if(job==null)return Result.failure();

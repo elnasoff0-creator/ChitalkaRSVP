@@ -42,6 +42,8 @@ final class BookTitleStore {
         if(name!=null&&!name.isEmpty())p.edit().putString(key(COMIC,newUri),name).commit();
     }
 
+    static void forget(Context c,String kind,String id){prefs(c).edit().remove(key(kind,id)).commit();}
+
     /** Single-line, human-readable label; never used as a filesystem path. */
     static String clean(String raw) {
         if (raw == null) return "";

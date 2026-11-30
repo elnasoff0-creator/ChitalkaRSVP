@@ -525,11 +525,18 @@ public class ReaderActivity extends NavigationActivity {
         ImageView cover=new ImageView(this);cover.setScaleType(ImageView.ScaleType.FIT_CENTER);
         LinearLayout.LayoutParams coverLp=new LinearLayout.LayoutParams(-1,
             Math.min(dp(580),Math.round(getResources().getDisplayMetrics().widthPixels*1.44f)));
-        bookHeader.addView(cover,coverLp);
-        CoverImageLoader.show(cover,docUri,true);
+        String webSource=WebPageImporter.source(this,docUri);
+        boolean webPage=!webSource.isEmpty();
+        if(!webPage||CoverLoader.target(this,docUri).isFile()){
+            if(webPage){coverLp.height=dp(240);cover.setAdjustViewBounds(true);}
+            bookHeader.addView(cover,coverLp);CoverImageLoader.show(cover,docUri,true);
+        }
         bookTitle=text(title,23);bookTitle.setTypeface(Typeface.DEFAULT,Typeface.BOLD);
         bookTitle.setPadding(dp(5),dp(9),0,0);add(bookHeader,bookTitle);
-        TextView meta=text(author+(author.isEmpty()?"":" · ")+words.length+" слов",13);
+        String description=author+(author.isEmpty()?"":" · ")+words.length+" слов";
+        if(webPage){long seconds=Math.round(words.length*60.0/Math.max(1,wpm));String host=Uri.parse(webSource).getHost();
+            description=(host==null?"Веб-страница":host)+" · "+(seconds/60)+" мин "+(seconds%60)+" сек · "+words.length+" слов";}
+        TextView meta=text(description,13);
         meta.setPadding(dp(5),dp(2),0,dp(5));add(bookHeader,meta);
         // Keep the header in the view tree even when opening a book at a saved
         // middle position. If the reader scrolls back to the beginning,
@@ -2243,7 +2250,8 @@ public class ReaderActivity extends NavigationActivity {
             ReaderDiagnosticLog.event("READER_STARTUP","book_prepare_ms="+(openedAt-requestAt)+" words="+session.words.words.length);
             BookLoader.Book book=session.book;
             final String loadedText=book.text;
-            final String loadedTitle=BookTitleStore.title(this,BookTitleStore.TEXT,uri.toString(),book.title);
+            String webTitle=WebPageImporter.resolveTitle(this,uri.toString());
+            final String loadedTitle=BookTitleStore.title(this,BookTitleStore.TEXT,uri.toString(),webTitle.isEmpty()?book.title:webTitle);
             final String loadedAuthor=book.author;
             final ReadingWordMap prepared=session.words;
             final BookChapterIndex parsedChapters=book.chapters;

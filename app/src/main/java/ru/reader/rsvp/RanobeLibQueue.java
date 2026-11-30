@@ -23,6 +23,7 @@ final class RanobeLibQueue {
         java.util.HashMap<String,RanobeLibStorage.Job> saved=new java.util.HashMap<>();
         for(RanobeLibStorage.Job job:RanobeLibStorage.jobs(c))saved.put(job.id(),job);
         for(RanobeLibStorage.Job candidate:requested){
+            if(DownloadOperationCoordinator.blocked("ranobe:"+candidate.slug))continue;
             if(!seen.add(candidate.id()))continue;
             RanobeLibStorage.Job previous=saved.get(candidate.id());
             if(previous!=null){if("complete".equals(previous.status)&&new java.io.File(previous.file).isFile())continue;
