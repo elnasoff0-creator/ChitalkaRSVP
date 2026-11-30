@@ -161,7 +161,7 @@ public class SettingsActivity extends NavigationActivity {
         TextView customTheme=action("Пользовательская тема",()->{
             ReadingThemeCycle.apply(prefs,ReadingThemeCycle.CUSTOM);load();draw();
         });
-        customTheme.setCompoundDrawablesWithIntrinsicBounds(ReadingThemeCycle.icon(prefs),0,0,0);
+        customTheme.setCompoundDrawablesWithIntrinsicBounds(ReadingThemeCycle.drawable(this,prefs),null,null,null);
         customTheme.setCompoundDrawablePadding(dp(8));
         LinearLayout.LayoutParams customLp=new LinearLayout.LayoutParams(-1,-2);customLp.topMargin=dp(7);
         list.addView(customTheme,customLp);
@@ -767,8 +767,8 @@ public class SettingsActivity extends NavigationActivity {
         header("Аудиокниги MP3 / M4A");
         audioLink(R.drawable.ic_equalizer,"Эквалайзер","Настройка звучания аудиокниг",equalizerLabel(),this::equalizerDialog);
         audioLink(R.drawable.ic_audio_timer,"Автоотмотка после паузы","Вернуться к ранее прослушанному месту",autoRewindLabel(),this::autoRewindDialog);
-        audioLink(R.drawable.ic_rewind_10s,"Перемотка секундами","Интервал шагов плеера",AudioPlaybackPrefs.seekSeconds(this)+" сек",()->seekStepDialog(false));
-        audioLink(R.drawable.ic_rewind_1m,"Перемотка минутами","Интервал шагов плеера",AudioPlaybackPrefs.seekMinutes(this)+" мин",()->seekStepDialog(true));
+        audioLink(R.drawable.ic_rewind,"Перемотка секундами","Интервал шагов плеера",AudioPlaybackPrefs.seekSeconds(this)+" сек",()->seekStepDialog(false));
+        audioLink(R.drawable.ic_rewind,"Перемотка минутами","Интервал шагов плеера",AudioPlaybackPrefs.seekMinutes(this)+" мин",()->seekStepDialog(true));
         gap(18);
     }
     private void backupTtsSettingRow(){

@@ -1,0 +1,64 @@
+Drawable XML: 171 -> 147; 26 removed from standard drawable, 2 new; 2 removed from misplaced java directory.
+
+REMOVED:
+app/src/main/java/ru/res/drawable/ic_comic_landscape.xml
+app/src/main/java/ru/res/drawable/ic_comic_portrait.xml
+app/src/main/res/drawable/bg_fishing_progress.xml
+app/src/main/res/drawable/ic_back.xml
+app/src/main/res/drawable/ic_clear_audio.xml
+app/src/main/res/drawable/ic_download_action_archive.xml
+app/src/main/res/drawable/ic_download_action_folder_open.xml
+app/src/main/res/drawable/ic_download_action_wifi.xml
+app/src/main/res/drawable/ic_download_archive_clear.xml
+app/src/main/res/drawable/ic_download_archive_delete.xml
+app/src/main/res/drawable/ic_edge_delete_chapter.xml
+app/src/main/res/drawable/ic_edge_merge_chapter.xml
+app/src/main/res/drawable/ic_forward_10s.xml
+app/src/main/res/drawable/ic_forward_1m.xml
+app/src/main/res/drawable/ic_launcher_foreground.xml
+app/src/main/res/drawable/ic_reading_theme_custom_dark.xml
+app/src/main/res/drawable/ic_reading_theme_day_dark.xml
+app/src/main/res/drawable/ic_reading_theme_night_dark.xml
+app/src/main/res/drawable/ic_reading_theme_sepia_dark.xml
+app/src/main/res/drawable/ic_reading_theme_soft_dark.xml
+app/src/main/res/drawable/ic_refresh_download.xml
+app/src/main/res/drawable/ic_rewind_10s.xml
+app/src/main/res/drawable/ic_rewind_1m.xml
+app/src/main/res/drawable/ic_speed.xml
+app/src/main/res/drawable/ic_tts_background.xml
+app/src/main/res/drawable/ic_tts_pause_trim.xml
+app/src/main/res/drawable/ic_tts_storage.xml
+app/src/main/res/drawable/ic_tts_waveform.xml
+
+ADDED:
+app/src/main/res/drawable/ic_forward.xml
+app/src/main/res/drawable/ic_rewind.xml
+
+REPLACED OR MODIFIED:
+app/src/main/res/drawable/ic_chteico_grave.xml
+app/src/main/res/drawable/ic_download_archive.xml
+app/src/main/res/drawable/ic_folder_audio.xml
+app/src/main/res/drawable/ic_import_link.xml
+app/src/main/res/drawable/ic_mode_speedreading.xml
+app/src/main/res/drawable/ic_ranobelib_search.xml
+app/src/main/res/drawable/ic_reader_selection_color.xml
+app/src/main/res/drawable/ic_reader_selection_copy.xml
+app/src/main/res/drawable/ic_reader_selection_note.xml
+app/src/main/res/drawable/ic_reading_theme_custom.xml
+app/src/main/res/drawable/ic_reading_theme_day.xml
+app/src/main/res/drawable/ic_reading_theme_night.xml
+app/src/main/res/drawable/ic_reading_theme_sepia.xml
+app/src/main/res/drawable/ic_reading_theme_soft.xml
+app/src/main/res/drawable/ic_wifi_transfer.xml
+
+Approved XML fidelity:
+ic_chteico_grave.xml: identical
+ic_download_archive.xml: identical
+ic_folder_audio.xml: identical
+ic_import_link.xml: identical
+ic_mode_speedreading.xml: identical
+ic_ranobelib_search.xml: identical
+ic_reader_selection_color.xml: identical
+ic_reader_selection_copy.xml: identical
+ic_reader_selection_note.xml: identical
+ic_wifi_transfer.xml: first overlapping path removed (Wi-Fi)

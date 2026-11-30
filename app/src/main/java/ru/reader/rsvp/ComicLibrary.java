@@ -106,7 +106,7 @@ final class ComicLibrary {
             }
         }return count;
     }
-    private static int countArchive(Context context,Uri uri,String name)throws Exception{
+    static int countArchive(Context context,Uri uri,String name)throws Exception{
         File temp=File.createTempFile("comic_count_",name.toLowerCase(Locale.ROOT).endsWith(".cbr")?".rar":".zip",context.getCacheDir());
         try{
             try(InputStream in=context.getContentResolver().openInputStream(uri);OutputStream out=new FileOutputStream(temp)){
@@ -128,6 +128,9 @@ final class ComicLibrary {
 
     static ArrayList<Chapter> chapters(Context c,Comic comic){
         ArrayList<Chapter> out=new ArrayList<>();
+        if("single_image".equals(comic.kind)){
+            DocumentFile f=single(c,comic);if(f!=null&&f.isFile()){Chapter ch=new Chapter();ch.title=safeName(f);ch.type="single_image";ch.imagePaths.add(f.getUri().toString());ch.pageCount=1;out.add(ch);}return out;
+        }
         if("mangalib".equals(comic.kind))return MangaLibStorage.comicChapters(c,comic.uri.substring("mangalib:".length()));
         if(isArchiveKind(comic.kind) || isArchiveUri(c, comic)) return archiveChapters(c,comic);
         DocumentFile folder=tree(c,comic);if(folder==null||!folder.exists())return out;

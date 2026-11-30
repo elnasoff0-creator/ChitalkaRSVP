@@ -59,7 +59,7 @@ public final class DownloadArchiveActivity extends NavigationActivity {
         back.setOnClickListener(v->finish());
         TextView label=text("Архив загрузок",23,true);label.setTypeface(Typeface.SERIF,Typeface.BOLD);
         LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,-2,1);lp.leftMargin=dp(9);heading.addView(label,lp);
-        ImageView clear=image(R.drawable.ic_download_archive_clear,"Очистить архив");heading.addView(clear,new LinearLayout.LayoutParams(dp(46),dp(46)));
+        ImageView clear=image(R.drawable.ic_download_action_trash,"Очистить архив");heading.addView(clear,new LinearLayout.LayoutParams(dp(46),dp(46)));
         clear.setOnClickListener(v->confirmClear());
         EditText find=new EditText(this);find.setSingleLine(true);find.setTextSize(16);find.setTextColor(INK);
         find.setHint("Поиск в архиве…");find.setHintTextColor(MUTED);find.setHighlightColor(UiColorScheme.selected(this));find.setPadding(dp(16),dp(8),dp(16),dp(8));
@@ -245,7 +245,7 @@ public final class DownloadArchiveActivity extends NavigationActivity {
             ImageView rename=image(R.drawable.ic_more_vertical,"Меню загрузки");
             rename.setBackground(null);rename.setColorFilter(UiColorScheme.prefs(DownloadArchiveActivity.this).getInt("fg",INK));
             actions.addView(rename,new LinearLayout.LayoutParams(dp(46),dp(46)));
-            ImageView delete=image(R.drawable.ic_download_archive_delete,"Удалить файлы");
+            ImageView delete=image(R.drawable.ic_download_action_trash,"Удалить файлы");
             actions.addView(delete,new LinearLayout.LayoutParams(dp(46),dp(46)));
             rename.setOnClickListener(v->{
                 PopupMenu menu=new PalettePopupMenu(DownloadArchiveActivity.this,rename).downloadIcons();

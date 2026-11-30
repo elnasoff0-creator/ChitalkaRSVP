@@ -350,7 +350,7 @@ public final class EdgeChapterDownloadsActivity extends NavigationActivity {
             finalize.setPadding(dp(8),0,dp(8),0);actions.addView(finalize,fp);
             ImageView reload=actionIcon(R.drawable.ic_retry_fragment,"Перезагрузить главу",()->{});
             LinearLayout.LayoutParams rr=new LinearLayout.LayoutParams(dp(38),dp(38));rr.leftMargin=dp(8);actions.addView(reload,rr);
-            ImageView delete=actionIcon(R.drawable.ic_edge_delete_chapter,"Удалить главу",()->{});
+            ImageView delete=actionIcon(R.drawable.ic_download_action_trash,"Удалить главу",()->{});
             LinearLayout.LayoutParams dd=new LinearLayout.LayoutParams(dp(38),dp(38));dd.leftMargin=dp(8);actions.addView(delete,dd);
             ChapterHolder h=new ChapterHolder(card,name,percent,details,progress,completed,finalize);
             // Actions always read the bound row index, not a recycled view's old chapter.

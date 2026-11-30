@@ -28,15 +28,19 @@ final class PalettePopupMenu extends PopupMenu {
     PalettePopupMenu downloadIcons(){downloadIcons=true;return this;}
     private int actionIcon(String label){
         switch(label){
+            case "Главы и загрузка": case "Подробнее / главы": return R.drawable.ic_list_audio;
+            case "Найти другие главы": return R.drawable.ic_search;
+            case "Слушать": return R.drawable.ic_play;
+            case "Перенести готовые аудиоглавы едиными файлами в аудиотеку": return R.drawable.ic_download_action_folder_input;
             case "Подробнее": return R.drawable.ic_download_action_info;
             case "Переименовать": return R.drawable.ic_download_action_pencil;
-            case "В архив": return R.drawable.ic_download_action_archive;
+            case "В архив": return R.drawable.ic_download_archive;
             case "Путь к файлам": return R.drawable.ic_download_action_folder_tree;
-            case "Открыть файлы": return R.drawable.ic_download_action_folder_open;
+            case "Открыть файлы": return R.drawable.ic_folder_audio;
             case "Перенести файлы": return R.drawable.ic_download_action_folder_input;
             case "Убрать из списка": return R.drawable.ic_download_action_list_minus;
             case "Удалить скачанные файлы": return R.drawable.ic_download_action_trash;
-            case "Wi-Fi облако": return R.drawable.ic_download_action_wifi;
+            case "Wi-Fi облако": return R.drawable.ic_wifi_transfer;
             default:return 0;
         }
     }

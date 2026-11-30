@@ -100,7 +100,11 @@ final class ComicCovers {
         if(chapters.isEmpty())return null;
         ComicLibrary.Chapter chapter=chapters.get(Math.max(0,Math.min(chapterIndex,chapters.size()-1)));
         Bitmap bitmap=null;
-        if("mangalib_cbz".equals(chapter.type)){
+        if("single_image".equals(chapter.type)){
+            Uri source=Uri.parse(comic.uri);BitmapFactory.Options bounds=new BitmapFactory.Options();bounds.inJustDecodeBounds=true;
+            try(InputStream in=c.getContentResolver().openInputStream(source)){BitmapFactory.decodeStream(in,null,bounds);}
+            try(InputStream in=c.getContentResolver().openInputStream(source)){bitmap=BitmapFactory.decodeStream(in,null,sample(bounds));}
+        }else if("mangalib_cbz".equals(chapter.type)){
             if(!chapter.imagePaths.isEmpty())bitmap=MangaDownloadCover.firstPage(MangaLibStorage.localArchive(c,chapter.imagePaths.get(0)));
         }else if("archive_tree".equals(chapter.type)||"archive".equals(chapter.type)){
             ArrayList<String> pages=ComicLibrary.pagesForChapter(c,comic,chapter);

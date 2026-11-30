@@ -17,11 +17,12 @@ final class ReadingThemeCycle {
         for(int i=0;i<4;i++)if(bg==BACKGROUND[i]&&fg==FOREGROUND[i])return i;
         return CUSTOM;
     }
-    static final int[] DARK_ICONS={R.drawable.ic_reading_theme_day_dark,R.drawable.ic_reading_theme_night_dark,
-        R.drawable.ic_reading_theme_soft_dark,R.drawable.ic_reading_theme_sepia_dark,R.drawable.ic_reading_theme_custom_dark};
-    static int icon(SharedPreferences p){
-        int index=current(p);
-        return isDark(p.getInt("bg",BACKGROUND[SEPIA]))?DARK_ICONS[index]:ICONS[index];
+    static int icon(SharedPreferences p){return ICONS[current(p)];}
+    static android.graphics.drawable.Drawable drawable(android.content.Context c,SharedPreferences p){
+        android.content.res.Resources.Theme theme=c.getResources().newTheme();
+        theme.setTo(c.getTheme());
+        theme.applyStyle(isDark(p.getInt("bg",BACKGROUND[SEPIA]))?R.style.ReadingIconDark:R.style.ReadingIconLight,true);
+        return c.getResources().getDrawable(icon(p),theme).mutate();
     }
     static String name(SharedPreferences p){return NAMES[current(p)];}
     static void saveCustom(SharedPreferences p,int bg,int fg){

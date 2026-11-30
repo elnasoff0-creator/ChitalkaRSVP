@@ -493,6 +493,9 @@ public final class ComicReaderActivity extends NavigationActivity {
     }
     private ArrayList<PageAsset> prepareImageAssets(ComicLibrary.Chapter chapter) throws Exception {
         ArrayList<PageAsset> pages=new ArrayList<>();
+        if("single_image".equals(chapter.type)){
+            PageAsset asset=new PageAsset();asset.relativePath=chapter.title;asset.cachedUri=Uri.parse(comic.uri);asset.mime=guessMime(chapter.title);pages.add(asset);return pages;
+        }
         ArrayList<String> imagePaths="mangalib_cbz".equals(chapter.type)
             ?MangaLibStorage.extractForReading(this,chapter.imagePaths.get(0))
             :ComicLibrary.pagesForChapter(this,comic,chapter);

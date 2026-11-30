@@ -243,7 +243,7 @@ if(Build.VERSION.SDK_INT>=33)registerReceiver(receiver,new IntentFilter(AudioPla
         String[] hints=isTts?new String[]{"Фрагмент","","Фрагмент"}:
                 new String[]{"Глава",minutes+" мин",seconds+" сек","",seconds+" сек",minutes+" мин","Глава"};
         int[] icons=isTts?new int[]{R.drawable.ic_prev_chapter,R.drawable.ic_play,R.drawable.ic_next_chapter}:
-                new int[]{R.drawable.ic_prev_chapter,R.drawable.ic_rewind_1m,R.drawable.ic_rewind_10s,R.drawable.ic_play,R.drawable.ic_forward_10s,R.drawable.ic_forward_1m,R.drawable.ic_next_chapter};
+                new int[]{R.drawable.ic_prev_chapter,R.drawable.ic_rewind,R.drawable.ic_rewind,R.drawable.ic_play,R.drawable.ic_forward,R.drawable.ic_forward,R.drawable.ic_next_chapter};
         final int[] offsets={0,-minutes*60000,-seconds*1000,0,seconds*1000,minutes*60000,0};
         for(int n=0;n<icons.length;n++){
             final int k=n,center=isTts?1:3;

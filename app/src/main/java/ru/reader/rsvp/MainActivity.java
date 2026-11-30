@@ -425,6 +425,7 @@ public class MainActivity extends NavigationActivity {
             ReadingThemeCycle.next(prefs);bg=prefs.getInt("bg",bg);fg=prefs.getInt("fg",fg);
             saveAll();draw();
         },true);
+        ((ImageView)((LinearLayout)themeButton).getChildAt(0)).setImageDrawable(ReadingThemeCycle.drawable(this,prefs));
         themeButton.setContentDescription("Тема чтения: "+ReadingThemeCycle.name(prefs)+". Следующая тема");
         LinearLayout.LayoutParams themeLp=new LinearLayout.LayoutParams(dp(TOOLBAR_SIZE_DP),dp(TOOLBAR_SIZE_DP));
         themeLp.leftMargin=dp(TOOLBAR_GAP_DP);top.addView(themeButton,themeLp);
@@ -901,14 +902,16 @@ public class MainActivity extends NavigationActivity {
         d.setCornerRadius(dp(COVER_CORNER_DP));
         card.setBackground(d);
         pad(card, 10);
+        boolean webPage=uri!=null&&!WebPageImporter.source(this,uri).isEmpty();
+        if(webPage){ImageView link=new ImageView(this);link.setImageResource(R.drawable.ic_import_link);link.setColorFilter(0xffd9b87a);card.addView(link,new LinearLayout.LayoutParams(dp(26),dp(26)));}
         TextView moon = new TextView(this);
-        moon.setText("☾");
+        moon.setText(webPage?"WEB":"☾");
         moon.setTextSize(18);
         moon.setTextColor(0xffd9b87a);
         moon.setGravity(Gravity.END);
         card.addView(moon, new LinearLayout.LayoutParams(-1, -2));
         TextView cat = new TextView(this);
-        cat.setText("🐈");
+        cat.setText(webPage?"":"🐈");
         cat.setTextSize(18);
         cat.setTextColor(0xffd9b87a);
         card.addView(cat);
@@ -1337,14 +1340,91 @@ public class MainActivity extends NavigationActivity {
             .setNegativeButton("Отмена",null).show();
     }
 
+    private static final int UNIVERSAL_FILE=12401, UNIVERSAL_FOLDER=12402;
     void showAddMenu(){
-        new SwipeDialogs.Builder(this).setTitle("Добавить")
-            .setItems(new String[]{"Книгу","Аудиокнигу","Комикс"},(dialog,choice)->{
-                if(choice==0)showBookImportMenu();
-                else if(choice==1)chooseAudioFolder();
-                else showComicImportMenu();
-            }).setNegativeButton("Отмена",null).show();
+        LinearLayout content=column();pad(content,16);
+        android.app.AlertDialog[] dialog=new android.app.AlertDialog[1];
+        content.addView(importChoice("Веб-страница",R.drawable.ic_import_link,()->{dialog[0].dismiss();webPageDialog();}),new LinearLayout.LayoutParams(-1,dp(60)));
+        LinearLayout options=row();LinearLayout.LayoutParams rowLp=new LinearLayout.LayoutParams(-1,dp(76));rowLp.topMargin=dp(12);content.addView(options,rowLp);
+        LinearLayout.LayoutParams left=new LinearLayout.LayoutParams(0,-1,1);left.rightMargin=dp(6);
+        options.addView(importChoice("Файл",R.drawable.ic_tts_document,()->{dialog[0].dismiss();pickUniversal(false);}),left);
+        LinearLayout.LayoutParams right=new LinearLayout.LayoutParams(0,-1,1);right.leftMargin=dp(6);
+        options.addView(importChoice("Папка",R.drawable.ic_download_action_folder_tree,()->{dialog[0].dismiss();pickUniversal(true);}),right);
+        dialog[0]=new SwipeDialogs.Builder(this).setTitle("Добавление произведения").setView(content).create();dialog[0].setCanceledOnTouchOutside(true);dialog[0].show();
     }
+    private View importChoice(String label,int icon,Runnable action){
+        LinearLayout line=row();line.setGravity(Gravity.CENTER);line.setBackground(shape(softPanel(),18));pad(line,8);
+        ImageView image=new ImageView(this);image.setImageResource(icon);image.setColorFilter(fg);line.addView(image,new LinearLayout.LayoutParams(dp(26),dp(26)));
+        TextView caption=text(label,17,true);caption.setPadding(dp(8),0,0,0);line.addView(caption,new LinearLayout.LayoutParams(-2,-2));
+        line.setContentDescription(label);line.setOnClickListener(v->action.run());return line;
+    }
+    private void pickUniversal(boolean folder){
+        Intent i=new Intent(folder?Intent.ACTION_OPEN_DOCUMENT_TREE:Intent.ACTION_OPEN_DOCUMENT);
+        if(!folder){i.setType("*/*");i.addCategory(Intent.CATEGORY_OPENABLE);}
+        i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION|Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);
+        startActivityForResult(i,folder?UNIVERSAL_FOLDER:UNIVERSAL_FILE);
+    }
+    private void universalScan(Uri uri,boolean folder){
+        Toast.makeText(this,"Проверяем содержимое…",Toast.LENGTH_SHORT).show();
+        new Thread(()->{try{
+            UniversalMediaImporter.Scan scan=UniversalMediaImporter.scan(getApplicationContext(),uri,folder);
+            runOnUiThread(()->{if(!isFinishing()&&!isDestroyed())universalChoose(uri,folder,scan);});
+        }catch(Exception e){importError(e);}},"universal-scan").start();
+    }
+    private void importError(Exception e){runOnUiThread(()->{if(!isFinishing()&&!isDestroyed())new SwipeDialogs.Builder(this).setTitle("Не удалось добавить").setMessage(String.valueOf(e.getMessage())).setPositiveButton("Понятно",null).show();});}
+    private void universalChoose(Uri uri,boolean folder,UniversalMediaImporter.Scan scan){
+        int kinds=scan.kinds();if(kinds==0){importError(new java.io.IOException("Нет поддерживаемых файлов"));return;}
+        boolean html=(kinds&UniversalMediaImporter.HTML)!=0;
+        java.util.ArrayList<String> labels=new java.util.ArrayList<>();java.util.ArrayList<Integer> ids=new java.util.ArrayList<>();
+        if((kinds&UniversalMediaImporter.BOOK)!=0||html){labels.add(DrawerMenuStore.name(this,"reading"));ids.add(UniversalMediaImporter.BOOK);}
+        if((kinds&UniversalMediaImporter.AUDIO)!=0){labels.add(DrawerMenuStore.name(this,"audio"));ids.add(UniversalMediaImporter.AUDIO);}
+        if((kinds&UniversalMediaImporter.COMIC)!=0||html){labels.add(DrawerMenuStore.name(this,"comic"));ids.add(UniversalMediaImporter.COMIC);}
+        if(labels.size()==1){universalRoute(uri,folder,scan,ids.get(0));return;}
+        new SwipeDialogs.Builder(this).setTitle(folder&&((kinds&UniversalMediaImporter.AUDIO)!=0||(kinds&UniversalMediaImporter.BOOK)!=0)?"Выберите тип файлов для импорта":"Куда добавить?").setItems(labels.toArray(new String[0]),(d,n)->universalRoute(uri,folder,scan,ids.get(n)))
+            .setNegativeButton("Отмена",null).show();
+    }
+    private void universalRoute(Uri uri,boolean folder,UniversalMediaImporter.Scan scan,int kind){
+        if(kind==UniversalMediaImporter.BOOK&&!folder){
+            // Preserve the existing Book destination / explicit no-copy workflow.
+            handleBookSelection(uri);return;
+        }
+        if(kind==UniversalMediaImporter.BOOK&&folder&&!scan.html.isEmpty()&&scan.books.isEmpty()){importHtmlFolder(uri);return;}
+        if(kind==UniversalMediaImporter.AUDIO&&folder&&scan.nested){
+            String audio=DrawerMenuStore.name(this,"audio");new SwipeDialogs.Builder(this).setTitle(audio)
+                .setItems(new String[]{"Одна папка — одно произведение","Отдельные произведения"},(d,n)->universalCommit(uri,folder,scan,kind,n==1)).setNegativeButton("Отмена",null).show();return;
+        }
+        if(kind==UniversalMediaImporter.COMIC&&!folder&&!scan.html.isEmpty()){
+            new SwipeDialogs.Builder(this).setTitle(DrawerMenuStore.name(this,"comic")).setMessage("Для HTML-главы необходим доступ к соседним изображениям. Выберите папку произведения.")
+                .setPositiveButton("Папка",(d,w)->pickUniversal(true)).setNegativeButton("Отмена",null).show();return;
+        }
+        universalCommit(uri,folder,scan,kind,false);
+    }
+    private void universalCommit(Uri uri,boolean folder,UniversalMediaImporter.Scan scan,int kind,boolean separate){
+        new Thread(()->{try{
+            if(kind==UniversalMediaImporter.AUDIO)UniversalMediaImporter.audio(getApplicationContext(),uri,scan,folder,separate);
+            else if(kind==UniversalMediaImporter.COMIC)UniversalMediaImporter.comic(getApplicationContext(),uri,folder,scan);
+            java.util.ArrayList<BookMeta> added=new java.util.ArrayList<>();
+            if(kind==UniversalMediaImporter.BOOK){
+                for(androidx.documentfile.provider.DocumentFile f:scan.books){BookMeta m=new BookMeta();m.uri=f.getUri().toString();m.title=ComicLibrary.safeName(f);m.format=m.title.toLowerCase(java.util.Locale.ROOT).endsWith(".epub")?"EPUB":"FB2";added.add(m);}
+                if(!scan.html.isEmpty()){HtmlFolderLibrary.Result result=HtmlFolderLibrary.importFolder(getApplicationContext(),uri);BookMeta m=new BookMeta();m.uri=result.uri;m.title=result.title;m.format="HTML";added.add(m);}
+            }
+            runOnUiThread(()->{if(isFinishing()||isDestroyed())return;loadPrefs();for(BookMeta m:added)if(meta(m.uri)==null)library.add(m);saveAll();draw();Toast.makeText(this,"Добавлено в библиотеку",Toast.LENGTH_SHORT).show();});
+        }catch(Exception e){importError(e);}},"universal-import").start();
+    }
+    private void webPageDialog(){
+        android.widget.EditText address=new android.widget.EditText(this);address.setSingleLine(true);address.setHint("https://…");address.setInputType(android.text.InputType.TYPE_CLASS_TEXT|android.text.InputType.TYPE_TEXT_VARIATION_URI);
+        LinearLayout box=column();pad(box,16);box.addView(address,new LinearLayout.LayoutParams(-1,-2));
+        new SwipeDialogs.Builder(this).setTitle("Веб-страница").setView(box).setNegativeButton("Отмена",null).setPositiveButton("Открыть",(d,w)->openWebPage(address.getText().toString())).show();
+    }
+    private void openWebPage(String address){
+        Toast.makeText(this,"Загружаем веб-страницу…",Toast.LENGTH_SHORT).show();
+        new Thread(()->{try{
+            Uri page=WebPageImporter.open(getApplicationContext(),address);
+            BookLoader.Book parsed=BookLoader.load(getApplicationContext(),page);
+            runOnUiThread(()->{if(!isFinishing()&&!isDestroyed()){loadPrefs();if(meta(page.toString())==null){BookMeta m=new BookMeta();m.uri=page.toString();m.title=parsed.title;m.format="HTML";library.add(0,m);saveAll();}openBook(page.toString(),false,true);}});
+        }catch(Exception e){runOnUiThread(()->{if(!isFinishing()&&!isDestroyed())new SwipeDialogs.Builder(this).setTitle("Не удалось открыть веб-страницу").setMessage(String.valueOf(e.getMessage())).setNegativeButton("Закрыть",null).setPositiveButton("В браузере",(d,w)->openWebOriginal(address)).show();});}},"web-page-import").start();
+    }
+    private void openWebOriginal(String address){try{Uri uri=Uri.parse(address.trim());if(!"https".equalsIgnoreCase(uri.getScheme())&&!"http".equalsIgnoreCase(uri.getScheme()))return;startActivity(new Intent(Intent.ACTION_VIEW,uri));}catch(Exception e){importError(e);}}
 
     /** + -> Книгу -> Импортировать папку с HTML. */
     private void showBookImportMenu(){
@@ -1639,18 +1719,21 @@ public class MainActivity extends NavigationActivity {
         new Thread(()->{
             try{
                 Uri finalUri=DownloadFolderPicker.importDocument(getApplicationContext(),DownloadFolderPicker.BOOK,source);
-                runOnUiThread(()->openBook(finalUri.toString(),true,true));
+                runOnUiThread(()->{prefs.edit().putString("universal_book_source:"+source,finalUri.toString()).apply();openBook(finalUri.toString(),false,true);});
             }catch(Exception error){runOnUiThread(()->{
                 new SwipeDialogs.Builder(this).setTitle("Не удалось сохранить в Book")
                     .setMessage(error.getMessage()+"\n\nИсходный файл не изменён. Можно открыть его без копирования.")
                     .setNegativeButton("Закрыть",null)
-                    .setPositiveButton("Открыть без копирования",(d,w)->openBook(source.toString(),true,true))
+                    .setPositiveButton("Открыть без копирования",(d,w)->openBook(source.toString(),false,true))
                     .show();
             });}
         },"book-saf-import-v165").start();
     }
     @Override protected void onActivityResult(int req, int res, Intent data) {
         super.onActivityResult(req, res, data);
+        if(req==UNIVERSAL_FILE||req==UNIVERSAL_FOLDER){
+            if(res==RESULT_OK&&data!=null&&data.getData()!=null){Uri uri=data.getData();try{getContentResolver().takePersistableUriPermission(uri,Intent.FLAG_GRANT_READ_URI_PERMISSION);universalScan(uri,req==UNIVERSAL_FOLDER);}catch(Exception e){importError(e);}}return;
+        }
         if(DownloadFolderPicker.receive(this,req,res,data,DownloadFolderPicker.BOOK_REQUEST,
                 DownloadFolderPicker.BOOK,ok->{
                     Uri book=pendingBookImport;pendingBookImport=null;
@@ -1702,18 +1785,24 @@ public class MainActivity extends NavigationActivity {
             }).start();return;
         }
         if (req == 7 && res == RESULT_OK && data != null && data.getData()!=null) {
-            Uri selected=data.getData();
-            try{getContentResolver().takePersistableUriPermission(selected,Intent.FLAG_GRANT_READ_URI_PERMISSION);}catch(Exception ignored){}
+            handleBookSelection(data.getData());
+        }
+    }
+
+    private void handleBookSelection(Uri selected){
+        try{getContentResolver().takePersistableUriPermission(selected,Intent.FLAG_GRANT_READ_URI_PERMISSION);}catch(Exception ignored){}
+        String imported=prefs.getString("universal_book_source:"+selected,"");
+        if(meta(selected.toString())!=null){openBook(selected.toString(),false,true);return;}
+        if(!imported.isEmpty()&&meta(imported)!=null){openBook(imported,false,true);return;}
             if(DownloadFolderPicker.available(this,DownloadFolderPicker.BOOK))saveImportedBook(selected);
             else{
                 pendingBookImport=selected;
                 new SwipeDialogs.Builder(this).setTitle("Выберите папку Book")
                     .setMessage("EPUB, FB2 и HTML будут сохранены в выбранной вами папке Book через Android SAF.")
-                    .setNegativeButton("Открыть без копирования",(d,w)->{pendingBookImport=null;openBook(selected.toString(),true,true);})
+                    .setNegativeButton("Открыть без копирования",(d,w)->{pendingBookImport=null;openBook(selected.toString(),false,true);})
                     .setPositiveButton("Выбрать Book",(d,w)->DownloadFolderPicker.choose(this,
                         DownloadFolderPicker.BOOK_REQUEST,DownloadFolderPicker.BOOK)).show();
             }
-        }
     }
 
     void openBook(String uriString, boolean reset, boolean switchToReader) {
@@ -1977,6 +2066,7 @@ public class MainActivity extends NavigationActivity {
     void bookMenu(BookMeta m) {
         java.util.ArrayList<String> actions=new java.util.ArrayList<>();
         actions.add("Открыть / Продолжить");
+        String webSource=WebPageImporter.source(this,m.uri);if(!webSource.isEmpty())actions.add("Открыть оригинал в браузере");
         actions.add("Сделать текущей");
         actions.add("Переименовать");
         actions.add("Перенести в папку");
@@ -1985,6 +2075,7 @@ public class MainActivity extends NavigationActivity {
             .setItems(actions.toArray(new String[0]), (d,which)->{
                 String action=actions.get(which);
                 if(action.equals("Открыть / Продолжить"))openBook(m.uri,false,true);
+                else if(action.equals("Открыть оригинал в браузере"))openWebOriginal(webSource);
                 else if(action.equals("Сделать текущей")){
                     currentUri=m.uri;screen=0;saveAll();
                     Toast.makeText(this,"Книга отмечена как текущая",Toast.LENGTH_SHORT).show();draw();

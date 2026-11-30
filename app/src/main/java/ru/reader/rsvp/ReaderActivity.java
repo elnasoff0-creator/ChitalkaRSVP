@@ -407,6 +407,7 @@ public class ReaderActivity extends NavigationActivity {
         toolbarModeAction.setBackground(shape(accent(),12));toolbarModeAction.setColorFilter(contrast(accent()));
         // Colored XML VectorDrawable next to the navigation actions; never tint.
         toolbarThemeAction=icon(ReadingThemeCycle.icon(prefs),v->cycleReadingTheme());
+        toolbarThemeAction.setImageDrawable(ReadingThemeCycle.drawable(this,prefs));
         toolbarThemeAction.clearColorFilter();
         toolbarThemeAction.setContentDescription("Тема чтения: " + ReadingThemeCycle.name(prefs) + ". Нажмите для следующей темы");
         LinearLayout.LayoutParams themeLp=new LinearLayout.LayoutParams(dp(44),dp(44));

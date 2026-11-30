@@ -1016,12 +1016,12 @@ public final class DownloadActivity extends NavigationActivity {
         if(item.ready)popup.getMenu().add(0,81,0,"В архив");
         if(DownloadsRepository.EDGE.equals(item.type)){
             popup.getMenu().add(0,1,0,"Главы и загрузка");
-            popup.getMenu().add(0,9,1,"Открыть Edge-плеер");
+            popup.getMenu().add(0,9,1,"Слушать");
             popup.getMenu().add(0,42,2,"Перенести готовые аудиоглавы едиными файлами в аудиотеку");
             if(item.fullJob!=null&&!item.ready)
                 popup.getMenu().add(0,8,1,item.running?"Пауза полной подготовки":"Продолжить полную подготовку");
         }else{
-            popup.getMenu().add(0,1,0,item.ready?"Слушать аудиокнигу":"Подробнее / главы");
+            popup.getMenu().add(0,1,0,item.ready?"Слушать":"Подробнее / главы");
             if(!item.ready)popup.getMenu().add(0,5,1,item.running?"Приостановить":"Продолжить загрузку");
         }
         if(DownloadsRepository.EDGE.equals(item.type))
