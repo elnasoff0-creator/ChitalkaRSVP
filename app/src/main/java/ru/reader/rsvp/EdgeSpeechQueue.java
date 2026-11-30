@@ -11,14 +11,14 @@ import java.util.concurrent.TimeUnit;
 import okhttp3.Response;
 
 /** Bounded, interactive-first scheduler. Four leased transport slots overall,
- * at most two speculative turns. No exponential rate-limit backoff.
+ * all four slots may be used. Reader requests displace lower-priority work.
  */
 final class EdgeSpeechQueue {
     static final int PLAY=0,PREFETCH=1,BULK=2,REPAIR=3;
-    static final int MAX_ACTIVE=4,MAX_PREFETCH=2;
+    static final int MAX_ACTIVE=4,MAX_PREFETCH=4;
     static final class Ticket {
         int priority;final long order;final Runnable run,cancel;
-        boolean canceled;
+        volatile boolean canceled;boolean preempting;
         Ticket(int p,long o,Runnable r,Runnable c){priority=p;order=o;run=r;cancel=c;}
     }
     private static final ScheduledExecutorService TIMER=Executors.newSingleThreadScheduledExecutor(r->{
@@ -27,39 +27,66 @@ final class EdgeSpeechQueue {
     private static final ArrayList<Ticket> pending=new ArrayList<>(),active=new ArrayList<>();
     private static ScheduledFuture<?> wake;
     private static long order,blockedUntil,lastBackgroundAt,lastLimitedAt;
-    private static boolean interactivePlayback;
+    private static boolean interactivePlayback,readerHeadroom;
+    private static long limitedUntil,readerBufferedMs,readerReadyMs;
+    static synchronized void reportReaderBuffer(long buffered,long ready){readerBufferedMs=buffered;readerReadyMs=ready;}
+    static synchronized String performanceSnapshot(){
+        int[] counts=new int[4];for(Ticket t:active)counts[t.priority]++;
+        return "WebSocket: "+active.size()+" / "+MAX_ACTIVE+"\nPLAY: "+counts[PLAY]+" · PREFETCH: "+counts[PREFETCH]+
+            "\nBULK: "+counts[BULK]+" · REPAIR: "+counts[REPAIR]+"\nОчередь: "+pending.size()+
+            "\nТекущий лимит: "+capacity()+"\nRetry-After, мс: "+remainingMs()+
+            "\nБуфер плеера, мс: "+readerBufferedMs+"\nГотовое аудио (оценка), мс: "+readerReadyMs;
+    }
     private static final long MAX_LOCAL_DELAY_MS=500L;
     private static final long MAX_SERVER_DELAY_MS=7L*24*60*60*1000;
     private static final long BACKGROUND_GAP_MS=500L;
     private EdgeSpeechQueue(){}
     static synchronized boolean interactivePlaybackActive(){return interactivePlayback;}
     static synchronized void setInteractivePlayback(boolean playing){
-        if(interactivePlayback!=playing){interactivePlayback=playing;schedule();}
+        if(interactivePlayback!=playing){interactivePlayback=playing;readerHeadroom=false;if(!playing){readerBufferedMs=0;readerReadyMs=0;}schedule();}
     }
+    static synchronized void setReaderHeadroom(boolean ready){
+        if(readerHeadroom!=ready){readerHeadroom=ready;schedule();}
+    }
+    static synchronized boolean bulkMayRun(){return !interactivePlayback||readerHeadroom;}
     static Ticket submit(int priority,Runnable run){return submit(priority,run,null);}
-    static Ticket submit(int priority,Runnable run,Runnable onPreempt){
-        Runnable preempt=null;Ticket t;
-        synchronized(EdgeSpeechQueue.class){
-            t=new Ticket(priority,++order,run,onPreempt);pending.add(t);
-            ReaderDiagnosticLog.event("QUEUE","enqueue priority="+priority+" pending="+pending.size()+" active="+active.size());
-            if(priority<=PREFETCH){
-                Ticket repair=active.stream().filter(a->a.priority==REPAIR&&a.cancel!=null)
-                    .findFirst().orElse(null);
-                if(repair!=null)preempt=repair.cancel;
-            }
-            if(preempt==null&&priority==PLAY&&active.size()>=MAX_ACTIVE){
-                Ticket victim=active.stream().filter(a->a.priority>PLAY&&a.cancel!=null)
-                    .max(Comparator.comparingInt(a->a.priority)).orElse(null);
-                if(victim!=null)preempt=victim.cancel;
-            }
-            schedule();
-        }
-        if(preempt!=null)preempt.run();return t;
+    static synchronized Ticket submit(int priority,Runnable run,Runnable onPreempt){
+        Ticket t=new Ticket(priority,++order,run,onPreempt);pending.add(t);
+        ReaderDiagnosticLog.event("QUEUE","enqueue priority="+priority+" pending="+pending.size()+" active="+active.size());
+        schedule();return t;
     }
     static synchronized void promote(Ticket ticket){
         if(ticket==null||ticket.canceled)return;
         ticket.priority=PLAY;schedule();
     }
+    /** Cancel outside scheduler and engine locks. Count already closing leases as
+     * occupied until their acknowledgement; never allocate a fifth transport. */
+    private static void preemptForReader(){
+        if(SystemClock.elapsedRealtime()<blockedUntil)return;
+        int demand=0,closing=0;
+        for(Ticket t:pending)if(!t.canceled&&t.priority<=PREFETCH)demand++;
+        for(Ticket t:active)if(t.preempting)closing++;
+        int needed=Math.max(0,demand-Math.max(0,capacity()-active.size())-closing);
+        boolean urgent=pending.stream().anyMatch(t->!t.canceled&&t.priority==PLAY);
+        while(needed>0 || (demand>0&&active.stream().anyMatch(t->t.priority==REPAIR&&!t.preempting&&t.cancel!=null))){
+            final boolean needSlot=needed>0;
+            Ticket victim=active.stream().filter(t->!t.preempting&&t.cancel!=null&&
+                (t.priority>=BULK||(urgent&&needSlot&&t.priority==PREFETCH)))
+                .max(Comparator.comparingInt(t->t.priority)).orElse(null);
+            if(victim==null)break;
+            if(needed<=0&&victim.priority!=REPAIR)break;
+            victim.preempting=true;needed--;
+            ReaderDiagnosticLog.event("QUEUE","READER_PREEMPT priority="+victim.priority);
+            TIMER.execute(()->{
+                synchronized(EdgeSpeechQueue.class){
+                    if(!active.contains(victim)||victim.canceled)return;
+                    if(victim.priority==PLAY){victim.preempting=false;schedule();return;}
+                }
+                try{victim.cancel.run();}catch(RuntimeException e){release(victim);}
+            });
+        }
+    }
+    private static int capacity(){return SystemClock.elapsedRealtime()<limitedUntil?1:MAX_ACTIVE;}
     static synchronized void release(Ticket ticket){
         if(ticket==null||ticket.canceled)return;
         ticket.canceled=true;pending.remove(ticket);active.remove(ticket);
@@ -68,7 +95,7 @@ final class EdgeSpeechQueue {
     }
     static synchronized void restoreCooldown(long wallClockDeadlineMs){
         long remaining=wallClockDeadlineMs-System.currentTimeMillis();
-        if(remaining>0){blockedUntil=Math.max(blockedUntil,SystemClock.elapsedRealtime()+Math.min(remaining,MAX_SERVER_DELAY_MS));schedule();}
+        if(remaining>0){blockedUntil=Math.max(blockedUntil,SystemClock.elapsedRealtime()+Math.min(remaining,MAX_SERVER_DELAY_MS));limitedUntil=Math.max(limitedUntil,blockedUntil+60000L);schedule();}
     }
     static synchronized long remainingMs(){return Math.max(0,blockedUntil-SystemClock.elapsedRealtime());}
     static synchronized boolean allowPrefetch(){
@@ -80,6 +107,7 @@ final class EdgeSpeechQueue {
         lastLimitedAt=SystemClock.elapsedRealtime();
         long delay=retryAfterMs(response==null?null:response.header("Retry-After"),System.currentTimeMillis());
         blockedUntil=Math.max(blockedUntil,lastLimitedAt+delay);
+        limitedUntil=Math.max(limitedUntil,blockedUntil+60000L);
         ReaderDiagnosticLog.event("QUEUE","HTTP 429 cooldown_ms="+delay);
         Log.w("EdgeSpeechQueue","429 cooldown_ms="+delay);
         schedule();
@@ -100,28 +128,29 @@ final class EdgeSpeechQueue {
         }
         return Math.max(MAX_LOCAL_DELAY_MS,Math.min(delay,MAX_SERVER_DELAY_MS));
     }
-    private static int runningBackground(){int n=0;for(Ticket t:active)if(t.priority!=PLAY)n++;return n;}
-    /** A live foreground listen must not trigger a second, speculative WebSocket handshake.
-     * Cached audio is unaffected. The next explicit Play can still create a connection. */
     private static boolean canRunBackground(Ticket t){
+        if(t.priority==BULK)return bulkMayRun();
         if(t.priority==REPAIR){
-            for(Ticket a:active)if(a.priority!=REPAIR)return false;
-            for(Ticket a:pending)if(!a.canceled&&a.priority<REPAIR&&(a.priority!=BULK||!interactivePlayback))return false;
+            if(!active.isEmpty())return false;
+            for(Ticket a:pending)if(!a.canceled&&a.priority<REPAIR&&(a.priority!=BULK||bulkMayRun()))return false;
         }
-        if((t.priority!=PREFETCH&&t.priority!=REPAIR) || !interactivePlayback)return true;
-        return EdgeWebSocketPool.hasIdleTransport();
+        return true;
     }
     private static Ticket nextEligible(){
         return pending.stream().filter(t->!t.canceled)
-            .filter(t->t.priority!=BULK||!interactivePlayback)
             .filter(EdgeSpeechQueue::canRunBackground)
-            .filter(t->t.priority==PLAY||runningBackground()<MAX_PREFETCH)
             .min(Comparator.comparingInt((Ticket t)->t.priority).thenComparingLong(t->t.order)).orElse(null);
     }
     private static void schedule(){
         if(wake!=null){wake.cancel(false);wake=null;}
         pending.removeIf(t->t.canceled);
-        if(active.size()>=MAX_ACTIVE||pending.isEmpty())return;
+        preemptForReader();
+        if(pending.isEmpty())return;
+        if(active.size()>=capacity()){
+            long wait=limitedUntil-SystemClock.elapsedRealtime();
+            if(wait>0&&active.size()<MAX_ACTIVE)wake=TIMER.schedule(EdgeSpeechQueue::dispatch,wait,TimeUnit.MILLISECONDS);
+            return;
+        }
         Ticket next=nextEligible();if(next==null)return;
         long now=SystemClock.elapsedRealtime(),due=blockedUntil;
         if(next.priority!=PLAY)due=Math.max(due,lastBackgroundAt+BACKGROUND_GAP_MS);
@@ -131,7 +160,7 @@ final class EdgeSpeechQueue {
         Ticket next;
         synchronized(EdgeSpeechQueue.class){
             wake=null;
-            if(active.size()>=MAX_ACTIVE){return;}
+            if(active.size()>=capacity()){schedule();return;}
             next=nextEligible();if(next==null)return;
             long now=SystemClock.elapsedRealtime();
             if(now<blockedUntil||(next.priority!=PLAY&&now<lastBackgroundAt+BACKGROUND_GAP_MS)){

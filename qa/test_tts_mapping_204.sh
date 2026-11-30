@@ -58,11 +58,24 @@ class TestMapping204 {
  static EdgeSpeechTextTransform.Result apply(String source,String key,String replacement){
    return new EdgeSpeechTextTransform.Options("off",",",List.of(new EdgeSpeechTextTransform.Entry(0,key,"",replacement,false)),1).apply(source);
  }
+ static void equalWords(List<EdgeWordTimings.Word> a,List<EdgeWordTimings.Word> b){
+   yes(a.size()==b.size(),"incremental count differs");
+   for(int i=0;i<a.size();i++){EdgeWordTimings.Word x=a.get(i),y=b.get(i);yes(x.from==y.from&&x.to==y.to&&x.startMs==y.startMs&&x.durationMs==y.durationMs,"incremental boundary differs at "+i);}
+ }
  static String at(String raw,EdgeWordTimings.Word w){return raw.substring(w.from,w.to);}
  public static void main(String[] args)throws Exception {
    String raw="Он увидел МЭХ. Металл лежал. Он ушёл.";
    EdgeSpeechTextTransform.Result t=apply(raw,"МЭХ","металл-энерго");
    List<EdgeWordTimings.Boundary> b=marks("Он","увидел","металл","энерго","Металл","лежал","Он","ушел");
+   EdgeSpeechTextTransform.Result.LiveAlignment live=t.liveAlignment();
+   for(int i=1;i<=b.size();i++)equalWords(live.update(new ArrayList<>(b.subList(0,i))),t.aligned(b.subList(0,i)));
+   List<EdgeWordTimings.Boundary> reordered=new ArrayList<>(b);Collections.reverse(reordered);
+   equalWords(live.update(reordered),t.aligned(reordered));
+   EdgeSpeechTextTransform.Result resync=apply("Он пропуск. Потом ушёл.","unused","unused");
+   List<EdgeWordTimings.Boundary> rb=marks("Он","Потом","ушёл");
+   EdgeSpeechTextTransform.Result.LiveAlignment rl=resync.liveAlignment();
+   for(int i=1;i<=rb.size();i++)equalWords(rl.update(new ArrayList<>(rb.subList(0,i))),resync.aligned(rb.subList(0,i)));
+   System.out.println("PASS: incremental mapping equals full alignment for prefixes, lookahead and reordered metadata");
    List<EdgeWordTimings.Word> mapped=t.aligned(b);
    yes(mapped.size()==8,"compound replacement loses boundaries");
    yes(at(raw,mapped.get(2)).equals("МЭХ")&&at(raw,mapped.get(3)).equals("МЭХ"),"both pieces must map to original");

@@ -321,6 +321,7 @@ public final class EdgeStreamingService extends Service {
     /** Playing clip and a bounded, cache-first window of nearby candidates. */
     private final LinkedHashMap<String,LiveJob> liveJobs=new LinkedHashMap<>();
     private int prefetchForStart=-1,prefetchIssued;
+    private long nextBufferLogAt;
 
     private static final class LiveJob {
         final Clip clip;
@@ -333,6 +334,9 @@ public final class EdgeStreamingService extends Service {
         EdgeTtsClient request;
         EdgeLiveBuffer buffer;
         volatile List<EdgeWordTimings.Word> timings=Collections.emptyList();
+        volatile boolean promoted;
+        int lastMappedMarks;
+        EdgeSpeechTextTransform.Result.LiveAlignment alignment;
         LiveJob(Clip clip,File folder,String bookId){
             this.clip=clip;this.folder=folder;this.bookId=bookId;
             fileId=new File(folder,clip.key+".mp3").getAbsolutePath();
@@ -497,6 +501,9 @@ public final class EdgeStreamingService extends Service {
         @Override public void onPlaybackStateChanged(){main.post(()->{
             interactiveListening=active && player!=null && player.playRequested();
             EdgeSpeechQueue.setInteractivePlayback(interactiveListening);
+        // Fail closed during preparation or seek; pump reopens the bulk lane
+        // only after checking the contiguous ready-audio window.
+        if(!interactiveListening||player==null||!player.isPlaying())EdgeSpeechQueue.setReaderHeadroom(false);
             if(bookReady){
                 pump();
                 // Past chapters cannot consume CPU while interactive listening is active.
@@ -1407,12 +1414,15 @@ public final class EdgeStreamingService extends Service {
     private void pump(){
         interactiveListening=active && player!=null && player.playRequested();
         EdgeSpeechQueue.setInteractivePlayback(interactiveListening);
+        // Fail closed during preparation or seek; pump reopens the bulk lane
+        // only after checking the contiguous ready-audio window.
+        if(!interactiveListening||player==null||!player.isPlaying())EdgeSpeechQueue.setReaderHeadroom(false);
         if(timingRepairRequest!=null&&(player==null||!player.repairHasHeadroom())){
             cancelTimingRepair();ReaderDiagnosticLog.event("TTS_REPAIR","DEFERRED_LOW_BUFFER");
         }
-        if(!bookReady||directory==null||destroyed||!active)return;
+        if(!bookReady||directory==null||destroyed||!active){EdgeSpeechQueue.setReaderHeadroom(false);return;}
         Clip current=skipIgnored(clipAt(anchorWord));
-        if(current==null){if(partialGroups)changed();return;}
+        if(current==null){EdgeSpeechQueue.setReaderHeadroom(false);if(partialGroups)changed();return;}
         if(player!=null && player.playRequested() && player.isAtEnd() &&
                 !current.ready() && liveFor(current)==null){
             String waitingKey=current.key+":"+current.start;
@@ -1422,15 +1432,16 @@ public final class EdgeStreamingService extends Service {
                 ReaderDiagnosticLog.event("PLAYER","NEXT_CLIP_WAITING start="+current.start);
             }
         }
-        if(lazyRestore(current)){changed();return;}
+        if(lazyRestore(current)){EdgeSpeechQueue.setReaderHeadroom(false);changed();return;}
         Clip ahead=clipAt(current.end);
         // A skipped next segment must never be added as a cached track.
         if(shouldIgnore(ahead))ahead=null;
         if(player!=null){
             player.setAutoContinue(true);
             LiveJob waiting=liveFor(current);
-            if(waiting!=null && player.playRequested() && waiting.request!=null)
-                waiting.request.promoteToPlay();
+            if(waiting!=null && player.playRequested() && waiting.request!=null){
+                waiting.promoted=true;waiting.request.promoteToPlay();
+            }
             if(waiting!=null && waiting.buffer!=null && !waiting.attached && player.playRequested()){
                 waiting.attached=true;
                 player.appendLive(current.key+":"+current.start,current.start,current.end,waiting.buffer);
@@ -1491,7 +1502,7 @@ public final class EdgeStreamingService extends Service {
             }
         }
         if(player==null||!player.playRequested()){changed();return;}
-        if(EdgeSpeechQueue.remainingMs()>0){changed();return;}
+        if(EdgeSpeechQueue.remainingMs()>0){EdgeSpeechQueue.setReaderHeadroom(false);changed();return;}
         if(!current.ready()&&liveFor(current)==null&&
                 !current.awaitingUserRetry && current.retryAt<=SystemClock.elapsedRealtime())startLive(current);
         // Do not flood the endpoint before the first playable frames exist.
@@ -1499,6 +1510,9 @@ public final class EdgeStreamingService extends Service {
         boolean startedAudio=current.ready()||(currentJob!=null&&currentJob.buffer!=null&&
                 currentJob.buffer.available()>0);
         if(startedAudio&&EdgeSpeechQueue.allowPrefetch())prefetchWindow(current);
+        long readyMs=readyAudioMs(current);
+        EdgeSpeechQueue.reportReaderBuffer(player.bufferedPlaybackMs(),readyMs);
+        EdgeSpeechQueue.setReaderHeadroom(player.isPlaying()&&readyMs>=20000L&&player.bufferedPlaybackMs()>=1500L);
         changed();
     }
     /** Returns true while the currently requested clip is being restored from SAF.
@@ -1591,13 +1605,42 @@ public final class EdgeStreamingService extends Service {
         });
         return true;
     }
+    /** Conservative playable-time estimate from contiguous complete MP3s (48 kbps)
+     * and actual decoder buffer. The two values are not added: they overlap. */
+    private long readyAudioMs(Clip current){
+        if(current==null||player==null||!player.playRequested()||!player.isPlaying()||
+                !player.currentKey().equals(current.key+":"+current.start))return 0L;
+        long decoder=player.bufferedPlaybackMs();
+        long audio=0L;
+        if(current.ready()){
+            long duration=player.durationMs();
+            if(duration<=0)duration=current.bytes/6L;
+            audio=Math.max(0L,duration-player.positionMs());
+            int at=current.end;
+            for(int i=0;i<6&&at<offsets.size()&&audio<90000L;i++){
+                Clip next=byStart.get(at);
+                if(next==null||next.end<=at||next.key.isEmpty()||!next.revision.equals(speechRevision))break;
+                if(next.ignored){at=next.end;continue;}
+                if(!next.ready())break;
+                audio+=Math.max(0L,next.bytes/6L);at=next.end;
+            }
+        }
+        return Math.max(decoder,(long)(audio/Math.max(.5f,player.playbackSpeed())));
+    }
     /** Quickify-inspired finite window: candidate selection and network concurrency
      * are separate. Cache, existing jobs, and failed requests are checked first. */
     private void prefetchWindow(Clip current){
         if(current==null||directory==null||player==null||!player.playRequested())return;
         if(prefetchForStart!=current.start){prefetchForStart=current.start;prefetchIssued=0;}
-        if(prefetchIssued>=EdgeSpeechQueue.MAX_PREFETCH)return;
+        long headroom=readyAudioMs(current);
         int budget=EdgePrefetchPlanner.budget(current.text.length(),false);
+        if(headroom<8000L)budget=Math.max(budget,2400);
+        else if(headroom<20000L)budget=Math.max(budget,1800);
+        if(SystemClock.elapsedRealtime()>=nextBufferLogAt){
+            nextBufferLogAt=SystemClock.elapsedRealtime()+5000L;
+            ReaderDiagnosticLog.event("PLAYER","AUDIO_BUFFER_HEALTH buffered_ms="+player.bufferedPlaybackMs()+" ready_estimate_ms="+headroom+" active_ws="+EdgeSpeechQueue.activeCountForTest());
+        }
+        if(headroom>=45000L)return;
         ArrayList<Clip> candidates=new ArrayList<>();
         ArrayList<Integer> lengths=new ArrayList<>();
         int position=current.end;
@@ -1613,7 +1656,7 @@ public final class EdgeStreamingService extends Service {
         for(LiveJob j:liveJobs.values())if(!j.networkDone&&j.clip!=current)pending++;
         for(int index:EdgePrefetchPlanner.select(lengths,budget,
                 EdgePrefetchPlanner.countLimit(budget))){
-            if(pending>=EdgeSpeechQueue.MAX_PREFETCH||prefetchIssued>=EdgeSpeechQueue.MAX_PREFETCH)break;
+            if(pending>=EdgeSpeechQueue.MAX_PREFETCH)break;
             Clip candidate=candidates.get(index);
             if(lazyRestore(candidate))continue;
             if(candidate.ready()||liveFor(candidate)!=null||candidate.awaitingUserRetry||candidate.failures>0||
@@ -1693,7 +1736,11 @@ public final class EdgeStreamingService extends Service {
                     }
                 }
                 @Override public void metadata(List<EdgeWordTimings.Boundary> marks){
-                    job.timings=job.speech.aligned(marks);
+                    // Only current audio needs per-word partial mapping. Speculative
+                    // jobs batch snapshots; final mapping remains authoritative.
+                    if(!foreground&&!job.promoted&&job.lastMappedMarks>0&&marks.size()-job.lastMappedMarks<16)return;
+                    if(job.alignment==null)job.alignment=job.speech.liveAlignment();
+                    job.timings=job.alignment.update(marks);job.lastMappedMarks=marks.size();
                     if(ReaderDiagnosticLog.detailedTts()&&(marks.size()==1||marks.size()%16==0))ReaderDiagnosticLog.event("TTS_DETAIL","WORD_BOUNDARY_RECEIVED start="+clip.start+" raw="+marks.size()+" mapped="+job.timings.size());
                     main.post(()->{if(job.bookId.equals(bookUri)&&liveJobs.get(job.fileId)==job)changed();});
                 }
@@ -1702,11 +1749,12 @@ public final class EdgeStreamingService extends Service {
                 }
                 @Override public void finished(byte[] mp3,int parts,String problem,
                         List<EdgeWordTimings.Boundary> metadata){
+                    if(problem==null)job.timings=job.speech.aligned(metadata);
                     job.networkFailed=problem!=null;
                     job.networkDone=true;
                     if(problem==null&&ReaderDiagnosticLog.detailedTts()){
                         List<EdgeWordTimings.Word> spokenAligned=EdgeWordTimings.align(job.speech.spoken,metadata);
-                        List<EdgeWordTimings.Word> aligned=job.speech.aligned(metadata);
+                        List<EdgeWordTimings.Word> aligned=job.timings;
                         EdgeWordTimings.Coverage coverage=job.speech.coverage(aligned),spokenQuality=job.speech.spokenCoverage(spokenAligned);
                         ReaderDiagnosticLog.event("TTS_DETAIL","TIMING_SYNTHESIS_COMPLETE start="+clip.start+" raw="+metadata.size()+" aligned="+spokenAligned.size()+" mapped="+aligned.size()+" spoken_expected="+spokenQuality.spokenCount+" spoken_covered="+spokenQuality.coveredCount+" expected="+coverage.spokenCount+" covered="+coverage.coveredCount+" missing="+coverage.missing);
                     }
@@ -1729,6 +1777,13 @@ public final class EdgeStreamingService extends Service {
                                 player.evictFailedLive(diagnosticKey);
                             }
                             if(!job.bookId.equals(bookUri)||!clip.key.equals(job.speech.cacheKey(voice(),rate())))return;
+                            if(problem.contains("прерван ради активного чтения")){
+                                clip.retryAt=SystemClock.elapsedRealtime()+500L;
+                                clip.awaitingUserRetry=false;
+                                ReaderDiagnosticLog.event("PREFETCH","PREEMPTED start="+clip.start);
+                                main.postDelayed(()->{if(!destroyed&&active&&job.bookId.equals(bookUri))pump();},500L);
+                                return;
+                            }
                             clip.failures++;
                             clip.awaitingUserRetry=!problem.contains("прерван ради активного чтения");
                             if(problem.contains("HTTP 429")){
@@ -1791,7 +1846,7 @@ public final class EdgeStreamingService extends Service {
                         File saved=null;String failed=null;
                         try{saved=EdgeSpeechFiles.saveMapped(job.folder,
                             job.speech.cacheKey(voiceNameAtRequest,rateAtRequest),clip.text,
-                            mp3,metadata,job.speech.aligned(metadata),file->job.speech.storeTimings(file,metadata));
+                            mp3,metadata,job.timings,file->job.speech.storeTimings(file,metadata));
                             if(saved!=null)EdgeAudioManager.invalidate(job.folder);}
                         catch(Exception e){failed=e.getMessage();}
                         final File ready=saved;final String cacheError=failed;

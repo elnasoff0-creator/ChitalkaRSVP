@@ -146,19 +146,43 @@ final class EdgeSpeechTextTransform {
         java.util.List<EdgeWordTimings.Word> aligned(java.util.List<EdgeWordTimings.Boundary> boundaries){
             return mapWords(EdgeWordTimings.align(spoken,boundaries));
         }
+        private EdgeWordTimings.Word mapOne(EdgeWordTimings.Word word,int previousFrom){
+            if(word.from<0||word.to>from.length||word.from>=word.to)return null;
+            int sourceFrom=Integer.MAX_VALUE,sourceTo=-1;
+            for(int i=word.from;i<word.to;i++){sourceFrom=Math.min(sourceFrom,from[i]);sourceTo=Math.max(sourceTo,to[i]);}
+            if(sourceFrom<previousFrom||sourceTo<=sourceFrom||sourceTo>original.length())return null;
+            return new EdgeWordTimings.Word(word.startMs,word.durationMs,sourceFrom,sourceTo);
+        }
         private java.util.List<EdgeWordTimings.Word> mapWords(java.util.List<EdgeWordTimings.Word> spokenWords){
-            ArrayList<EdgeWordTimings.Word> mapped=new ArrayList<>();
-            int previousFrom=-1;
+            ArrayList<EdgeWordTimings.Word> mapped=new ArrayList<>();int previousFrom=-1;
             for(EdgeWordTimings.Word word:spokenWords){
-                if(word.from<0||word.to>from.length||word.from>=word.to)continue;
-                int sourceFrom=Integer.MAX_VALUE,sourceTo=-1;
-                for(int i=word.from;i<word.to;i++){sourceFrom=Math.min(sourceFrom,from[i]);sourceTo=Math.max(sourceTo,to[i]);}
-                if(sourceFrom<previousFrom||sourceTo<=sourceFrom||sourceTo>original.length())continue;
-                mapped.add(new EdgeWordTimings.Word(word.startMs,word.durationMs,sourceFrom,sourceTo));
-                previousFrom=sourceFrom; // Multiple spoken pieces can belong to one original range.
+                EdgeWordTimings.Word next=mapOne(word,previousFrom);
+                if(next!=null){mapped.add(next);previousFrom=next.from;}
             }
             return mapped;
         }
+        final class LiveAlignment {
+            private final EdgeWordTimings.Incremental incremental=new EdgeWordTimings.Incremental(spoken);
+            private java.util.List<EdgeWordTimings.Word> previous=Collections.emptyList();
+            private final ArrayList<EdgeWordTimings.Word> mapped=new ArrayList<>();
+            // Prefix lengths account for unmappable/reordered source ranges.
+            private final ArrayList<Integer> lengths=new ArrayList<>();
+            synchronized java.util.List<EdgeWordTimings.Word> update(java.util.List<EdgeWordTimings.Boundary> boundaries){
+                java.util.List<EdgeWordTimings.Word> words=incremental.update(boundaries);
+                int common=0;
+                while(common<previous.size()&&common<words.size()&&previous.get(common)==words.get(common))common++;
+                int retained=common==0?0:lengths.get(common-1);
+                mapped.subList(retained,mapped.size()).clear();lengths.subList(common,lengths.size()).clear();
+                int previousFrom=mapped.isEmpty()?-1:mapped.get(mapped.size()-1).from;
+                for(int i=common;i<words.size();i++){
+                    EdgeWordTimings.Word next=mapOne(words.get(i),previousFrom);
+                    if(next!=null){mapped.add(next);previousFrom=next.from;}
+                    lengths.add(mapped.size());
+                }
+                previous=words;return new ArrayList<>(mapped);
+            }
+        }
+        LiveAlignment liveAlignment(){return new LiveAlignment();}
         /** Source-token coverage, without expecting punctuation-only separators
          * or tokens removed by the dictionary. No timing is inferred. */
         EdgeWordTimings.Coverage coverage(java.util.List<EdgeWordTimings.Word> mapped){

@@ -231,7 +231,7 @@ final class EdgeDictionaryStore extends SQLiteOpenHelper {
                         if(countType(db,kind,regex)>=limit)throw new IllegalArgumentException("Лимит "+limit+" правил достигнут");
                     }
                 }
-                db.update("rules",v,"id=?",new String[]{String.valueOf(id)});
+                if(db.update("rules",v,"id=?",new String[]{String.valueOf(id)})!=1)throw new IllegalStateException("Правило не сохранено");
             }else db.insertOrThrow("rules",null,v);
             db.setTransactionSuccessful();
         }finally {db.endTransaction();}

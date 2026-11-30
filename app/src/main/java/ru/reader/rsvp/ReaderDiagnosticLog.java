@@ -50,7 +50,7 @@ final class ReaderDiagnosticLog {
             if(folder==null)folder=new File(context.getApplicationContext().getFilesDir(),"diagnostics");
         }}
         detailedTts=context.getSharedPreferences("reader",0).getBoolean("diagnostic_tts_detail",false);
-        event("APP","started build=PERFORMANCE_HOTFIX");
+        event("APP","started build=PARALLEL_TTS");
     }
     private static final Object BATCH_LOCK=new Object();
     private static final int BATCH_SIZE=128;
@@ -142,13 +142,13 @@ final class ReaderDiagnosticLog {
             try{
                 if(folder!=null && (folder.exists()||folder.mkdirs())){
                     String stamp=new SimpleDateFormat("yyyy-MM-dd_HH-mm-ss-SSS",Locale.US).format(new Date());
-                    output=new File(folder,"PROChitalka-v1.11.205-log-"+stamp+".txt");
+                    output=new File(folder,"PROChitalka-v1.11.206-log-"+stamp+".txt");
                     File[] prior=folder.listFiles(f->f.getName().startsWith("PROChitalka-v"));if(prior!=null){java.util.Arrays.sort(prior,(a,b)->Long.compare(b.lastModified(),a.lastModified()));for(int i=4;i<prior.length;i++)prior[i].delete();}
                     try(BufferedWriter w=new BufferedWriter(new OutputStreamWriter(
                         new FileOutputStream(output,false),StandardCharsets.UTF_8))){
                         w.write("ПРОЧиталка · диагностический журнал (локальные события)\n");
                         w.write("Без исходного текста книг и учётных данных.\n\n");
-                        w.write("Версия: 1.11.205-beta\nСборка: PERFORMANCE HOTFIX\nДата экспорта: "+new SimpleDateFormat("yyyy-MM-dd HH:mm:ss.SSS Z",Locale.US).format(new Date())+"\nПоследние события сверху.\n\n");
+                        w.write("Версия: 1.11.206-beta\nСборка: PARALLEL TTS\nДата экспорта: "+new SimpleDateFormat("yyyy-MM-dd HH:mm:ss.SSS Z",Locale.US).format(new Date())+"\nПоследние события сверху.\n\n");
                         w.write(readAll(MAX_BYTES*FILE_COUNT+4096));
                     }
                 }

@@ -8,7 +8,7 @@ python3 - "$ROOT/app/src/main/java/ru/reader/rsvp/EdgeStreamingService.java" "$T
 import re, sys
 from pathlib import Path
 source = Path(sys.argv[1]).read_text(encoding="utf-8")
-pattern = r'try\{saved=EdgeSpeechFiles\.saveMapped\(job\.folder,\s*job\.speech\.cacheKey\(voiceNameAtRequest,rateAtRequest\),clip\.text,\s*mp3,metadata,job\.speech\.aligned\(metadata\)\);.*?\}'
+pattern = r'try\{saved=EdgeSpeechFiles\.saveMapped\(job\.folder,\s*job\.speech\.cacheKey\(voiceNameAtRequest,rateAtRequest\),clip\.text,\s*mp3,metadata,job\.timings,file->job\.speech\.storeTimings\(file,metadata\)\);.*?\}'
 match = re.search(pattern, source, re.S)
 if not match:
     raise SystemExit("FAIL: EdgeSpeechFiles.saveMapped completion handler not found")
@@ -17,8 +17,8 @@ code = '''package ru.reader.rsvp;
 import java.io.File;
 import java.util.List;
 class TestEdgeSaveContract {
-  static class Speech { String cacheKey(String voice,String rate){return "stable-key";} List<EdgeWordTimings.Word> aligned(List<EdgeWordTimings.Boundary> a){return java.util.Collections.emptyList();} }
-  static class Job { File folder; Speech speech=new Speech(); }
+  static class Speech { String cacheKey(String voice,String rate){return "stable-key";} List<EdgeWordTimings.Word> aligned(List<EdgeWordTimings.Boundary> a){return java.util.Collections.emptyList();} void storeTimings(File file,List<EdgeWordTimings.Boundary> marks){} }
+  static class Job { File folder; Speech speech=new Speech(); List<EdgeWordTimings.Word> timings=java.util.Collections.emptyList(); }
   static class Clip { String key, text; }
   static class EdgeAudioManager { static void invalidate(File folder) {} }
   static void save(Job job,Clip clip,byte[] mp3,List<EdgeWordTimings.Boundary> metadata){

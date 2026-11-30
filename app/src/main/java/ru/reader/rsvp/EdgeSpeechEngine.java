@@ -38,6 +38,8 @@ final class EdgeSpeechEngine {
     private final EdgeTtsClient.Callback callback;
     private final List<EdgeWordTimings.Boundary> words=new ArrayList<>();
     private final ByteArrayOutputStream audio=new ByteArrayOutputStream();
+    private final boolean retainAudio;
+    private int receivedBytes;
     private EdgeSpeechQueue.Ticket ticket;
     private EdgeWebSocketPool.Lease lease,closingLease;
     private ScheduledFuture<?> watchdog,closeFallback;
@@ -49,7 +51,7 @@ final class EdgeSpeechEngine {
         this.text=value==null?"":value;
         this.voice=voice==null?"ru-RU-SvetlanaNeural":voice;
         this.rate=rate!=null&&rate.matches("[+-]\\d{1,3}%")?rate:"+0%";
-        this.priority=priority;this.callback=callback;
+        this.priority=priority;this.callback=callback;this.retainAudio=callback.retainsAudioInMemory();
     }
     void start(){
         synchronized(this){if(finished||canceled)return;queuedAt=SystemClock.elapsedRealtime();
@@ -112,13 +114,13 @@ final class EdgeSpeechEngine {
         synchronized(this){
             if(finished)return;
             finished=true;stopWatchdog();resource=lease;lease=null;
-            if(problem==null&&(frames==0||audio.size()<1500))problem="Edge не прислал MP3";
+            if(problem==null&&(frames==0||receivedBytes<1500))problem="Edge не прислал MP3";
             if(problem==null)EdgeSpeechQueue.success();
-            bytes=problem==null?audio.toByteArray():null;
+            bytes=problem==null&&retainAudio?audio.toByteArray():null;
             marks=new ArrayList<>(words);count=frames;
             elapsed=SystemClock.elapsedRealtime()-started;
         }
-        if(started>0)EdgeAdaptiveBlocks.observe(priority,problem==null,
+        if(started>0&&(problem==null||!problem.contains("прерван ради активного чтения")))EdgeAdaptiveBlocks.observe(priority,problem==null,
             firstAudio>0?firstAudio-started:-1,elapsed);
         ReaderDiagnosticLog.event("EDGE", "turn_complete result="+(problem==null?"ok":
             (problem.contains("429")?"http429":"failed"))+" queue_ms="+
@@ -222,7 +224,9 @@ final class EdgeSpeechEngine {
             if(!body.isEmpty()){
                 List<EdgeWordTimings.Boundary> snapshot;
                 synchronized(this){if(finished||resource!=lease)return;
-                    EdgeWordTimings.parseMetadata(body,words);snapshot=new ArrayList<>(words);}
+                    EdgeWordTimings.parseMetadata(body,words);
+                    if(!callback.wantsLiveMetadata())return;
+                    snapshot=new ArrayList<>(words);}
                 try{callback.metadata(snapshot);}catch(Exception e){Log.w("EdgeSpeech","Metadata callback: "+e);}
             }
         }else if("turn.end".equals(path)){
@@ -240,11 +244,12 @@ final class EdgeSpeechEngine {
         boolean tooLarge;int count;long bytes;boolean firstFrame;
         synchronized(this){
             if(finished||resource!=lease)return;
-            tooLarge=audio.size()+frame.dataLength>MAX_AUDIO;
+            tooLarge=receivedBytes+frame.dataLength>MAX_AUDIO;
             firstFrame=firstAudio==0;
-            if(!tooLarge){audio.write(data,frame.dataOffset,frame.dataLength);frames++;
+            if(!tooLarge){if(retainAudio)audio.write(data,frame.dataOffset,frame.dataLength);
+                receivedBytes+=frame.dataLength;frames++;
                 lastFrame=SystemClock.elapsedRealtime();if(firstAudio==0)firstAudio=lastFrame;}
-            count=frames;bytes=audio.size();
+            count=frames;bytes=receivedBytes;
         }
         if(tooLarge){finish("MP3 превысил 12 МБ");return;}
         if(firstFrame)ReaderDiagnosticLog.event("EDGE","first_mp3_frame elapsed_ms="+(lastFrame-started)+" bytes="+frame.dataLength);

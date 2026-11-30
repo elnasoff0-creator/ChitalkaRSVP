@@ -23,7 +23,7 @@ for x in ['Больше не спрашивать','web_save_prompt_enabled','co
 assert 'Больше не спрашивать при выходе' not in reader
 assert 'if(state!=null){getIntent().putExtra("reset",false)' in reader
 assert 'settingSwitch("Предлагать сохранение при выходе","web_save_prompt_enabled",true)' in read('SettingsActivity')
-assert 'versionCode 20500' in (root/'app/build.gradle').read_text()
+assert 'versionCode 20600' in (root/'app/build.gradle').read_text()
 assert 'WebPageImporter.temporary(EdgeStreamingService.this,saveUri)' in read('EdgeStreamingService')
 assert not re.search(r'^#{1,6}\s*(Что нового|История изменений|Hotfix|Изменения последней версии)',(root/'README.md').read_text(),re.M|re.I)
 print('PASS: v203 exact 11 XML, no retry resource, icon routing, comic ready/cancel wiring, web reset, prompt, version and clean README (structural)')

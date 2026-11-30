@@ -15,7 +15,7 @@ local=read('AudioPlaybackService')
 for x in ('LocalSynthesis snapshot=localSnapshots.get(id)','snapshot.speech','snapshot.file'): assert x in local,x
 assert 'Подробная диагностика TTS' in read('ReaderLogActivity')
 assert 'diagnostic_tts_detail' in read('ReaderDiagnosticLog')
-assert 'versionCode 20500' in (root/'app/build.gradle').read_text()
+assert 'versionCode 20600' in (root/'app/build.gradle').read_text()
 a=player.index('    private void detachFailedCurrent(){');b=player.index('    /** Only called with fully assembled',a)
 methods=player[a:b]
 code='''import java.util.*;

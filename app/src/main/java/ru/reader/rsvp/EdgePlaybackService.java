@@ -103,7 +103,7 @@ public final class EdgePlaybackService extends Service {
     private long armedSeekMs;
 
     private int lastIndex = -1;
-    private long playbackBufferingAtMs,autoTransitionAtMs;
+    private long playbackBufferingAtMs,autoTransitionAtMs,lastUnderrunLogAt;
     private int autoTransitionIndex=-1;
     private boolean autoTransitionWasPlaying;
     private String notifiedEndKey = "";
@@ -155,6 +155,13 @@ public final class EdgePlaybackService extends Service {
         player.setAudioAttributes(new androidx.media3.common.AudioAttributes.Builder()
                 .setUsage(androidx.media3.common.C.USAGE_MEDIA)
                 .setContentType(androidx.media3.common.C.AUDIO_CONTENT_TYPE_SPEECH).build(), false);
+        player.addAnalyticsListener(new androidx.media3.exoplayer.analytics.AnalyticsListener(){
+            @Override public void onAudioUnderrun(EventTime time,int bufferSize,long bufferSizeMs,long elapsedSinceLastFeedMs){
+                long now=android.os.SystemClock.elapsedRealtime();
+                if(now-lastUnderrunLogAt>=1000L){lastUnderrunLogAt=now;
+                    ReaderDiagnosticLog.event("PLAYER","AUDIO_UNDERRUN buffer_bytes="+bufferSize+" buffer_ms="+bufferSizeMs+" elapsed_since_feed_ms="+elapsedSinceLastFeedMs);}
+            }
+        });
         player.addListener(new Player.Listener() {
             @Override public void onMediaItemTransition(MediaItem item, int reason) {
                 int index = player.getCurrentMediaItemIndex();
@@ -358,6 +365,10 @@ public final class EdgePlaybackService extends Service {
      * identical text used at another source index. */
     /** Repair is optional: require a cached contiguous successor and at least
      * eight seconds buffered at the actual playback speed. */
+    long bufferedPlaybackMs(){
+        if(player==null||!requestedPlay)return 0L;
+        return Math.max(0L,(long)(player.getTotalBufferedDuration()/Math.max(.5f,playbackSpeed)));
+    }
     boolean repairHasHeadroom(){
         int i=trackIndex();
         if(player==null||!requestedPlay||!player.isPlaying()||i<0||i+1>=tracks.size())return false;

@@ -68,45 +68,78 @@ final class EdgeWordTimings {
                 .replace("\u0301", "").replace("\u0300", "")
                 .replaceAll("[^\\p{L}\\p{N}\\p{M}]", "");
     }
-    static List<Word> align(String text,List<Boundary> boundaries){
-        if(text==null||boundaries==null||boundaries.isEmpty())return Collections.emptyList();
-        ArrayList<int[]> spans=new ArrayList<>();ArrayList<String> names=new ArrayList<>();
-        Matcher m=TOKENS.matcher(text);
-        while(m.find()){spans.add(new int[]{m.start(),m.end()});names.add(normalized(m.group()));}
-        ArrayList<Word> result=new ArrayList<>();int cursor=0;
-        ArrayList<Boundary> sorted=new ArrayList<>(boundaries);
-        sorted.sort(Comparator.comparingLong(a->a.offsetTicks));
-        long lastTime=-1;
-        for(int i=0;i<sorted.size();i++){
-            Boundary b=sorted.get(i);
-            String target=normalized(b.spoken);
-            if(target.isEmpty())continue;
-            int selected=-1, consumed=0;
-            boolean crossed=false;
+    /** Matching state for a fixed spoken string. The last boundary of a
+     * live prefix is provisional because cross-sentence resync needs one lookahead. */
+    private static final class MatchState {
+        final String text;final ArrayList<int[]> spans=new ArrayList<>();final ArrayList<String> names=new ArrayList<>();
+        int cursor;long lastTime=-1;
+        MatchState(String text){this.text=text;
+            Matcher m=TOKENS.matcher(text);
+            while(m.find()){spans.add(new int[]{m.start(),m.end()});names.add(normalized(m.group()));}
+        }
+        Word consume(Boundary b,Boundary next){
+            String target=normalized(b.spoken);if(target.isEmpty())return null;
+            int selected=-1,consumed=0;boolean crossed=false;
             for(int j=cursor;j<Math.min(names.size(),cursor+8);j++){
-                if(j>cursor){
-                    String gap=text.substring(spans.get(j-1)[1],spans.get(j)[0]);
-                    crossed|=gap.matches("(?s).*[.!?…\\n].*");
-                }
+                if(j>cursor){String gap=text.substring(spans.get(j-1)[1],spans.get(j)[0]);
+                    crossed|=gap.matches("(?s).*[.!?…\\n].*");}
                 int count=matchPieces(text,spans,names,j,target,b.spoken);
                 if(count==0)continue;
-                if(j>cursor&&crossed){
-                    // A missing event at a sentence boundary is not permission
-                    // to steal the first word of the following sentence. Require
-                    // a second consecutive matching boundary to resynchronise.
-                    if(i+1>=sorted.size()||matchPieces(text,spans,names,j+count,
-                            normalized(sorted.get(i+1).spoken),sorted.get(i+1).spoken)==0)continue;
-                }
+                if(j>cursor&&crossed&&(next==null||matchPieces(text,spans,names,j+count,
+                            normalized(next.spoken),next.spoken)==0))continue;
                 selected=j;consumed=count;break;
             }
-            if(selected<0)continue;
-            long time=Math.max(0,b.offsetTicks/10000L);
-            if(time<lastTime)continue;
-            result.add(new Word(time,Math.max(0,b.durationTicks/10000L),
-                spans.get(selected)[0],spans.get(selected+consumed-1)[1]));
-            lastTime=time;cursor=selected+consumed;
+            if(selected<0)return null;
+            long time=Math.max(0,b.offsetTicks/10000L);if(time<lastTime)return null;
+            Word word=new Word(time,Math.max(0,b.durationTicks/10000L),spans.get(selected)[0],spans.get(selected+consumed-1)[1]);
+            lastTime=time;cursor=selected+consumed;return word;
+        }
+        Word preview(Boundary b){int saved=cursor;long time=lastTime;
+            try{return consume(b,null);}finally{cursor=saved;lastTime=time;}}
+    }
+    static List<Word> align(String text,List<Boundary> boundaries){
+        if(text==null||boundaries==null||boundaries.isEmpty())return Collections.emptyList();
+        MatchState state=new MatchState(text);
+        ArrayList<Boundary> sorted=new ArrayList<>(boundaries);
+        sorted.sort(Comparator.comparingLong(a->a.offsetTicks));
+        ArrayList<Word> result=new ArrayList<>();
+        for(int i=0;i<sorted.size();i++){
+            Word word=state.consume(sorted.get(i),i+1<sorted.size()?sorted.get(i+1):null);
+            if(word!=null)result.add(word);
         }
         return result;
+    }
+    /** Append-only metadata uses the exact same matching logic as the final
+     * sorted alignment. A changed/out-of-order prefix falls back to full alignment
+     * for the rest of this turn; never guess or reorder existing timings. */
+    static final class Incremental {
+        private final String text;private final MatchState state;
+        private final ArrayList<Boundary> seen=new ArrayList<>();
+        private final ArrayList<Word> committed=new ArrayList<>();
+        private int processed;private boolean fallback;
+        Incremental(String text){this.text=text==null?"":text;state=new MatchState(this.text);}
+        synchronized List<Word> update(List<Boundary> marks){
+            if(marks==null)return Collections.emptyList();
+            if(!fallback){
+                if(marks.size()<seen.size())fallback=true;
+                else for(int i=0;i<seen.size();i++)if(marks.get(i)!=seen.get(i)){fallback=true;break;}
+                if(!fallback)for(int i=seen.size();i<marks.size();i++){
+                    Boundary b=marks.get(i);
+                    if(i>0&&b.offsetTicks<marks.get(i-1).offsetTicks){fallback=true;break;}
+                    seen.add(b);
+                }
+            }
+            if(fallback)return align(text,marks);
+            while(processed+1<seen.size()){
+                Word word=state.consume(seen.get(processed),seen.get(processed+1));processed++;
+                if(word!=null)committed.add(word);
+            }
+            ArrayList<Word> result=new ArrayList<>(committed);
+            if(processed<seen.size()){
+                Word preview=state.preview(seen.get(processed));if(preview!=null)result.add(preview);
+            }
+            return result;
+        }
     }
     /** A boundary can cover a hyphenated word, abbreviation or decimal.
      * Join across whitespace only when the boundary itself explicitly reports it;

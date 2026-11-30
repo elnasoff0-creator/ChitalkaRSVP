@@ -30,18 +30,28 @@ final class EdgeSpeechFiles {
         if(!directory.isDirectory()&&!directory.mkdirs())throw new IOException("Cannot create MP3 cache");
         File file=new File(directory,key+".mp3");
         if(file.isFile()&&file.length()>1500)return file;
-        File part=new File(directory,key+".speech.part");
+        File part=File.createTempFile("edge_speech_", ".part",directory);
         try{
             try(FileOutputStream out=new FileOutputStream(part,false)){
                 out.write(data);out.getFD().sync();
             }
-            if(file.exists()&&!file.delete())throw new IOException("Cannot replace incomplete MP3");
-            if(!part.renameTo(file))throw new IOException("Cannot finalize MP3");
-            // WordBoundary remains compatible with ReaderActivity highlighting.
-            if(timingWriter!=null)timingWriter.accept(file);
-            else if(aligned==null)EdgeWordTimings.store(file,text,metadata);
-            else EdgeWordTimings.storeAligned(file,text,aligned);
-            return file;
+            return publishStaged(part,file,target->{
+                if(timingWriter!=null)timingWriter.accept(target);
+                else if(aligned==null)EdgeWordTimings.store(target,text,metadata);
+                else EdgeWordTimings.storeAligned(target,text,aligned);
+            });
         }finally{part.delete();}
+    }
+    /** Serialize only the short local publication, never the network turns.
+     * If Reader and downloader generated the same cache key, retain the first
+     * complete audio; never write the second turn's timings over its MP3. */
+    static synchronized File publishStaged(File part,File target,
+            java.util.function.Consumer<File> timingWriter)throws IOException{
+        if(target.isFile()&&target.length()>1500)return target;
+        if(part==null||!part.isFile()||part.length()<1500)throw new IOException("Incomplete staged MP3");
+        if(target.exists()&&!target.delete())throw new IOException("Cannot replace incomplete MP3");
+        if(!part.renameTo(target))throw new IOException("Cannot finalize MP3");
+        if(timingWriter!=null)timingWriter.accept(target);
+        return target;
     }
 }

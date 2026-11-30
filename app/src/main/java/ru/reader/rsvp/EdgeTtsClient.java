@@ -11,6 +11,8 @@ final class EdgeTtsClient {
         default void connected() {}
         default void audio(byte[] bytes,int offset,int length) {}
         default void metadata(List<EdgeWordTimings.Boundary> marks) {}
+        default boolean wantsLiveMetadata(){return true;}
+        default boolean retainsAudioInMemory(){return true;}
         void finished(byte[] mp3,int chunks,String error);
         default void finished(byte[] mp3,int chunks,String error,List<EdgeWordTimings.Boundary> boundaries){
             finished(mp3,chunks,error);

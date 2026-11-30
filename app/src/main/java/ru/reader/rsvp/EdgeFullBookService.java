@@ -47,11 +47,29 @@ public final class EdgeFullBookService extends Service {
     static void pauseForMutation(Context c,String uri)throws Exception{
         EdgeFullBookService s=current;
         if(EdgeFullBookStore.find(c,uri,"")==null&&(s==null||!uri.equals(s.synthesizingUri)))return;
-        if(s!=null){if(uri.equals(s.synthesizingUri)){EdgeTtsClient client=s.currentClient;if(client!=null)client.cancel();}s.commandLane.submit(()->s.applyCommand(new Intent().setAction(PAUSE).putExtra(EXTRA_URI,uri))).get(15,java.util.concurrent.TimeUnit.SECONDS);}
+        if(s!=null){s.commandLane.submit(()->s.applyCommand(new Intent().setAction(PAUSE).putExtra(EXTRA_URI,uri))).get(15,java.util.concurrent.TimeUnit.SECONDS);}
         else for(EdgeFullBookStore.Job job:EdgeFullBookStore.list(c))if(uri.equals(job.uri))EdgeFullBookStore.pauseAll(job);
     }
     static boolean isServiceAlive(){return serviceAlive;}
-    private volatile EdgeTtsClient currentClient;
+    // Only the coordinator writes final files and durable job progress. Four
+    // independent network turns may be in flight, with a bounded result window.
+    private final Object bulkLock=new Object();
+    private final java.util.LinkedHashMap<String,BulkTurn> bulkTurns=new java.util.LinkedHashMap<>();
+    private static final int BULK_WINDOW=4;
+    private volatile boolean bulkRateLimited;
+    private static final class BulkTurn {
+        final Result result=new Result();final CountDownLatch done=new CountDownLatch(1);
+        EdgeTtsClient client;
+    }
+    private void cancelBulkTurns(){
+        java.util.ArrayList<BulkTurn> canceled;
+        synchronized(bulkLock){canceled=new java.util.ArrayList<>(bulkTurns.values());bulkTurns.clear();}
+        for(BulkTurn turn:canceled){if(turn.client!=null)turn.client.cancel();turn.result.close();turn.result.error="Подготовка остановлена";turn.done.countDown();}
+    }
+    private void discardBulkTurn(String key){
+        BulkTurn turn;synchronized(bulkLock){turn=bulkTurns.remove(key);}
+        if(turn!=null){if(turn.client!=null)turn.client.cancel();turn.result.close();turn.done.countDown();}
+    }
     private volatile String synthesizingUri="";
     private volatile int synthesizingChapter=EdgeFullBookStore.PLAN;
     private int notificationCounter;
@@ -150,7 +168,7 @@ public final class EdgeFullBookService extends Service {
                 int selected=intent.getIntExtra(EXTRA_CHAPTER,EdgeFullBookStore.PLAN);
                 EdgeFullBookStore.stopChapter(this,uri,"",selected);
                 if(uri.equals(synthesizingUri)&&selected==synthesizingChapter){
-                    EdgeTtsClient active=currentClient;if(active!=null)active.cancel();
+                    cancelBulkTurns();
                 }
             }else if((RESUME.equals(action)||PAUSE.equals(action))&&uri!=null){
                 for(EdgeFullBookStore.Job job:EdgeFullBookStore.list(this))if(uri.equals(job.uri)){
@@ -158,7 +176,7 @@ public final class EdgeFullBookService extends Service {
                     if(PAUSE.equals(action))EdgeFullBookStore.pauseAll(job);
                     else EdgeFullBookStore.resumeAll(job);
                     if(PAUSE.equals(action)&&uri.equals(synthesizingUri)){
-                        EdgeTtsClient client=currentClient;if(client!=null)client.cancel();
+                        cancelBulkTurns();
                     }
                     break;
                 }
@@ -185,7 +203,7 @@ public final class EdgeFullBookService extends Service {
     }
     private void drain(){
         try{
-            // Only one full-book synth job runs at once; queued books follow it automatically.
+            // One chapter coordinator at a time; each chapter can use four network turns.
             while(!destroyed){
                 EdgeFullBookStore.Job next=EdgeFullBookStore.next(this);
                 if(next==null)break;
@@ -230,6 +248,7 @@ public final class EdgeFullBookService extends Service {
             return;
         }
         EdgeFullBookStore.status(job,EdgeFullBookStore.RUNNING);
+        bulkRateLimited=false;
         try{
             PreparedJob prepared=prepared(job);
             BookLoader.Book book=prepared.book;
@@ -266,6 +285,13 @@ public final class EdgeFullBookService extends Service {
                     job.mp3Folder(),job.chapter);
             }
             if(job.forceReload){
+                // Explicit destructive regeneration must not run while a reader
+                // may still have the old MP3 in its playlist.
+                while(EdgeSpeechQueue.interactivePlaybackActive()&&!destroyed){
+                    if(!EdgeFullBookStore.running(job))return;
+                    Thread.sleep(500L);
+                }
+                if(destroyed||!EdgeFullBookStore.running(job))return;
                 for(int k=0;k<index.length();k++){
                     JSONObject row=index.getJSONObject(k);
                     if(only!=null&&EdgeChapterArchive.chapterFor(book.chapters,wordOffsets,row.optInt("start",0))!=job.chapter)continue;
@@ -277,6 +303,9 @@ public final class EdgeFullBookService extends Service {
                 }
                 EdgeFullBookStore.clearForce(job);
             }
+            synthesizingUri=job.uri;synthesizingChapter=job.chapter;
+            File[] abandoned=job.mp3Folder().listFiles((dir,name)->name.startsWith("edge_bulk_")&&name.endsWith(".part"));
+            if(abandoned!=null)for(File part:abandoned)part.delete();
             int completed=readyInRange(job,index,book.chapters,wordOffsets,job.chapter);
             EdgeFullBookStore.progress(job,completed,eligible,null);
             for(int i=0;i<count&&!destroyed;){
@@ -296,69 +325,68 @@ public final class EdgeFullBookService extends Service {
                 File target=new File(job.mp3Folder(),key+".mp3");
                 if(EdgeTimingRepair.pending(target)&&!EdgeTimingRepair.recover(target))
                     throw new Exception("Timing repair transaction could not be recovered");
-                if(readyClip(target)){i++;continue;}
+                if(readyClip(target)){discardBulkTurn(key);i++;continue;}
                 if(!EdgeGenerationGuard.claim(target.getAbsolutePath())){
                     Thread.sleep(500);continue;
                 }
                 try{
-                    if(readyClip(target)){i++;continue;}
+                    if(readyClip(target)){discardBulkTurn(key);i++;continue;}
                     // Rebuild incomplete local pairs rather than passing a valid MP3
                     // without its WordBoundary sidecar to the SAF publisher.
                     if(target.exists()&&!readyClip(target)){
                         File timings=new File(target.getAbsolutePath()+".words.json");
                         if(!timings.isFile()||timings.length()==0){
-                            if(!target.delete())throw new Exception("Не удалось заменить MP3 без разметки");
+                            while(EdgeSpeechQueue.interactivePlaybackActive()&&!destroyed){
+                                if(!EdgeFullBookStore.running(job))return;
+                                Thread.sleep(500L);
+                            }
+                            if(destroyed||!EdgeFullBookStore.running(job))return;
+                            if(!readyClip(target)&&target.exists()&&!target.delete())throw new Exception("Не удалось заменить MP3 без разметки");
                         }
                     }
                     boolean saved=false;
                     String problem="Неизвестная ошибка синтеза";
                     for(int attempt=0;attempt<4&&!destroyed;attempt++){
                         if(!EdgeFullBookStore.running(job))return;
-                        if(EdgeSpeechQueue.remainingMs()>0){
+                        if(!bulkRateLimited&&EdgeSpeechQueue.remainingMs()>0){
                             // Short scheduler cooldown is not a failed chapter.
-                            EdgeFullBookStore.status(job,EdgeFullBookStore.WAITING);
+                            if(!EdgeFullBookStore.statusWhileRunning(job,EdgeFullBookStore.WAITING))return;
                             Thread.sleep(Math.min(500L,EdgeSpeechQueue.remainingMs()));
                             if(!EdgeFullBookStore.running(job))return;
-                            EdgeFullBookStore.status(job,EdgeFullBookStore.RUNNING);
+                            if(!EdgeFullBookStore.statusWhileRunning(job,EdgeFullBookStore.RUNNING))return;
                             attempt--;continue;
                         }
-                        Result result=synthesize(o.getString("text"),job,speechOptions);
+                        fillBulkWindow(i,index,job,book.chapters,wordOffsets,speechOptions);
+                        try(Result result=synthesize(key,o.getString("text"),job,speechOptions)){
                         if(!EdgeFullBookStore.running(job))return;
                         if(EdgeDictionaryStore.get(this).revisionNumber()!=speechOptions.revision){
                             lastPrepared=null;
                             EdgeFullBookStore.status(job,EdgeFullBookStore.QUEUED);
                             return;
                         }
-                        if(result.data!=null&&(EdgeAudioFormat.identify(result.data,result.data.length)!=null && ".mp3".equals(EdgeAudioFormat.identify(result.data,result.data.length).extension))){
+                        if(result.file!=null&&result.error==null){
                             try{
-                                File tmp=new File(job.mp3Folder(),key+".full.part");
-                                try(FileOutputStream out=new FileOutputStream(tmp,false)){
-                                    out.write(result.data);out.getFD().sync();
-                                }
-                                if(target.exists()&&!EdgeFullBookStore.ready(target)&&!target.delete())
-                                    throw new Exception("Не удалось заменить повреждённый MP3");
-                                boolean published=!target.exists();
-                                if(published&&!tmp.renameTo(target))throw new Exception("Не удалось сохранить MP3");
-                                saved=EdgeFullBookStore.ready(target);
+                                File tmp=result.file;
+                                EdgeSpeechFiles.publishStaged(tmp,target,file->result.transformation.storeTimings(file,result.boundaries));
+                                saved=readyClip(target);
                                 if(saved){
-                                    if(published)result.transformation.storeTimings(target,result.boundaries);
-                                    saved=readyClip(target);
-                                    if(saved)EdgeAudioManager.invalidate(job.mp3Folder());
-                                    else problem="Не удалось сохранить разметку WordBoundary";
-                                }
+                                    EdgeAudioManager.invalidate(job.mp3Folder());
+                                }else problem="Не удалось сохранить разметку WordBoundary";
                                 tmp.delete();
                             }catch(Exception e){problem=e.getMessage();}
                         }else problem=result.error==null?"Сервис вернул не MP3":result.error;
+                        }
+                        if(bulkRateLimited){saved=false;problem="HTTP 429";}
                         if(saved)break;
                         if(problem!=null&&problem.contains("прерван ради активного чтения")){
                             // ReaderActivity preempted us; do not drop this chapter.
-                            EdgeFullBookStore.status(job,EdgeFullBookStore.WAITING);
-                            while(EdgeSpeechQueue.interactivePlaybackActive()&&!destroyed){
+                            if(!EdgeFullBookStore.statusWhileRunning(job,EdgeFullBookStore.WAITING))return;
+                            while(!EdgeSpeechQueue.bulkMayRun()&&!destroyed){
                                 if(!EdgeFullBookStore.running(job))return;
                                 Thread.sleep(500);
                             }
                             if(!EdgeFullBookStore.running(job))return;
-                            EdgeFullBookStore.status(job,EdgeFullBookStore.RUNNING);
+                            if(!EdgeFullBookStore.statusWhileRunning(job,EdgeFullBookStore.RUNNING))return;
                             attempt--;continue;
                         }
                         if(problem!=null&&problem.contains("HTTP 429")){
@@ -384,7 +412,9 @@ public final class EdgeFullBookService extends Service {
                     }
                 }finally{EdgeGenerationGuard.release(target.getAbsolutePath());}
                 i++;
-                completed=readyInRange(job,index,book.chapters,wordOffsets,job.chapter);
+                // Progress is persisted by this coordinator only; do not rescan
+                // every file in the chapter after every successful download.
+                completed=Math.min(eligible,completed+1);
                 EdgeFullBookStore.progress(job,completed,eligible,null);
                 if(job.chapter>=0)DownloadChangeBus.progress(this,"edge:"+job.uri,
                     "edge:"+job.chapter,completed,eligible,false);
@@ -433,7 +463,7 @@ public final class EdgeFullBookService extends Service {
                 EdgeFullBookStore.status(job,EdgeFullBookStore.FAILED);
             }
             Log.w("EdgeFullBook","Cannot prepare book",e);
-        }finally{synthesizingUri="";synthesizingChapter=EdgeFullBookStore.PLAN;currentClient=null;}
+        }finally{cancelBulkTurns();synthesizingUri="";synthesizingChapter=EdgeFullBookStore.PLAN;}
     }
     /** A published Edge fragment needs both audio and WordBoundary sidecar. */
     private static boolean readyClip(File file){
@@ -452,56 +482,101 @@ public final class EdgeFullBookService extends Service {
         }
         return count;
     }
-    private static final class Result{volatile byte[] data;volatile String error;
+    private static final class Result implements AutoCloseable{
+        volatile File file;volatile String error;EdgeBulkSpool spool;
         EdgeSpeechTextTransform.Result transformation;
-        volatile java.util.List<EdgeWordTimings.Boundary> boundaries=java.util.Collections.emptyList();}
-    private Result synthesize(String text,EdgeFullBookStore.Job job,
-                              EdgeSpeechTextTransform.Options speechOptions) throws InterruptedException {
-        Result result=new Result();CountDownLatch done=new CountDownLatch(1);
-        result.transformation=speechOptions.apply(text);
-        if(result.transformation.skipSynthesis()){
-            result.data=new byte[0];return result;
-        }
-        synthesizingUri=job.uri;synthesizingChapter=job.chapter;
-        currentClient=EdgeTtsClient.synthesize(result.transformation.spoken,job.voice,job.rate,
-            EdgeSpeechQueue.BULK,new EdgeTtsClient.Callback(){
-            @Override public void progress(int chunks,long bytes){}
-            @Override public void finished(byte[] mp3,int chunks,String error){result.data=mp3;result.error=error;done.countDown();}
-            @Override public void finished(byte[] mp3,int chunks,String error,
-                    java.util.List<EdgeWordTimings.Boundary> boundaries){
-                result.boundaries=boundaries;finished(mp3,chunks,error);
+        volatile java.util.List<EdgeWordTimings.Boundary> boundaries=java.util.Collections.emptyList();
+        @Override public void close(){if(spool!=null)spool.close();}
+    }
+    private BulkTurn startBulkTurn(String key,String text,EdgeFullBookStore.Job job,
+                                   EdgeSpeechTextTransform.Options speechOptions){
+        synchronized(bulkLock){
+            BulkTurn existing=bulkTurns.get(key);if(existing!=null)return existing;
+            if(destroyed||bulkRateLimited||!EdgeFullBookStore.running(job)||bulkTurns.size()>=BULK_WINDOW)return null;
+            BulkTurn turn=new BulkTurn();Result result=turn.result;
+            result.transformation=speechOptions.apply(text);
+            bulkTurns.put(key,turn);
+            if(result.transformation.skipSynthesis()){
+                result.error="Пустой фрагмент";turn.done.countDown();return turn;
             }
-        });
-        // BULK waits behind live ReaderActivity playback. Publish that fact
-        // to the chapter card and resume the status without timing out early.
+            try{result.spool=new EdgeBulkSpool(job.mp3Folder());}
+            catch(java.io.IOException error){result.error=error.getMessage();turn.done.countDown();return turn;}
+            turn.client=EdgeTtsClient.synthesize(result.transformation.spoken,job.voice,job.rate,
+                EdgeSpeechQueue.BULK,new EdgeTtsClient.Callback(){
+                    @Override public boolean wantsLiveMetadata(){return false;}
+                    @Override public boolean retainsAudioInMemory(){return false;}
+                    @Override public void progress(int chunks,long bytes){}
+                    @Override public void audio(byte[] packet,int start,int length){
+                        try{result.spool.append(packet,start,length);}
+                        catch(java.io.IOException error){throw new java.io.UncheckedIOException(error);}
+                    }
+                    @Override public void finished(byte[] mp3,int chunks,String error){
+                        try{if(error==null)result.file=result.spool.finish();else result.error=error;}
+                        catch(java.io.IOException failure){result.error=failure.getMessage();}
+                        finally{
+                            if(result.error!=null)result.close();
+                            if(error!=null&&error.contains("HTTP 429")){
+                                boolean stop;
+                                synchronized(bulkLock){stop=bulkTurns.get(key)==turn;if(stop)bulkRateLimited=true;}
+                                if(stop)cancelBulkTurns();
+                            }
+                            turn.done.countDown();
+                        }
+                    }
+                    @Override public void finished(byte[] mp3,int chunks,String error,
+                            java.util.List<EdgeWordTimings.Boundary> boundaries){
+                        result.boundaries=boundaries;finished(mp3,chunks,error);
+                    }
+                });
+            ReaderDiagnosticLog.event("BULK","WINDOW pending="+bulkTurns.size());
+            return turn;
+        }
+    }
+    private void fillBulkWindow(int first,JSONArray index,EdgeFullBookStore.Job job,
+            BookChapterIndex chapters,ArrayList<Integer> offsets,EdgeSpeechTextTransform.Options speechOptions)throws Exception{
+        if(!EdgeFullBookStore.running(job))return;
+        for(int k=first;k<index.length()&&!destroyed;k++){
+            synchronized(bulkLock){if(bulkTurns.size()>=BULK_WINDOW)break;}
+            JSONObject row=index.getJSONObject(k);
+            if(job.chapter>=0&&EdgeChapterArchive.chapterFor(chapters,offsets,row.optInt("start",0))!=job.chapter)continue;
+            String key=row.getString("key");File target=new File(job.mp3Folder(),key+".mp3");
+            if(readyClip(target)){discardBulkTurn(key);continue;}
+            if(k!=first&&(EdgeTimingRepair.pending(target)||EdgeTimingRepair.publishing(target)))continue;
+            startBulkTurn(key,row.getString("text"),job,speechOptions);
+        }
+    }
+    private Result synthesize(String key,String text,EdgeFullBookStore.Job job,
+                              EdgeSpeechTextTransform.Options speechOptions) throws InterruptedException {
+        BulkTurn turn=startBulkTurn(key,text,job,speechOptions);
+        if(turn==null){Result failed=new Result();failed.error=bulkRateLimited?"HTTP 429":"Подготовка остановлена";return failed;}
         boolean wasWaiting=false,finished=false;
         int activeSeconds=0;
         while(activeSeconds<600&&!destroyed){
-            if(done.await(1,TimeUnit.SECONDS)){finished=true;break;}
-            if(!EdgeFullBookStore.running(job)){
-                EdgeTtsClient client=currentClient;if(client!=null)client.cancel();
-                result.error="Подготовка остановлена";break;
+            if(turn.done.await(1,TimeUnit.SECONDS)){finished=true;break;}
+            if(bulkRateLimited){cancelBulkTurns();break;}
+            if(!EdgeFullBookStore.running(job)||EdgeDictionaryStore.get(this).revisionNumber()!=speechOptions.revision){
+                cancelBulkTurns();turn.result.error="Подготовка остановлена";break;
             }
-            boolean waiting=EdgeSpeechQueue.interactivePlaybackActive();
-            if(!waiting)activeSeconds++; // live playback wait does not consume timeout
+            boolean waiting=!EdgeSpeechQueue.bulkMayRun()||EdgeSpeechQueue.remainingMs()>0;
+            if(!waiting)activeSeconds++;
             if(waiting!=wasWaiting){
-                EdgeFullBookStore.status(job,waiting?EdgeFullBookStore.WAITING:EdgeFullBookStore.RUNNING);
+                if(!EdgeFullBookStore.statusWhileRunning(job,waiting?EdgeFullBookStore.WAITING:EdgeFullBookStore.RUNNING)){cancelBulkTurns();break;}
                 wasWaiting=waiting;
             }
         }
-        if(!finished&&result.error==null){
-            EdgeTtsClient client=currentClient;if(client!=null)client.cancel();
-            result.error="Тайм-аут синтеза Edge TTS";
+        if(!finished&&turn.result.error==null){
+            if(turn.client!=null)turn.client.cancel();turn.result.close();turn.result.error="Тайм-аут синтеза Edge TTS";
         }
-        if(EdgeFullBookStore.running(job)&&wasWaiting)EdgeFullBookStore.status(job,EdgeFullBookStore.RUNNING);
-        currentClient=null;synthesizingUri="";synthesizingChapter=EdgeFullBookStore.PLAN;
-        return result;
+        synchronized(bulkLock){bulkTurns.remove(key,turn);}
+        if(wasWaiting)EdgeFullBookStore.statusWhileRunning(job,EdgeFullBookStore.RUNNING);
+        if(bulkRateLimited){turn.result.close();turn.result.error="HTTP 429";}
+        return turn.result;
     }
     @Override public void onTimeout(int startId,int fgsType){
         for(EdgeFullBookStore.Job job:EdgeFullBookStore.list(this))
             if(EdgeFullBookStore.RUNNING.equals(job.status)||EdgeFullBookStore.QUEUED.equals(job.status))
                 EdgeFullBookStore.pauseAll(job);
-        EdgeTtsClient client=currentClient;if(client!=null)client.cancel();
+        cancelBulkTurns();
         stopForeground(STOP_FOREGROUND_REMOVE);stopSelf();
     }
     @Override public void onDestroy(){destroyed=true;
@@ -509,5 +584,5 @@ public final class EdgeFullBookService extends Service {
             if(EdgeFullBookStore.RUNNING.equals(job.status)||EdgeFullBookStore.WAITING.equals(job.status)||
                 EdgeFullBookStore.SAVING.equals(job.status))EdgeFullBookStore.pauseRunning(job);
         serviceAlive=false;if(current==this)current=null;
-        EdgeTtsClient client=currentClient;if(client!=null)client.cancel();worker.shutdownNow();commandLane.shutdownNow();super.onDestroy();}
+        cancelBulkTurns();worker.shutdownNow();commandLane.shutdownNow();super.onDestroy();}
 }

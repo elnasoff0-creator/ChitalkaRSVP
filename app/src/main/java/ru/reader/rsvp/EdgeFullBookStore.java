@@ -206,6 +206,9 @@ final class EdgeFullBookStore {
         t.status=state;if(QUEUED.equals(state)||RUNNING.equals(state))t.error="";
         save(current);
     }
+    static synchronized boolean statusWhileRunning(Job job,String state){
+        if(!running(job))return false;status(job,state);return true;
+    }
     static synchronized boolean running(Job job){
         Job current=read(job.directory);Task t=findTask(current,job.chapter);
         return t!=null&&(RUNNING.equals(t.status)||WAITING.equals(t.status)||SAVING.equals(t.status));

@@ -59,7 +59,7 @@ final class EdgeDictionaryRuleDialog {
         final EditText find=field(layout,"Найти: слово или выражение",selected);
         final CheckBox ignore=new CheckBox(activity);ignore.setText("Игнорировать при озвучивании");
         ignore.setTextColor(foreground);ignore.setButtonTintList(ColorStateList.valueOf(accent));
-        ignore.setChecked(type==EdgeDictionaryStore.IGNORE);layout.addView(ignore);
+        ignore.setChecked((previous==null?type:previous.kind)==EdgeDictionaryStore.IGNORE);layout.addView(ignore);
         LinearLayout spokenRow=new LinearLayout(activity);spokenRow.setGravity(Gravity.CENTER_VERTICAL);
         layout.addView(spokenRow);
         LinearLayout replacementCol=new LinearLayout(activity);replacementCol.setOrientation(1);
@@ -123,6 +123,13 @@ final class EdgeDictionaryRuleDialog {
             dialog.getWindow().setBackgroundDrawable(bg(surface));}
         dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{try{
             int kind=ignore.isChecked()?EdgeDictionaryStore.IGNORE:EdgeDictionaryStore.REPLACE;
+            if(previous!=null&&previous.kind==EdgeDictionaryStore.IGNORE&&kind!=previous.kind&&!ignoreChangeConfirmed){
+                new AlertDialog.Builder(activity).setTitle("Изменить тип правила?")
+                    .setMessage("Правило больше не будет игнорироваться при озвучивании.")
+                    .setNegativeButton("Оставить игнорирование",(d,w)->ignore.setChecked(true))
+                    .setPositiveButton("Изменить",(d,w)->{ignoreChangeConfirmed=true;dialog.getButton(AlertDialog.BUTTON_POSITIVE).performClick();}).show();
+                return;
+            }
             String pattern=find.getText().toString().trim();String to=kind==EdgeDictionaryStore.IGNORE?"":replace.getText().toString();
             String ctx=kind==EdgeDictionaryStore.IGNORE||regex.isChecked()||!contextualEnabled.isChecked()?
                 "":contextual.getText().toString();
@@ -132,6 +139,7 @@ final class EdgeDictionaryRuleDialog {
             if(onSaved!=null)onSaved.run();dialog.dismiss();
         }catch(Exception e){Toast.makeText(activity,"Не сохранено: "+e.getMessage(),Toast.LENGTH_LONG).show();}});
     }
+    private boolean ignoreChangeConfirmed;
     private void listen(String phrase){
         if(phrase==null||phrase.trim().isEmpty())return;
         stopPreview();Toast.makeText(activity,"Подготовка произношения…",Toast.LENGTH_SHORT).show();

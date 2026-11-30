@@ -145,6 +145,24 @@ class EdgeSpeechEngineSmoke {
  }
 }
 JAVA
+cat > "$TMP/src/ru/reader/rsvp/EdgeSpeechBulkSmoke.java" <<'JAVA'
+package ru.reader.rsvp;
+import java.util.concurrent.CountDownLatch;import java.util.concurrent.TimeUnit;
+class EdgeSpeechBulkSmoke {
+ public static void main(String[] args)throws Exception{
+  CountDownLatch finish=new CountDownLatch(1);final int[] total={0};final String[] error={null};final byte[][] result={null};
+  EdgeTtsClient c=EdgeTtsClient.synthesize("Test bulk without audio copy.","ru-RU-DmitryNeural","+0%",EdgeSpeechQueue.BULK,new EdgeTtsClient.Callback(){
+   public boolean retainsAudioInMemory(){return false;}
+   public boolean wantsLiveMetadata(){return false;}
+   public void progress(int n,long b){}
+   public void audio(byte[] packet,int from,int length){total[0]+=length;}
+   public void finished(byte[] bytes,int chunks,String problem){result[0]=bytes;error[0]=problem;finish.countDown();}
+  });
+  if(!finish.await(4,TimeUnit.SECONDS)||error[0]!=null||result[0]!=null||total[0]!=2700)throw new AssertionError("bulk audio contract: "+error[0]+" bytes="+total[0]);
+  c.cancel();System.out.println("PASS: bulk delivers MP3 frames without returning an audio-sized byte array");
+ }
+}
+JAVA
 cat > "$TMP/src/ru/reader/rsvp/EdgeSpeech429Smoke.java" <<'JAVA'
 package ru.reader.rsvp;
 import java.util.concurrent.CountDownLatch;import java.util.concurrent.TimeUnit;
@@ -159,7 +177,7 @@ class EdgeSpeech429Smoke {
   });
   if(!finish.await(3,TimeUnit.SECONDS))throw new AssertionError("429 handshake hung");
   if(error[0]==null||!error[0].contains("HTTP 429"))throw new AssertionError(error[0]);
-  if(EdgeSpeechQueue.remainingMs()<59000)throw new AssertionError("429 pause too short");
+  if(EdgeSpeechQueue.remainingMs()<46000)throw new AssertionError("Retry-After 47 seconds not respected");
   Thread.sleep(140);
   if(OkHttpClient.calls!=1)throw new AssertionError("Automatic retry after 429");
   c.cancel();
@@ -267,12 +285,15 @@ javac -encoding UTF-8 -d "$TMP/classes" $(find "$TMP/src" -name '*.java') \
  "$ROOT/app/src/main/java/ru/reader/rsvp/EdgeSpeechQueue.java" \
  "$ROOT/app/src/main/java/ru/reader/rsvp/EdgeWebSocketPool.java" \
  "$ROOT/app/src/main/java/ru/reader/rsvp/EdgeSpeechEngine.java" \
+ "$ROOT/app/src/main/java/ru/reader/rsvp/EdgeAdaptiveBlocks.java" \
+ "$ROOT/app/src/main/java/ru/reader/rsvp/EdgeSpeechSize.java" \
  "$ROOT/app/src/main/java/ru/reader/rsvp/EdgeServerClock.java" \
  "$ROOT/app/src/main/java/ru/reader/rsvp/EdgeToken.java" \
  "$ROOT/app/src/main/java/ru/reader/rsvp/EdgeWsFrames.java" \
  "$ROOT/app/src/main/java/ru/reader/rsvp/EdgeAudioFormat.java" \
  "$ROOT/app/src/main/java/ru/reader/rsvp/EdgeTtsClient.java"
 java -cp "$TMP/classes" ru.reader.rsvp.EdgeSpeechEngineSmoke
+java -cp "$TMP/classes" ru.reader.rsvp.EdgeSpeechBulkSmoke
 java -cp "$TMP/classes" ru.reader.rsvp.EdgeSpeech429Smoke
 java -cp "$TMP/classes" ru.reader.rsvp.EdgeSpeech403Smoke recover
 java -cp "$TMP/classes" ru.reader.rsvp.EdgeSpeech403Smoke repeat-403

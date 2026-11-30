@@ -40,6 +40,9 @@ public final class ReaderLogActivity extends NavigationActivity {
         Switch detail=new Switch(this);detail.setText("Подробная диагностика TTS");detail.setTextColor(foreground);
         detail.setChecked(ReaderDiagnosticLog.detailedTts());detail.setOnCheckedChangeListener((v,enabled)->ReaderDiagnosticLog.setDetailedTts(this,enabled));
         base.addView(detail);
+        TextView performance=label("Производительность",15);performance.setGravity(Gravity.CENTER);
+        performance.setPadding(dp(8),dp(10),dp(8),dp(10));performance.setBackground(shape(UiColorScheme.neutral(this),14));
+        performance.setOnClickListener(v->showPerformance());base.addView(performance);
         search=new EditText(this);search.setSingleLine(true);search.setTextSize(15);search.setTextColor(foreground);search.setHintTextColor(UiColorScheme.muted(this));search.setHint("Поиск по журналу...");GradientDrawable field=shape(background,20);field.setStroke(dp(1),UiColorScheme.blend(background,foreground,.18f));search.setBackground(field);search.setPadding(dp(16),0,dp(16),0);
         LinearLayout.LayoutParams searchLp=new LinearLayout.LayoutParams(-1,dp(46));searchLp.setMargins(0,dp(12),0,dp(8));base.addView(search,searchLp);
         search.addTextChangedListener(new TextWatcher(){public void beforeTextChanged(CharSequence s,int a,int c,int f){}public void onTextChanged(CharSequence s,int a,int before,int count){applyFilter(true);}public void afterTextChanged(Editable e){}});
@@ -55,6 +58,12 @@ public final class ReaderLogActivity extends NavigationActivity {
     private void applyFilter(boolean reset){if(adapter==null)return;String query=search.getText().toString().toLowerCase(Locale.ROOT);visible.clear();for(Entry e:entries){String c=e.component.toUpperCase(Locale.ROOT);boolean ok=filter==0||(filter==1&&(c.startsWith("FILE")||c.equals("CACHE")||c.equals("SAF")||c.equals("COVER")||c.startsWith("WEB_SAVE")))||(filter==2&&(c.equals("TASK")||c.equals("MUTATION")||c.startsWith("EDGE")||c.equals("HTTP")||c.equals("DOWNLOAD")||c.equals("WS")))||(filter==3&&!e.level.equals("INFO"));if(ok&&(e.date+" "+e.level+" "+e.component+" "+e.message).toLowerCase(Locale.ROOT).contains(query))visible.add(e);}for(int i=0;i<tabs.length;i++){tabs[i].setBackground(shape(i==filter?UiColorScheme.neutral(this):background,20));tabs[i].setTextColor(i==filter?foreground:UiColorScheme.muted(this));}int pos=list.getFirstVisiblePosition();adapter.notifyDataSetChanged();list.setSelection(reset?0:Math.min(pos,Math.max(0,visible.size()-1)));}
     @Override protected void onResume(){super.onResume();if(!ChteicoStore.developerUnlocked(this))finish();}
     private void refresh(){ReaderDiagnosticLog.snapshot(s->{if(isDestroyed())return;entries.clear();for(String line:s.split("\n"))if(!line.trim().isEmpty())entries.add(new Entry(line));applyFilter(false);});}
+    private void showPerformance(){
+        Runtime rt=Runtime.getRuntime();long heap=(rt.totalMemory()-rt.freeMemory())/1048576L;
+        new RoundedDialogs.Builder(this).setTitle("Производительность")
+            .setMessage(EdgeSpeechQueue.performanceSnapshot()+"\nJava heap, МБ: "+heap+" / "+(rt.maxMemory()/1048576L))
+            .setNegativeButton("Закрыть",null).setPositiveButton("Обновить",(d,w)->showPerformance()).show();
+    }
     private void askClear(){new RoundedDialogs.Builder(this).setTitle("Очистить журнал?").setMessage("Удалить события диагностики? Книги и кэш MP3 не затрагиваются.").setNegativeButton("Отмена",null).setPositiveButton("Очистить",(d,w)->ReaderDiagnosticLog.clear(this::refresh)).show();}
     private void share(){ReaderDiagnosticLog.prepareExport(this::sendExport);}
     private void sendExport(File file){if(file==null){Toast.makeText(this,"Не удалось подготовить лог-файл",Toast.LENGTH_LONG).show();return;}try{Uri uri=FileProvider.getUriForFile(this,getPackageName()+".fileprovider",file);Intent intent=new Intent(Intent.ACTION_SEND);intent.setType("text/plain");intent.putExtra(Intent.EXTRA_STREAM,uri);intent.setClipData(ClipData.newRawUri("PROChitalka log",uri));intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);startActivity(Intent.createChooser(intent,"Отправить лог-файл"));}catch(Exception e){Toast.makeText(this,"Не удалось открыть отправку журнала",Toast.LENGTH_LONG).show();}}

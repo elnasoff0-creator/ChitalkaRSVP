@@ -1,0 +1,94 @@
+=== qa/test_edge_priority.sh EXIT=0 ===
+PASS: four bulk slots, reader and prefetch preemption, headroom, repair, cooldown and reduced rate after 429
+
+=== qa/test_edge_speech_files.sh EXIT=0 ===
+PASS: four concurrent disk spools, valid publication, invalid rejection, cancellation cleanup
+PASS: complete MP3 accepted, partial not published, invalid MP3 rejected
+
+=== qa/test_tts_mapping_204.sh EXIT=0 ===
+PASS: incremental mapping equals full alignment for prefixes, lookahead and reordered metadata
+PASS: coverage excludes separators and ignored words, distinguishes grouped ranges, validates new/legacy timing, repairs raw metadata, stages/commits pair and rolls back interrupted publication
+PASS: compound, repeated first word, one/many ranges, accents, punctuation, regex/context/ignore, map compatibility and legacy cache (JVM, JSON double)
+
+=== qa/check_java_syntax.sh EXIT=0 ===
+PASS: parsed 249 Java files (syntax only, no Android type checks)
+
+=== qa/typecheck_dictionary_store_190.sh EXIT=0 ===
+PASS: EdgeDictionaryStore Java types, SQLite migration/import API, background option precompile
+
+=== qa/test_edge_reuse_pool.sh EXIT=0 ===
+PASS: two turns, one handshake, cached open websocket reused
+PASS: bounded resource pool and four parallel turns
+PASS: HTTP429, no automatic transport retry, server cooldown
+PASS: cancelled resource destroyed; next request uses fresh socket
+
+=== qa/test_edge_speech_engine.sh EXIT=0 ===
+PASS: MP3 with spaced headers and terminal control packet, voice/rate, endpoint, one handshake
+PASS: bulk delivers MP3 frames without returning an audio-sized byte array
+PASS: 429 fail-fast, adaptive cooldown, no retry storm
+PASS: HTTP 403 scenario: recover, calls=2
+PASS: HTTP 403 scenario: repeat-403, calls=2
+PASS: HTTP 403 scenario: bad-date, calls=1
+PASS: HTTP 403 scenario: same-window, calls=1
+PASS: two turns, one handshake, cached open websocket reused
+PASS: bounded resource pool and four parallel turns
+PASS: HTTP429, no automatic transport retry, server cooldown
+PASS: cancelled resource destroyed; next request uses fresh socket
+
+=== qa/test_edge_429_silent.sh EXIT=0 ===
+PASS: Retry-After HTTP 429 cooldown; no foreground Toast
+
+=== qa/check_v204_contracts.py EXIT=0 ===
+PASS: failed-current playlist detaches; failed ahead leaves current (JVM player double)
+PASS: v204 structural contracts
+
+=== qa/check_v203_contracts.py EXIT=0 ===
+PASS: v203 exact 11 XML, no retry resource, icon routing, comic ready/cancel wiring, web reset, prompt, version and clean README (structural)
+PASS: pet settings last reset action, common red trash and text, confirmation and existing death guard (structural)
+
+=== qa/check_timing_hotfix_204.py EXIT=0 ===
+PASS: guarded targeted repair, cache scan accounting, lexical diagnostics, SAF manifest commit ordering (structural checks)
+
+=== qa/check_performance_hotfix_204.py EXIT=0 ===
+PASS: background batched logging and timing probes, indexed lookup, exclusive repair publication, audio-first gating, background index serialization (structural)
+
+=== qa/check_edge_serial_playback.sh EXIT=0 ===
+PASS: candidate prefetch, end-of-track continuation, reusable sockets, adaptive whole-sentence groups
+
+=== qa/test_edge_prefetch_planner.sh EXIT=0 ===
+PASS: Quickify-inspired six-candidate limit, char budget, count limit
+
+=== qa/test_edge_fits_198.sh EXIT=0 ===
+PASS: speech byte check matches actual transform for empty, legacy, ignore and SQLite rules
+
+=== qa/test_edge_transitions_183.sh EXIT=0 ===
+PASS: parallel live MP3, immediate next audio, bounded stall, cancellation
+
+=== qa/test_reader_log_feature.sh EXIT=0 ===
+PASS: local diagnostic log persists, redacts URLs, rotates, exports, clears
+PASS: settings, manifest, FileProvider, Edge event instrumentation, no READ_LOGS
+
+=== qa/check_release_version_206.py EXIT=0 ===
+PASS: v1.11.206-beta accepted in both stages
+PASS: v1.11.206 accepted in both stages
+PASS: v1.11.205-beta rejected in both stages
+PASS: v1.11.204-beta-hotfix rejected in both stages
+PASS: v1.11.206-beta-hotfix rejected in both stages
+PASS: v1.11.2060-beta rejected in both stages
+PASS: manifest, README, log version and unchanged timing map format
+
+=== qa/check_reader_methods.sh EXIT=0 ===
+warning: [options] system modules path not set in conjunction with -source 17
+PASS: ReaderActivity handlers exist and all unqualified calls resolve structurally
+
+=== qa/test_tts_foreground_resume_203.py EXIT=0 ===
+PASS: foreground direct jump, confirmed timing, normal follow, manual selection, stale epoch and unchanged position (extracted Java branch, viewport stub)
+
+=== qa/test_edge_idle_expiry_compilation.py EXIT=0 ===
+PASS: idleExpiry original initializer compiles with javac (no illegal forward reference)
+
+=== qa/test_edge_save_contract.sh EXIT=0 ===
+PASS: stable request identity used for EdgeStreamingService cache commit
+
+=== qa/test_tts_dictionary_csv_190.sh EXIT=0 ===
+PASS: CSV roundtrip, BOM, literal/regex, accent, formulas, notes, import modes, duplicates, error lines

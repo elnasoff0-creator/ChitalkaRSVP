@@ -18,7 +18,7 @@ assert 'onTrackFinished(completed.start,completed.end,completed.key)' in player
 assert 'state == Player.STATE_ENDED' in player
 assert 'else if (insertion==oldCount && player.getPlaybackState()==Player.STATE_ENDED && requestedPlay)' in player
 assert 'EdgeWebSocketPool.recycle(resource)' in engine and 'EdgeWebSocketPool.discard(resource,true)' in engine
-assert 'setInteractivePlayback' in queue and 'MAX_PREFETCH=2' in queue
+assert 'setInteractivePlayback' in queue and 'MAX_PREFETCH=4' in queue
 assert 'FIRST_TARGET=500' in (root/'EdgeSpeechSegments.java').read_text()
 print('PASS: candidate prefetch, end-of-track continuation, reusable sockets, adaptive whole-sentence groups')
 PY
