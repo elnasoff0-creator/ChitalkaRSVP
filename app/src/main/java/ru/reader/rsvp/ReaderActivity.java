@@ -36,6 +36,7 @@ public class ReaderActivity extends NavigationActivity {
     private java.util.ArrayList<SentenceChunks.Chunk> ttsParts=new java.util.ArrayList<>();
     private SentenceIndex ttsSentenceIndex=SentenceIndex.fromText("");
     private int pendingTtsWord=-1;
+    private boolean resetWebSpeechOnBind=false;
     private String cachedTimingKey="",lastTtsError="";
     private java.util.List<EdgeWordTimings.Word> cachedTimingWords=java.util.Collections.emptyList();
     private String timingLoadingKey="",lastMissingTimingKey="";
@@ -67,6 +68,9 @@ public class ReaderActivity extends NavigationActivity {
     private EdgeStreamingService ttsStreamer;
     // A manual scroll suspends follow until one of the three explicit return actions.
     private boolean followSuspended=false,readerWasPaused=false;
+    // One foreground catch-up, bound to the current viewport navigation epoch.
+    // Do not turn a background gap into hundreds of smooth-scroll frames.
+    private long resumeTtsFollowEpoch=-1L;
     private int lineSpacingPercent=100;
     private TextView ttsFloatingCaption;
     private boolean lastRenderedTtsPlayState=false;
@@ -126,7 +130,8 @@ public class ReaderActivity extends NavigationActivity {
             ttsStreamer=((EdgeStreamingService.LocalBinder)binder).getService();
             ttsStreamer.openBook(docUri,index);ttsStreamer.addObserver(ttsStreamObserver);
             // Binding and entering TTS are not manual sentence jumps.
-            if(pendingTtsWord>=0)ttsStreamer.setAnchor(pendingTtsWord,true);
+            if(resetWebSpeechOnBind){resetWebSpeechOnBind=false;ttsStreamer.resetWebOpening(docUri);}
+            else if(pendingTtsWord>=0)ttsStreamer.setAnchor(pendingTtsWord,true);
             else ttsStreamer.setAnchor(index,false);
             ttsStreamer.setActive(true);
             observedStreamSelectionSerial=ttsStreamer.selectionSerial();
@@ -172,7 +177,7 @@ public class ReaderActivity extends NavigationActivity {
     private boolean normalChromeVisible=false;
     private final Runnable ttsUiTick=new Runnable(){@Override public void run(){
         ttsTickQueued=false;ttsTickDueAt=0L;
-        if(mode!=TTS)return;
+        if(mode!=TTS||readerWasPaused)return;
         refreshTtsPosition();
         long next=ttsCurrentlyPlaying()?wordBoundaryRefreshDelay():(sleepTimerActive()?15000L:-1L);
         if(next>0)queueTtsUi(next);
@@ -195,7 +200,7 @@ public class ReaderActivity extends NavigationActivity {
         return WordBoundaryRefresh.nextDelayMs(at,next,TtsWpm.rate(this));
     }
     private void queueTtsUi(long delay){
-        if(mode!=TTS)return;
+        if(mode!=TTS||readerWasPaused)return;
         long due=SystemClock.uptimeMillis()+delay;
         if(ttsTickQueued){
             // A Play, track-change or manual navigation must pre-empt a pending
@@ -271,9 +276,10 @@ public class ReaderActivity extends NavigationActivity {
     @Override public void onCreate(Bundle state){super.onCreate(state);
         launchStartedAt=SystemClock.elapsedRealtime();
         prefs=getSharedPreferences("reader",MODE_PRIVATE);readPreferences();
+        if(state!=null){getIntent().putExtra("reset",false);getIntent().removeExtra("word_index");}
         docUri=getIntent().getStringExtra("book_uri");
         if(docUri==null||docUri.isEmpty())docUri=prefs.getString("uri","");
-        index=prefs.getInt("index",0);
+        index=WebPageImporter.source(this,docUri).isEmpty()?prefs.getInt("index",0):0;
         try{
             org.json.JSONArray library=new org.json.JSONArray(prefs.getString("library","[]"));
             for(int i=0;i<library.length();i++){
@@ -528,16 +534,19 @@ public class ReaderActivity extends NavigationActivity {
         String webSource=WebPageImporter.source(this,docUri);
         boolean webPage=!webSource.isEmpty();
         if(!webPage||CoverLoader.target(this,docUri).isFile()){
-            if(webPage){coverLp.height=dp(240);cover.setAdjustViewBounds(true);}
+            if(webPage){coverLp.height=LinearLayout.LayoutParams.WRAP_CONTENT;cover.setAdjustViewBounds(true);
+                cover.setScaleType(ImageView.ScaleType.FIT_CENTER);bookHeader.setPadding(0,0,0,dp(8));
+                cover.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,orr,ob)->{if(r-l>0&&b-t>0&&(r-l!=orr-ol||b-t!=ob-ot))
+                    ReaderDiagnosticLog.event("WEB_COVER_LAYOUT","width="+(r-l)+" height="+(b-t));});}
             bookHeader.addView(cover,coverLp);CoverImageLoader.show(cover,docUri,true);
         }
         bookTitle=text(title,23);bookTitle.setTypeface(Typeface.DEFAULT,Typeface.BOLD);
-        bookTitle.setPadding(dp(5),dp(9),0,0);add(bookHeader,bookTitle);
+        bookTitle.setPadding(dp(webPage?12:5),dp(9),webPage?dp(12):0,0);add(bookHeader,bookTitle);
         String description=author+(author.isEmpty()?"":" · ")+words.length+" слов";
         if(webPage){long seconds=Math.round(words.length*60.0/Math.max(1,wpm));String host=Uri.parse(webSource).getHost();
             description=(host==null?"Веб-страница":host)+" · "+(seconds/60)+" мин "+(seconds%60)+" сек · "+words.length+" слов";}
         TextView meta=text(description,13);
-        meta.setPadding(dp(5),dp(2),0,dp(5));add(bookHeader,meta);
+        meta.setPadding(dp(webPage?12:5),dp(2),webPage?dp(12):0,dp(5));add(bookHeader,meta);
         // Keep the header in the view tree even when opening a book at a saved
         // middle position. If the reader scrolls back to the beginning,
         // the cover and metadata must become visible again without recreating UI.
@@ -585,7 +594,7 @@ public class ReaderActivity extends NavigationActivity {
                 }
                 @Override public long navigationEpoch(){return viewportNavigationEpoch;}
                 @Override public boolean mayFollow(boolean explicitReturn){
-                    return mode==TTS&&textList!=null&&textList.getVisibility()==View.VISIBLE
+                    return mode==TTS&&!readerWasPaused&&textList!=null&&textList.getVisibility()==View.VISIBLE
                         &&layoutManager!=null&&chunks!=null&&words.length>0
                         &&!followSuspended&&!userScrolling&&!selectionDragging&&selectionFrom<0
                         &&(!restoringScroll||explicitReturn)
@@ -624,6 +633,9 @@ public class ReaderActivity extends NavigationActivity {
             @Override public void onScrollStateChanged(RecyclerView rv,int state){
                 if(state==RecyclerView.SCROLL_STATE_DRAGGING){
                     viewportNavigationEpoch++;
+                    resumeTtsFollowEpoch=-1L;
+                    restoringScroll=false;
+                    rv.setAlpha(1f);
                     if(ttsScrollController!=null)ttsScrollController.cancel("MANUAL_SCROLL");
                     if(mode==TTS)ReaderDiagnosticLog.event("TTS_SCROLL",
                         "MANUAL_SCROLL epoch="+viewportNavigationEpoch);
@@ -1675,6 +1687,7 @@ public class ReaderActivity extends NavigationActivity {
      */
     private void positionReaderAtWord(int word,long epoch,int attempt,boolean reveal,boolean smoothFinish){
         if(epoch!=viewportNavigationEpoch)return; // Do not reveal the newer RecyclerView.
+        if(readerWasPaused&&mode==TTS&&!reveal)return; // No background speech-follow positioning.
         if(textList==null||layoutManager==null||chunks==null||words.length==0||isFinishing()){
             if(reveal&&textList!=null){textList.setAlpha(1f);restoringScroll=false;}
             return;
@@ -1725,6 +1738,7 @@ public class ReaderActivity extends NavigationActivity {
         // TTS has one word-based, frame-coordinated scroller. The legacy
         // centreActiveVisibleLine path remains for the CURSOR mode only.
         if(mode==TTS){
+            if(readerWasPaused)return;
             if(ttsScrollController!=null)ttsScrollController.follow(index,explicitReturn);
             return;
         }
@@ -1829,6 +1843,8 @@ public class ReaderActivity extends NavigationActivity {
     }
     private void abandonViewportPreview(){
         tocPreviewGeneration++;viewportNavigationEpoch++;
+        resumeTtsFollowEpoch=-1L;
+        restoringScroll=false;
         viewportWord=-1;followSuspended=false;userScrolling=false;manualViewportMovement=false;
         if(prefs!=null&&!docUri.isEmpty())prefs.edit().remove("viewport:"+docUri).apply();
     }
@@ -1842,7 +1858,8 @@ public class ReaderActivity extends NavigationActivity {
             textList.stopScroll();
             if(ttsScrollController!=null)ttsScrollController.cancel("EXPLICIT_RETURN");
             textList.post(()->{
-                if(epoch==viewportNavigationEpoch&&!followSuspended&&selectionFrom<0){
+                if(epoch==viewportNavigationEpoch&&!followSuspended&&selectionFrom<0
+                        &&(mode!=TTS||!readerWasPaused)){
                     ReaderTtsScrollController.WordLocation loc=ttsWordLocation(index);
                     if(mode==TTS&&(loc==null||!loc.hasPosition||
                         ReaderTtsScrollPolicy.needsFastReturn(loc.centerY-textList.getHeight()/2,textList.getHeight()))){
@@ -2284,10 +2301,11 @@ public class ReaderActivity extends NavigationActivity {
                 prefs.edit().putString("book_title:"+docUri,title)
                     .putString("book_author:"+docUri,author)
                     .putInt("book_words:"+docUri,words.length).apply();
-                if(reset){index=0;viewportWord=-1;followSuspended=false;}
+                if(reset){index=0;viewportWord=-1;followSuspended=false;pendingTtsWord=-1;}
                 else if(!getIntent().hasExtra("word_index"))
-                    index=map.clamp(UnifiedReadingProgress.read(prefs,docUri,index));
+                    index=map.clamp(UnifiedReadingProgress.read(prefs,docUri,WebPageImporter.source(this,docUri).isEmpty()?index:0));
                 else index=map.clamp(session.translateOpeningWord(index));
+                if(!WebPageImporter.source(this,docUri).isEmpty())ReaderDiagnosticLog.event(reset?"WEB_POSITION_RESET":"WEB_POSITION_RESTORED","work="+Integer.toHexString(docUri.hashCode())+" word="+index);
                 session.finishOpeningMigration();
                 // Reloading a previously read book must not restore a stale cover viewport.
                 // In-session TOC browsing is kept in memory until explicitly exited.
@@ -2300,7 +2318,13 @@ public class ReaderActivity extends NavigationActivity {
                 // Do not contact Edge merely because a book was opened in a non-TTS
                 // mode. Speculative startup requests multiplied handshakes on mode
                 // changes and triggered HTTP 429 even before the user selected Edge.
-                if(mode==TTS)startTtsSession();
+                if(mode==TTS){
+                    boolean resetWeb=reset&&!WebPageImporter.source(this,docUri).isEmpty();
+                    resetWebSpeechOnBind=resetWeb&&!ttsLocal;
+                    if(resetWeb&&ttsLocal)startService(new Intent(this,AudioPlaybackService.class).setAction(AudioPlaybackService.TTS)
+                        .putExtra("bookUri",docUri).putExtra("word_index",0).putExtra("reset_web_opening",true));
+                    startTtsSession();
+                }
                 ReaderDiagnosticLog.event("READER_STARTUP","loaded_ui_ms="+(SystemClock.elapsedRealtime()-uiBegin)+
                     " total_ms="+(SystemClock.elapsedRealtime()-requestAt)+" count="+words.length);
             });
@@ -2434,7 +2458,7 @@ public class ReaderActivity extends NavigationActivity {
      * It must update the visible focus before WordBoundary arrives, but not
      * mutate a manually browsed TOC viewport. */
     private void syncExternalTtsSelection(){
-        if(ttsLocal||ttsStreamer==null||words.length==0)return;
+        if(ttsLocal||ttsStreamer==null||words.length==0||resetWebSpeechOnBind||!docUri.equals(ttsStreamer.bookUri()))return;
         long serial=ttsStreamer.selectionSerial();
         if(observedStreamSelectionSerial<0){observedStreamSelectionSerial=serial;return;}
         if(observedStreamSelectionSerial==serial)return;
@@ -2450,20 +2474,45 @@ public class ReaderActivity extends NavigationActivity {
         if(old!=target){
             ReaderDiagnosticLog.event("NAVIGATION","EXTERNAL_SELECTION word="+target+" epoch="+navigationEpoch);
             refreshHighlight(old);updateProgress();
-            if(!followSuspended&&selectionFrom<0)
+            if(!followSuspended&&selectionFrom<0&&!awaitingTtsResumeFollow())
                 ensureWordVisible(true);
         }
     }
+    private boolean awaitingTtsResumeFollow(){
+        if(resumeTtsFollowEpoch<0)return false;
+        if(resumeTtsFollowEpoch!=viewportNavigationEpoch||readerWasPaused||mode!=TTS
+                ||followSuspended||userScrolling||selectionDragging||selectionFrom>=0
+                ||textList==null||layoutManager==null||chunks==null||words.length==0){
+            resumeTtsFollowEpoch=-1L;return false;
+        }
+        return true;
+    }
+    private void jumpToResumedTtsWord(boolean precisePosition){
+        // Invalidate any earlier layout callbacks, then position the actual line
+        // directly. Do not seek audio, restart synthesis or animate the old path.
+        final long epoch=++viewportNavigationEpoch;
+        resumeTtsFollowEpoch=precisePosition?-1L:epoch;
+        textList.stopScroll();
+        if(ttsScrollController!=null)ttsScrollController.cancel("FOREGROUND_CATCH_UP");
+        restoringScroll=true;
+        ReaderDiagnosticLog.event("TTS_SCROLL","FOREGROUND_JUMP word="+index+
+            " epoch="+epoch+" precise="+precisePosition);
+        positionReaderAtWord(index,epoch,0,false,false);
+    }
     private void refreshTtsPosition(){
-        if(mode!=TTS||words.length==0)return;
+        if(mode!=TTS||readerWasPaused||words.length==0)return;
         syncExternalTtsSelection();
         int actual=-1;
+        boolean precisePosition=false;
         boolean backupActive=backupTtsForThisBook();
         if(ttsLocal||backupActive){
             AudioPlaybackService s=AudioPlaybackService.instance;
-            if(s!=null&&s.isTtsMode()&&docUri.equals(s.getTtsBookUri()))
+            if(s!=null&&s.isTtsMode()&&docUri.equals(s.getTtsBookUri())){
                 actual=map.atCharacter(s.currentTtsWordRange()[0]);
-        }else if(ttsStreamer!=null){
+                precisePosition=true;
+            }
+        }else if(ttsStreamer!=null&&!resetWebSpeechOnBind&&docUri.equals(ttsStreamer.bookUri())
+                &&ttsPlayer!=null&&("edge:"+docUri).equals(ttsPlayer.currentBookId())){
             EdgeStreamingService.Clip clip=ttsStreamer.currentClip();
             String problem=ttsStreamer.error();
             if(ttsPlayer!=null&&ttsPlayer.playbackError()!=null&&!ttsPlayer.playbackError().isEmpty())
@@ -2511,7 +2560,10 @@ public class ReaderActivity extends NavigationActivity {
                         ?cachedTimingWords:ttsStreamer.liveWords(clip);
                 }else ticks=ttsStreamer.liveWords(clip);
                 int at=EdgeWordTimings.at(ticks,ttsPlayer.positionMs());
-                if(at>=0)actual=map.atCharacter(ttsStreamer.charForWord(clip.start)+ticks.get(at).from);
+                if(at>=0){
+                    actual=map.atCharacter(ttsStreamer.charForWord(clip.start)+ticks.get(at).from);
+                    precisePosition=true;
+                }
                 else if(ticks.isEmpty()&&ttsPlayer.isPlaying())
                     actual=speechPosition.withoutTimings(ttsPlayer.currentKey(),clip.start);
             }
@@ -2560,12 +2612,23 @@ public class ReaderActivity extends NavigationActivity {
             }
             fishingTtsTime=time;
         }else fishingTtsTime=0;
-        if(active&&actual>=0&&actual<words.length&&actual!=index){
-            int old=index;index=actual;refreshHighlight(old);updateProgress();
-            saveLight(false);
-            // A manual drag owns the viewport until overlay, mode return, or Play.
-            if(!followSuspended&&!selectionDragging&&selectionFrom<0)
-                ensureWordVisible(false);
+        if(active&&actual>=0&&actual<words.length){
+            boolean resumeFollow=awaitingTtsResumeFollow();
+            boolean moved=actual!=index;
+            if(moved){
+                int old=index;index=actual;refreshHighlight(old);updateProgress();
+                saveLight(false);
+                // A manual drag owns the viewport until overlay, mode return, or Play.
+                if(!resumeFollow&&!followSuspended&&!selectionDragging&&selectionFrom<0)
+                    ensureWordVisible(false);
+            }
+            if(resumeFollow){
+                // A clip-start fallback can arrive before its timing sidecar.
+                // Keep the catch-up armed until a precise position is available.
+                if(moved||(!restoringScroll&&!isActiveWordVisible()))
+                    jumpToResumedTtsWord(precisePosition);
+                else if(precisePosition)resumeTtsFollowEpoch=-1L;
+            }
         }
         if(mode==TTS&&!ttsCurrentlyPlaying()&&ttsScrollController!=null)
             ttsScrollController.cancel("PLAYBACK_STOPPED");
@@ -2774,16 +2837,16 @@ public class ReaderActivity extends NavigationActivity {
         });
     }
     @Override protected void onResume(){super.onResume();
-        // Resuming the Activity must never force a new TTS centering jump.
-        if(readerWasPaused&&words.length>0&&!followSuspended&&mode!=TTS) returnToActiveWord();
+        final boolean resumedFromPause=readerWasPaused;
+        final boolean resumeSpeechMode=mode==TTS;
         readerWasPaused=false;
+        if(resumedFromPause&&words.length>0&&!followSuspended&&mode!=TTS) returnToActiveWord();
         if(!localStateReceiverRegistered){
             IntentFilter stateFilter=new IntentFilter(AudioPlaybackService.ACTION_STATE);
             if(Build.VERSION.SDK_INT>=33)this.registerReceiver(localStateReceiver,stateFilter,Context.RECEIVER_NOT_EXPORTED);
             else this.registerReceiver(localStateReceiver,stateFilter);
             localStateReceiverRegistered=true;
         }
-        if(mode==TTS)scheduleTtsUi();
         chteicoResumed=true;chteicoLastNormalCredit=SystemClock.elapsedRealtime();chteicoTouch();handler.removeCallbacks(chteicoReadTick);handler.postDelayed(chteicoReadTick,10000);
         if(prefs!=null){
         int oldBg=bg,oldFg=fg,oldSize=size,oldFont=font,oldMode=mode,oldPortion=portion,oldLineSpacing=lineSpacingPercent;
@@ -2810,12 +2873,28 @@ public class ReaderActivity extends NavigationActivity {
             ||oldWordColor!=ttsWordHighlightColor||oldWordOpacity!=ttsWordHighlightOpacity||oldWordEnabled!=ttsWordHighlightEnabled||oldFocus!=focusColor||oldLineColor!=lineColor
             ||oldLinePos!=linePosition||oldPoint!=focusPoint||oldLines!=focusLinesEnabled))draw();
         else if(words.length>0)updateVisibleAnnotations();
-
-    }}
+        }
+        // Arm after any preference-driven redraw has established the new epoch.
+        if(mode==TTS){
+            if(resumedFromPause&&resumeSpeechMode&&!followSuspended&&!userScrolling
+                    &&!selectionDragging&&selectionFrom<0){
+                resumeTtsFollowEpoch=viewportNavigationEpoch;
+                ReaderDiagnosticLog.event("TTS_SCROLL","FOREGROUND_CATCH_UP_ARMED word="+index+
+                    " epoch="+viewportNavigationEpoch);
+            }
+            scheduleTtsUi();
+        }
+    }
     @Override protected void onPause(){
+        readerWasPaused=true;
+        resumeTtsFollowEpoch=-1L;
         flushChteicoWords();
         if(ttsScrollController!=null)ttsScrollController.cancel("ACTIVITY_PAUSED");
-        readerWasPaused=true;
+        if(mode==TTS&&textList!=null&&textList.getAlpha()==1f){
+            viewportNavigationEpoch++;
+            restoringScroll=false;
+            textList.stopScroll();
+        }
         cancelTtsUi();
         if(localStateReceiverRegistered){try{this.unregisterReceiver(localStateReceiver);}catch(Exception ignored){}
             localStateReceiverRegistered=false;}
@@ -2838,14 +2917,23 @@ public class ReaderActivity extends NavigationActivity {
                 if(!exit){startActivity(new Intent(this,ReaderActivity.class).putExtra("book_uri",next[0]).putExtra("reset",false));finish();}else BackNavigation.back(this);});
         }catch(Exception e){ReaderDiagnosticLog.event("WEB_SAVE","ERROR type="+e.getClass().getSimpleName());runOnUiThread(()->{webSaving=false;if(!isDestroyed())Toast.makeText(this,"Не удалось сохранить веб-страницу: "+e.getMessage(),Toast.LENGTH_LONG).show();});}},"web-save").start();
     }
+    private void rememberWebSaveChoice(boolean checked){
+        if(checked){prefs.edit().putBoolean("web_save_prompt_enabled",false).apply();ReaderDiagnosticLog.event("WEB_SAVE_PROMPT_DISABLED","user=true");}
+    }
     @Override public void onBackPressed(){
         if(UniversalDrawer.closeIfOpen(this))return;
         if(webSaving)return;
         if(!webPromoted&&WebPageImporter.temporary(this,docUri)){
+            if(!prefs.getBoolean("web_save_prompt_enabled",true)){ReaderDiagnosticLog.event("WEB_SAVE_PROMPT_SKIPPED","disabled=true");BackNavigation.back(this);return;}
+            android.widget.CheckBox remember=new android.widget.CheckBox(this);remember.setText("Больше не спрашивать");
+            remember.setTextColor(UiColorScheme.foreground(this));remember.setPadding(dp(18),0,dp(18),dp(8));
+            remember.setButtonTintList(android.content.res.ColorStateList.valueOf(UiColorScheme.accent(this)));
+            ReaderDiagnosticLog.event("WEB_SAVE_PROMPT_SHOWN","temporary=true");
             new SwipeDialogs.Builder(this).setTitle("Сохранить веб-страницу?").setIcon(R.drawable.ic_save_local)
                 .setMessage(title+"\n\nСохраните страницу локально, чтобы продолжить чтение позднее без повторной загрузки.")
-                .setNegativeButton("Отмена",(d,w)->{ReaderDiagnosticLog.event("WEB_CLOSE","WITHOUT_SAVE");BackNavigation.back(this);})
-                .setPositiveButton("Сохранить",(d,w)->saveWebLocal(true)).show();return;
+                .setView(remember)
+                .setNegativeButton("Отмена",(d,w)->{rememberWebSaveChoice(remember.isChecked());ReaderDiagnosticLog.event("WEB_CLOSE","WITHOUT_SAVE");BackNavigation.back(this);})
+                .setPositiveButton("Сохранить",(d,w)->{rememberWebSaveChoice(remember.isChecked());saveWebLocal(true);}).show();return;
         }BackNavigation.back(this);
     }
     private class FocusLinesView extends View {

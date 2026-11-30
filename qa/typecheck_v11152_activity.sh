@@ -115,7 +115,7 @@ root=Path(sys.argv[1]);src={
 }''',
 'ru/reader/rsvp/NavigationActivity.java':'''package ru.reader.rsvp;public class NavigationActivity extends android.app.Activity{}''',
 'ru/reader/rsvp/R.java':'''package ru.reader.rsvp;public class R{
- public static class drawable{public static final int ic_edge_merge_chapter=1,ic_retry_fragment=2,ic_edge_delete_chapter=3;}}
+ public static class drawable{public static final int ic_edge_merge_chapter=1,ic_download_restore=2,ic_edge_delete_chapter=3;}}
 ''',
 'ru/reader/rsvp/SafeSystemBars.java':'''package ru.reader.rsvp;public class SafeSystemBars{
  public static void matchBackground(android.content.Context c,int color){}

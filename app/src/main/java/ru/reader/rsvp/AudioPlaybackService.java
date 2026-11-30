@@ -344,6 +344,10 @@ public class AudioPlaybackService extends Service implements TextToSpeech.OnInit
           prepareAudio(resume,intent.getBooleanExtra("autoplay",false));break;}
         case TTS: {
           String requestedBook=intent.getStringExtra("bookUri");
+          if(intent.getBooleanExtra("reset_web_opening",false)&&active&&ttsMode&&requestedBook!=null&&requestedBook.equals(currentBook)){
+              if(!paused)pausePlayback();ttsPosition=0;requestedLocalChar=-1;ttsRewindOnNextPlay=false;pendingLocalSeek=0;
+              resetLocalSession();saveProgress();notifyState();break;
+          }
           if(active&&!intent.getBooleanExtra("auto_on_selection",false)){
               if(ttsMode&&requestedBook!=null&&requestedBook.equals(currentBook))break;
               preparedSwitch=new Intent(intent);break;

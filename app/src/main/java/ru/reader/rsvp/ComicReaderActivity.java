@@ -58,8 +58,11 @@ public final class ComicReaderActivity extends NavigationActivity {
     private volatile int generation=0;private final ArrayList<PageAsset> currentAssets=new ArrayList<>();
     private boolean lastPositionKnown=false;
     private long lastPositionCheckpointAt=0;
-    private boolean restoreInterruptedByTouch=false;
+    private volatile boolean restoreInterruptedByTouch=false;
     private int restoreAttempt=0;
+    private volatile boolean restoreFailed=false;
+    private boolean visualPending=false;
+    private TextView comicLoading;
     private double restoringFraction=-1;
 
     private final Handler tracker=new Handler(Looper.getMainLooper());private boolean tracking=false;
@@ -219,19 +222,34 @@ public final class ComicReaderActivity extends NavigationActivity {
             }
             @android.webkit.JavascriptInterface public void onPositionRestored(int token){
                 runOnUiThread(()->{if(token!=generation||token!=restoringToken||web==null
-                    ||restoreInterruptedByTouch)return;
-                    restoringPage=false;web.animate().cancel();web.setAlpha(1f);
+                    ||restoreInterruptedByTouch||restoreFailed||!restoringPage||visualPending||isFinishing()||isDestroyed())return;
+                    visualPending=true;
                     ReaderDiagnosticLog.event("COMIC_RESTORE","RESTORE_APPLIED token="+token+
                         " chapter="+comic.chapter+" page="+restoringIndex);
-                    if(tracking){tracker.removeCallbacks(trackPosition);tracker.postDelayed(trackPosition,350L);}
+                    web.postVisualStateCallback(token,new WebView.VisualStateCallback(){
+                        @Override public void onComplete(long requestId){
+                            if(token!=generation||restoreFailed||restoreInterruptedByTouch||!restoringPage||isDestroyed()||isFinishing())return;
+                            restoringPage=false;visualPending=false;web.setAlpha(1f);web.invalidate();
+                            if(comicLoading!=null)comicLoading.setVisibility(View.GONE);
+                            ReaderDiagnosticLog.event("COMIC_VISUAL_READY","token="+token+" page="+restoringIndex);
+                            if(tracking){tracker.removeCallbacks(trackPosition);tracker.postDelayed(trackPosition,350L);}
+                        }
+                    });
                 });
+            }
+            @android.webkit.JavascriptInterface public boolean canRestore(int token){return token==generation&&!restoreInterruptedByTouch&&!restoreFailed;}
+            @android.webkit.JavascriptInterface public void onImageReady(int token,int page,int width,int height){
+                if(token==generation)ReaderDiagnosticLog.event("COMIC_IMAGE_DECODED","token="+token+" page="+page+" width="+width+" height="+height);
+            }
+            @android.webkit.JavascriptInterface public void onImageError(int token,int page){
+                runOnUiThread(()->comicRestoreError(token,"COMIC_IMAGE_ERROR","Не удалось открыть страницу. Повторить"));
             }
         },"ComicRestore");
         // Feed scrolling only moves pages; both floating panels toggle by a short tap.
         web.setWebViewClient(new WebViewClient(){
             @Override public boolean shouldOverrideUrlLoading(WebView view,WebResourceRequest req){return true;}
             @Override public void onPageFinished(WebView view,String url){
-                if(view!=web||!restoringPage||!url.startsWith("https://comic.local/"))return;
+                if(view!=web||!restoringPage||!url.equals("https://comic.local/chapter/"+generation+"/"))return;
                 final int token=restoringToken;
                 if(restoreInterruptedByTouch)return;
                 ReaderDiagnosticLog.event("COMIC_RESTORE","LAYOUT_READY token="+token);
@@ -269,6 +287,10 @@ public final class ComicReaderActivity extends NavigationActivity {
         });
         // The comic viewport fills the screen. Floating bars cannot resize it or reset scroll.
         main.addView(web,new FrameLayout.LayoutParams(-1,-1));
+        comicLoading=new TextView(this);comicLoading.setTextColor(neutralInk);comicLoading.setTextSize(15);
+        comicLoading.setGravity(Gravity.CENTER);comicLoading.setPadding(dp(16),dp(12),dp(16),dp(12));
+        comicLoading.setBackground(rounded(neutral,13));comicLoading.setText("Загрузка страницы…");
+        main.addView(comicLoading,new FrameLayout.LayoutParams(-2,-2,Gravity.CENTER));
         // The bottom panel shares ReaderActivity's transparent 74dp overlay and
         // its left chapter chip: neutral rounded pill, accent 42x44dp list button.
         FrameLayout footer=new FrameLayout(this);footerOverlay=footer;
@@ -330,22 +352,24 @@ public final class ComicReaderActivity extends NavigationActivity {
     }
 
     private void requestComicRestore(int token){
-        if(web==null||!restoringPage||restoreInterruptedByTouch||token!=generation)return;
+        if(web==null||!restoringPage||restoreInterruptedByTouch||restoreFailed||visualPending||token!=generation)return;
         final String call="restoreWhenReady("+restoringScroll+","+restoringIndex+","+
             String.format(Locale.ROOT,"%.6f",restoringFraction)+","+token+")";
         web.evaluateJavascript(call,null);
         // This only retries a missing acknowledgement. It never performs a blind
         // scroll 1800ms after the user has already moved the viewport.
         if(restoreAttempt++<5)web.postDelayed(()->{
-            if(token==generation&&restoringPage&&!restoreInterruptedByTouch)
+            if(token==generation&&restoringPage&&!restoreInterruptedByTouch&&!restoreFailed)
                 requestComicRestore(token);
         },350L);
-        else web.postDelayed(()->{
-            if(token==generation&&restoringPage){
-                restoringPage=false;web.setAlpha(1f);
-                ReaderDiagnosticLog.event("COMIC_RESTORE","RESTORE_TIMEOUT token="+token);
-            }
-        },350L);
+    }
+    private void comicRestoreError(int token,String event,String message){
+        if(token!=generation||!restoringPage||restoreInterruptedByTouch||restoreFailed||isDestroyed()||isFinishing())return;
+        restoreFailed=true;visualPending=false;web.setAlpha(1f);web.invalidate();
+        web.evaluateJavascript("window.__comicRestoreCancelled=true",null);
+        ReaderDiagnosticLog.event(event,"token="+token+" page="+restoringIndex);
+        if(comicLoading!=null){comicLoading.setText(message);comicLoading.setVisibility(View.VISIBLE);
+            comicLoading.setOnClickListener(v->loadChapter());}
     }
     /** ReaderActivity-like chrome: overlays leave the WebView viewport untouched. */
     private void setChromeVisible(boolean show){
@@ -370,7 +394,8 @@ public final class ComicReaderActivity extends NavigationActivity {
         if(action==MotionEvent.ACTION_DOWN){
             if(restoringPage){
                 restoreInterruptedByTouch=true;restoringPage=false;
-                if(web!=null){web.setAlpha(1f);web.evaluateJavascript("window.__comicRestoreCancelled=true",null);}
+                if(web!=null){web.setAlpha(1f);web.evaluateJavascript("window.__comicRestoreCancelled=true",null);web.invalidate();}
+                if(comicLoading!=null)comicLoading.setVisibility(View.GONE);
                 ReaderDiagnosticLog.event("COMIC_RESTORE","RESTORE_CANCELLED reason=USER_TOUCH token="+generation);
             }
             gestureStartX=event.getX();gestureStartY=event.getY();
@@ -428,6 +453,7 @@ public final class ComicReaderActivity extends NavigationActivity {
         if(web==null) return;
         if(chapters.isEmpty()){
             String msg = ComicLibrary.isArchiveKind(comic.kind) ? "Комикс не содержит изображений или архив не удалось прочитать" : "В папке нет HTML-файлов или изображений";
+            if(comicLoading!=null)comicLoading.setVisibility(View.GONE);
             web.loadData("<p style='padding:16px'>"+msg+"</p>","text/html","UTF-8");
             return;
         }
@@ -438,37 +464,64 @@ public final class ComicReaderActivity extends NavigationActivity {
         final ComicLibrary.Chapter chapter=chapters.get(comic.chapter);final int token=++generation;
         comic.chapterId=chapter.identity();
         final int previousScroll=comic.scroll,previousPage=comic.page,mode=comic.mode;
+        final double previousFraction=ComicRestorePolicy.clampFraction(comic.pageFraction);
         restoringScroll=previousScroll;restoringIndex=previousPage;restoringFraction=ComicRestorePolicy.clampFraction(comic.pageFraction);
-        restoringToken=token;restoringPage=true;restoreInterruptedByTouch=false;restoreAttempt=0;
+        restoringToken=token;restoringPage=true;restoreInterruptedByTouch=false;restoreAttempt=0;restoreFailed=false;visualPending=false;
+        if(comicLoading!=null){comicLoading.setOnClickListener(null);comicLoading.setClickable(false);comicLoading.setText("Загрузка страницы…");comicLoading.setVisibility(View.VISIBLE);}
+        ReaderDiagnosticLog.event("COMIC_OPEN_START","token="+token+" chapter="+comic.chapter+" page="+previousPage);
         ReaderDiagnosticLog.event("COMIC_RESTORE","POSITION_LOADED chapter="+comic.chapter+
             " page="+previousPage+" scroll="+previousScroll+" token="+token);
         persist();
         web.animate().cancel();
-        // No first-page flash before the saved page is positioned inside WebView.
-        if(previousPage>0||previousScroll>0)web.setAlpha(0f);else web.setAlpha(1f);
+        // A visible WebView can complete its compositor callback without a user gesture.
+        web.setAlpha(1f);
         new Thread(() -> {
             try {
-                PreparedChapter ready=buildChapterHtml(chapter,mode,token);
+                PreparedChapter ready=buildChapterHtml(chapter,mode,token,previousPage,previousScroll,previousFraction);
                 runOnUiThread(() -> {if(token!=generation||isFinishing())return;
                     generations.put(token,ready.assets);
                     // Keep only the current and immediately previous generation.
                     for(Integer old:generations.keySet())if(old<token-1)generations.remove(old);
                     synchronized(currentAssets){currentAssets.clear();currentAssets.addAll(ready.assets);}
                     updateChapterButton();
-                    web.loadDataWithBaseURL("https://comic.local/",ready.html,"text/html","UTF-8",null);
+                    ReaderDiagnosticLog.event("COMIC_ASSETS_READY","token="+token+" count="+ready.assets.size());
+                    web.loadDataWithBaseURL("https://comic.local/chapter/"+token+"/",ready.html,"text/html","UTF-8",null);
+                    web.postDelayed(()->comicRestoreError(token,"COMIC_RESTORE_TIMEOUT","Страница не загрузилась. Повторить"),12000L);
                     // Restoration is acknowledged by ComicRestore after layout.
                     // No delayed unconditional scroll can override a user gesture.
                 });
             } catch(Exception e){runOnUiThread(()->{if(token!=generation)return;
-                    restoringPage=false;if(web!=null)web.setAlpha(1f);
+                    comicRestoreError(token,"COMIC_IMAGE_ERROR","Ошибка открытия главы. Повторить");
                     Toast.makeText(this,"Ошибка открытия главы: "+e.getMessage(),Toast.LENGTH_LONG).show();});}
         },"comic-open").start();
     }
 
-    private PreparedChapter buildChapterHtml(ComicLibrary.Chapter chapter,int mode,int token) throws Exception {
+    private PreparedChapter buildChapterHtml(ComicLibrary.Chapter chapter,int mode,int token,int targetPage,int targetScroll,double targetFraction) throws Exception {
         ArrayList<PageAsset> assets="html".equals(chapter.type)
             ?prepareHtmlAssets(chapter):prepareImageAssets(chapter);
-        return new PreparedChapter(renderCurrentAssets(assets,mode,token),assets);
+        if(assets.isEmpty())throw new java.io.IOException("Нет изображений");
+        int target=Math.max(0,Math.min(targetPage,assets.size()-1));
+        // Read only image headers, not decoded pixels. Reserve preceding feed heights
+        // to position a restored page before the lazy images have been fetched.
+        for(int i=0;i<assets.size()&&token==generation;i++){
+            PageAsset a=assets.get(i);
+            if(a.localFile!=null||(mode!=0&&i<=target+2)||Math.abs(i-target)<=2)readImageBounds(a);
+        }
+        return new PreparedChapter(renderCurrentAssets(assets,mode,token,target,targetScroll,targetFraction),assets);
+    }
+    private void readImageBounds(PageAsset asset){
+        if(asset.width>0&&asset.height>0)return;
+        try{
+            android.graphics.BitmapFactory.Options options=new android.graphics.BitmapFactory.Options();options.inJustDecodeBounds=true;
+            if(asset.localFile!=null)android.graphics.BitmapFactory.decodeFile(asset.localFile.getAbsolutePath(),options);
+            else{
+                Uri uri=asset.cachedUri;
+                if(uri==null&&asset.tree!=null&&asset.relativePath!=null){DocumentFile f=lookup(asset.tree,asset.relativePath);if(f!=null&&f.isFile())asset.cachedUri=uri=f.getUri();}
+                if(uri==null)return;
+                try(InputStream input=getContentResolver().openInputStream(uri)){if(input==null)return;android.graphics.BitmapFactory.decodeStream(input,null,options);}
+            }
+            if(options.outWidth>0&&options.outHeight>0){asset.width=options.outWidth;asset.height=options.outHeight;}
+        }catch(Exception ignored){}
     }
     private ArrayList<PageAsset> prepareHtmlAssets(ComicLibrary.Chapter chapter) throws Exception {
         ByteArrayOutputStream output=new ByteArrayOutputStream();
@@ -512,7 +565,7 @@ public final class ComicReaderActivity extends NavigationActivity {
         }
         return pages;
     }
-    private String renderCurrentAssets(ArrayList<PageAsset> pages,int mode,int token){
+    private String renderCurrentAssets(ArrayList<PageAsset> pages,int mode,int token,int targetPage,int targetScroll,double targetFraction){
         StringBuilder html=new StringBuilder();
         html.append("<html><head><meta name='viewport' content='width=device-width, initial-scale=1, minimum-scale=1, maximum-scale=5, user-scalable=yes'>");
         int bg=getSharedPreferences("reader",0).getInt("bg",0xfff3e7d5);
@@ -524,7 +577,8 @@ public final class ComicReaderActivity extends NavigationActivity {
         html.append("</style></head><body><div id='pages'>");
         for(int i=0;i<pages.size();i++){
             PageAsset asset=pages.get(i);
-            html.append("<img loading='").append(i==0?"eager":"lazy").append("' ");
+            html.append("<img loading='").append(Math.abs(i-targetPage)<=2?"eager":"lazy").append("' ");
+            if(i==targetPage)html.append("fetchpriority='high' ");
             if(asset.width>0&&asset.height>0)html.append("width='").append(asset.width)
                 .append("' height='").append(asset.height).append("' ");
             html.append("src='https://comic.local/chapter/").append(token).append("/page/").append(i).append("'>");
@@ -552,7 +606,10 @@ public final class ComicReaderActivity extends NavigationActivity {
         // never force downloads of all preceding pages or do repeated scrollTo loops.
         html.append("function restoreWhenReady(offset,index,ratio,token){var imgs=pictures(),n=Math.max(0,Math.min(index,imgs.length-1));");
         html.append("for(var i=Math.max(0,n-1);i<=Math.min(imgs.length-1,n+2);i++)imgs[i].loading='eager';");
-        html.append("requestAnimationFrame(function(){if(window.__comicRestoreCancelled)return;restore(offset,index,ratio);requestAnimationFrame(function(){if(!window.__comicRestoreCancelled&&window.ComicRestore)ComicRestore.onPositionRestored(token);});});}");
+        html.append("if(window.__comicRestoreStarted||window.__comicRestoreCancelled||(window.ComicRestore&&!ComicRestore.canRestore(token)))return;window.__comicRestoreStarted=true;var img=imgs[n];if(!img)return;");
+        html.append("function fail(){if(!window.__comicRestoreCancelled&&window.ComicRestore)ComicRestore.onImageError(token,n)};");
+        html.append("function ready(){if(window.__comicRestoreCancelled||(window.ComicRestore&&!ComicRestore.canRestore(token)))return;if(!img.naturalWidth||!img.naturalHeight){fail();return;}if(window.ComicRestore)ComicRestore.onImageReady(token,n,img.naturalWidth,img.naturalHeight);requestAnimationFrame(function(){if(window.__comicRestoreCancelled||(window.ComicRestore&&!ComicRestore.canRestore(token)))return;restore(offset,index,ratio);requestAnimationFrame(function(){if(!window.__comicRestoreCancelled&&window.ComicRestore)ComicRestore.onPositionRestored(token);});});}");
+        html.append("function loaded(){if(typeof img.decode==='function'){img.decode().then(ready,fail)}else ready()}if(img.complete){if(img.naturalWidth)loaded();else fail()}else{img.addEventListener('load',loaded,{once:true});img.addEventListener('error',fail,{once:true});}};");
         // Native scrolls update the durable in-memory position without waiting for
         // the 600ms polling timer. The restored chapter generation is part of each event.
         html.append("function comicProgress(){var p=positionInfo().split('|');if(window.ComicRestore&&p.length>=3)ComicRestore.onPositionChanged(")
@@ -561,6 +618,8 @@ public final class ComicReaderActivity extends NavigationActivity {
         html.append("window.addEventListener('scroll',queueComicProgress,{passive:true});document.getElementById('pages').addEventListener('scroll',queueComicProgress,{passive:true});");
         html.append("window.addEventListener('touchstart',function(){window.__comicRestoreCancelled=true},{passive:true});");
         // Page swipes remain native; an ACTION_UP without movement toggles the floating chrome.
+        html.append("restoreWhenReady(").append(targetScroll).append(",").append(targetPage).append(",")
+            .append(String.format(Locale.ROOT,"%.6f",targetFraction)).append(",").append(token).append(");");
         html.append("</script></body></html>");
         return html.toString();
     }

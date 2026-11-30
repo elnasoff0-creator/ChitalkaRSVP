@@ -20,6 +20,18 @@ public final class ChteicoStore {
     public static boolean enabled(Context c){return prefs(c).getBoolean("enabled",false);}    
     public static int stage(Context c){return prefs(c).getBoolean("pet_dead",false)?DEAD:prefs(c).getInt("stage",EGG);}
     public static boolean dead(Context c){return stage(c)==DEAD;}
+    // Developer presentation only. Never use visualStage() for lifecycle or rewards.
+    public static boolean developerDeathPreview(Context c){
+        return developerUnlocked(c)&&!dead(c)&&prefs(c).getBoolean("dev_death_preview",false);
+    }
+    public static int visualStage(Context c){return developerDeathPreview(c)?DEAD:stage(c);}
+    public static synchronized void setDeveloperDeathPreview(Context c,boolean enabled){
+        SharedPreferences p=prefs(c);
+        if(enabled){
+            if(developerUnlocked(c)&&!dead(c)&&!p.getBoolean("dev_death_preview",false))
+                p.edit().putBoolean("dev_death_preview",true).apply();
+        }else if(p.contains("dev_death_preview"))p.edit().remove("dev_death_preview").apply();
+    }
     private static boolean acceptsFood(Context c){checkLife(c,false);return enabled(c)&&!dead(c);}
     public static synchronized void checkLife(Context c,boolean visit){
         SharedPreferences p=prefs(c); long now=System.currentTimeMillis();
@@ -367,14 +379,19 @@ public final class ChteicoStore {
     public static int comicPages(Context c){SharedPreferences p=prefs(c);return p.getInt("reading_comic_unique_pages",p.getInt("fishing_comic_unique_pages",0));}
     public static boolean developerUnlocked(Context c){return prefs(c).getBoolean("developer_unlocked",false);}    
     public static void unlockDeveloper(Context c){prefs(c).edit().putBoolean("developer_unlocked",true).apply();}
-    public static boolean toggleDeveloper(Context c){
+    public static synchronized boolean toggleDeveloper(Context c){
         boolean next=!developerUnlocked(c);
-        prefs(c).edit().putBoolean("developer_unlocked",next).apply();
+        SharedPreferences.Editor edit=prefs(c).edit().putBoolean("developer_unlocked",next);
+        if(!next)edit.remove("dev_death_preview");
+        edit.apply();
         return next;
     }
     /** Developer-only preview override for QA of every evolution and reading branch. */
     public static synchronized void setDeveloperState(Context c,int stage,int branch){
         if(dead(c))return;
+        if(stage==DEAD){setDeveloperDeathPreview(c,true);return;}
+        // Leaving the grave preview must not apply a different real stage/branch.
+        if(developerDeathPreview(c)){setDeveloperDeathPreview(c,false);return;}
         stage=Math.max(EGG,Math.min(ADULT,stage));
         branch=Math.max(UNDECIDED,Math.min(AUDIO,branch));
         if(stage!=EGG&&branch==UNDECIDED)branch=CLASSIC;
@@ -426,7 +443,7 @@ public final class ChteicoStore {
             .putLong("branch_marker_audio",p.getLong("seconds_audio",0))
             .putInt("branch_marker_finished_books_count",p.getInt("finished_books_count",0))
             .putInt("branch_marker_finished_audio_count",p.getInt("finished_audio_count",0));
-        resetLife(e);e.remove("post_hatch_mature").remove("bubble_last_quote_id").remove("hatch_last_kind");e.apply();ChteicoNotifications.cancelHunger(c);ChteicoNotifications.schedule(c);
+        resetLife(e);e.remove("dev_death_preview").remove("post_hatch_mature").remove("bubble_last_quote_id").remove("hatch_last_kind");e.apply();ChteicoNotifications.cancelHunger(c);ChteicoNotifications.schedule(c);
     }
     /** Called when MainActivity is first created; the sleep/wake sequence runs at most once per day. */
     public static void markAppLaunch(Context c){

@@ -104,7 +104,7 @@ final class WebPageImporter {
         ReaderDiagnosticLog.event("WEB_IMPORT","START work="+key(normalized).substring(0,12));
         if(target.isFile()&&target.length()>0){target.setLastModified(System.currentTimeMillis());c.getSharedPreferences("web_pages_v200",0).edit().putString("source:"+uri,normalized).apply();ReaderDiagnosticLog.event("WEB_IMPORT","CACHE_HIT bytes="+target.length());return uri;}
         String title,html,cover;
-        try(Response r=HTTP.newCall(new Request.Builder().url(normalized).header("User-Agent","PROChitalka/1.11.202").build()).execute()){
+        try(Response r=HTTP.newCall(new Request.Builder().url(normalized).header("User-Agent","PROChitalka/1.11.203").build()).execute()){
             if(!r.isSuccessful())throw new IOException("HTTP "+r.code());ResponseBody body=r.body();if(body==null)throw new IOException("Нет содержимого");
             MediaType type=body.contentType();if(type!=null&&!type.subtype().contains("html"))throw new IOException("Ссылка ведёт не на HTML-страницу");
             Document doc;try(InputStream in=body.byteStream()){doc=Jsoup.parse(new ByteArrayInputStream(readBounded(in,MAX_HTML)),type==null||type.charset()==null?null:type.charset().name(),r.request().url().toString());}
@@ -119,6 +119,7 @@ final class WebPageImporter {
         if(!cover.isEmpty())try{try(Response response=HTTP.newCall(new Request.Builder().url(cover).build()).execute()){
             ResponseBody b=response.body();if(response.isSuccessful()&&b!=null&&b.contentType()!=null&&"image".equals(b.contentType().type())){
                 byte[] bytes=readBounded(b.byteStream(),2*1024*1024);try(FileOutputStream out=new FileOutputStream(CoverLoader.target(c,uri.toString()))){out.write(bytes);}
+                ReaderDiagnosticLog.event("WEB_COVER_LOADED","bytes="+bytes.length);
             }
         }}catch(Exception failure){ReaderDiagnosticLog.event("COVER","WARN WEB_COVER_FAILED type="+failure.getClass().getSimpleName());}
         ReaderDiagnosticLog.event("WEB_IMPORT","CACHE_CREATED bytes="+target.length());

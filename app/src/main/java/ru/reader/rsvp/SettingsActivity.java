@@ -153,6 +153,7 @@ public class SettingsActivity extends NavigationActivity {
         if(currentTab==3){drawOnlineSettings();return;}
         if(currentTab==4){drawChteicoSettings();return;}
         header("Кэш веб-страниц");
+        settingSwitch("Предлагать сохранение при выходе","web_save_prompt_enabled",true);
         settingSwitch("Автоматическая очистка","web_cache_auto",true);
         list.addView(action("Срок хранения: "+prefs.getInt("web_cache_days",7)+" дн.",()->new SwipeDialogs.Builder(this).setTitle("Срок хранения").setItems(new String[]{"1 день","3 дня","7 дней","30 дней"},(d,w)->{prefs.edit().putInt("web_cache_days",new int[]{1,3,7,30}[w]).apply();draw();}).show()));
         list.addView(action("Размер кэша: "+prefs.getInt("web_cache_mb",250)+" МБ",()->new SwipeDialogs.Builder(this).setTitle("Размер кэша").setItems(new String[]{"100 МБ","250 МБ","500 МБ","1 ГБ"},(d,w)->{prefs.edit().putInt("web_cache_mb",new int[]{100,250,500,1024}[w]).apply();draw();}).show()));
@@ -271,11 +272,11 @@ public class SettingsActivity extends NavigationActivity {
             TextView devTitle=text("Режим разработчика",17,true);devTexts.addView(devTitle);
             TextView devSub=text("Разблокировано! Вы нашли скрытые настройки Чтейцо.",12,false);devSub.setTextColor(0xff8c8073);devTexts.addView(devSub);
             devHeader.addView(devTexts,devTextsLp);devBox.addView(devHeader);
-            final int[] stageValues={ChteicoStore.EGG,ChteicoStore.CHICK,ChteicoStore.READER,ChteicoStore.ADULT};
-            final String[] stageLabels={"Чтейцо","Чтенчик","Чтенец","Чтун"};
+            final int[] stageValues={ChteicoStore.EGG,ChteicoStore.CHICK,ChteicoStore.READER,ChteicoStore.ADULT,ChteicoStore.DEAD};
+            final String[] stageLabels={"Чтейцо","Чтенчик","Чтенец","Чтун","Погиб"};
             final int[] branchValues={ChteicoStore.CLASSIC,ChteicoStore.SPEED,ChteicoStore.AUDIO};
             final String[] branchLabels={"Обычное чтение","Скорочтение","Аудиокниги"};
-            int stageIndex=Math.max(0,Math.min(stageValues.length-1,ChteicoStore.stage(this)));
+            int stageIndex=Math.max(0,Math.min(stageValues.length-1,ChteicoStore.visualStage(this)));
             int currentBranch=ChteicoStore.branch(this); if(currentBranch<ChteicoStore.CLASSIC||currentBranch>ChteicoStore.AUDIO)currentBranch=ChteicoStore.CLASSIC;
             int branchIndex=currentBranch==ChteicoStore.SPEED?1:currentBranch==ChteicoStore.AUDIO?2:0;
             View spaceTop=new View(this);devBox.addView(spaceTop,new LinearLayout.LayoutParams(-1,dp(10)));
@@ -294,9 +295,32 @@ public class SettingsActivity extends NavigationActivity {
             branchSpinner.setAdapter(branchAdapter);branchSpinner.setSelection(branchIndex,false);
             styleSpinner(branchSpinner);branchSpinner.setPadding(dp(12),0,dp(12),0);
             branchRow.addView(branchSpinner,new LinearLayout.LayoutParams(0,dp(50),1));devBox.addView(branchRow);
+            // Ignore initial/programmatic Spinner callbacks, including callbacks when leaving preview.
+            final int[] selectedStage={stageIndex},selectedBranch={branchIndex};
+            stageSpinner.setEnabled(!ChteicoStore.dead(this));
+            branchSpinner.setEnabled(!ChteicoStore.dead(this)&&!ChteicoStore.developerDeathPreview(this));
             final Runnable applyDeveloperChoice=()->{
-                int targetStage=stageValues[Math.max(0,Math.min(stageValues.length-1,stageSpinner.getSelectedItemPosition()))];
-                int targetBranch=branchValues[Math.max(0,Math.min(branchValues.length-1,branchSpinner.getSelectedItemPosition()))];
+                int nextStage=Math.max(0,Math.min(stageValues.length-1,stageSpinner.getSelectedItemPosition()));
+                int nextBranch=Math.max(0,Math.min(branchValues.length-1,branchSpinner.getSelectedItemPosition()));
+                if(nextStage==selectedStage[0]&&nextBranch==selectedBranch[0])return;
+                selectedStage[0]=nextStage;selectedBranch[0]=nextBranch;
+                if(ChteicoStore.dead(SettingsActivity.this))return;
+                int targetStage=stageValues[nextStage],targetBranch=branchValues[nextBranch];
+                if(targetStage==ChteicoStore.DEAD){
+                    ChteicoStore.setDeveloperDeathPreview(SettingsActivity.this,true);
+                    branchSpinner.setEnabled(false);
+                    return;
+                }
+                if(ChteicoStore.developerDeathPreview(SettingsActivity.this)){
+                    ChteicoStore.setDeveloperDeathPreview(SettingsActivity.this,false);
+                    selectedStage[0]=Math.max(0,Math.min(stageValues.length-1,ChteicoStore.stage(SettingsActivity.this)));
+                    int actualBranch=ChteicoStore.branch(SettingsActivity.this);
+                    selectedBranch[0]=actualBranch==ChteicoStore.SPEED?1:actualBranch==ChteicoStore.AUDIO?2:0;
+                    stageSpinner.setSelection(selectedStage[0],false);
+                    branchSpinner.setSelection(selectedBranch[0],false);
+                    branchSpinner.setEnabled(true);
+                    return;
+                }
                 if(targetStage!=ChteicoStore.stage(SettingsActivity.this) || (targetStage!=ChteicoStore.EGG && targetBranch!=ChteicoStore.branch(SettingsActivity.this))){
                     ChteicoStore.setDeveloperState(SettingsActivity.this,targetStage,targetBranch);
                 }
@@ -309,6 +333,9 @@ public class SettingsActivity extends NavigationActivity {
                 @Override public void onItemSelected(android.widget.AdapterView<?> parent,View view,int position,long id){applyDeveloperChoice.run();}
                 @Override public void onNothingSelected(android.widget.AdapterView<?> parent){}
             });
+            TextView deathPreviewHint=text("«Погиб» — только изображение. Для выхода выберите другой этап: вернётся настоящий этап питомца.",12,false);
+            deathPreviewHint.setTextColor(contrast(bg));deathPreviewHint.setPadding(0,dp(8),0,0);
+            devBox.addView(deathPreviewHint);
             View rewardsSpace=new View(this);devBox.addView(rewardsSpace,new LinearLayout.LayoutParams(-1,dp(12)));
             android.widget.Switch rewardsPreview=new android.widget.Switch(this);
             rewardsPreview.setText("Показать все награды (тест)");
@@ -338,17 +365,6 @@ public class SettingsActivity extends NavigationActivity {
                     }).show();
             }));
         }else list.addView(action("Имя питомца: "+ChteicoStore.petName(this),()->{}));
-        if(!ChteicoStore.dead(this)){
-        gap(16);header("Сброс и тестирование");
-        list.addView(action("Сбросить вариант развития",()->new SwipeDialogs.Builder(this)
-            .setTitle("Начать новую историю?")
-            .setMessage("Питомец вновь станет яйцом и сможет выбрать другой облик. Книжная статистика, библиотека и сохранённое имя останутся.")
-            .setNegativeButton("Отмена",null).setPositiveButton("Сбросить",(dialog,which)->{ChteicoStore.resetBranch(this);draw();}).show()));
-        gap(8);list.addView(action("Полностью сбросить Чтейцо",()->new SwipeDialogs.Builder(this)
-            .setTitle("Сбросить Чтейцо?")
-            .setMessage("Будут сброшены игровая стадия, имя и выбранная ветка питомца. Книжная статистика, заработанные награды, книги и позиции чтения останутся нетронутыми.")
-            .setNegativeButton("Отмена",null).setPositiveButton("Сбросить",(dialog,which)->{ChteicoStore.resetPet(this);draw();}).show()));
-        }
         // Notification controls live together in a dedicated card below rewards.
         gap(14);
         LinearLayout noticeBox=col();noticeBox.setBackground(rounded(cardColor(),16));
@@ -387,6 +403,17 @@ public class SettingsActivity extends NavigationActivity {
                 .setNegativeButton("Отмена",null)
                 .setPositiveButton("Сохранить",(d,w)->{game.edit().putInt("reminder_hour",picker.getHour()).apply();ChteicoNotifications.schedule(this);draw();}).show();
         }));
+        if(!ChteicoStore.dead(this)){
+            gap(16);
+            TextView resetPet=action("Полностью сбросить Чтейцо",R.drawable.ic_download_action_trash,()->new SwipeDialogs.Builder(this)
+                .setTitle("Сбросить Чтейцо?")
+                .setMessage("Будут сброшены игровая стадия, имя и выбранная ветка питомца. Книжная статистика, заработанные награды, книги и позиции чтения останутся нетронутыми.")
+                .setNegativeButton("Отмена",null).setPositiveButton("Сбросить",(dialog,which)->{ChteicoStore.resetPet(this);draw();}).show());
+            final int destructiveColor=0xffba4840;
+            resetPet.setTextColor(destructiveColor);
+            for(android.graphics.drawable.Drawable icon:resetPet.getCompoundDrawables())if(icon!=null)icon.mutate().setTint(destructiveColor);
+            list.addView(resetPet);
+        }
         gap(18);
     }
     void saveInactiveDays(EditText input){

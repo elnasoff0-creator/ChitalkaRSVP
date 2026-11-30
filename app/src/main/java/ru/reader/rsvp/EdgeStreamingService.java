@@ -1103,6 +1103,14 @@ public final class EdgeStreamingService extends Service {
         if(player!=null)player.prepareBook("edge:"+uri);
     }
     public boolean hasPendingBook(){return !pendingBookUri.isEmpty();}
+    void resetWebOpening(String uri){
+        if(uri.equals(pendingBookUri)){pendingBookWord=0;return;}
+        if(!uri.equals(bookUri))return;
+        if(player!=null&&("edge:"+uri).equals(player.currentBookId())&&player.currentStartWord()>=0){
+            player.pause();setAnchor(0,true);
+        }else if(deferredSelectedWord>=0||selectedSeekWord>=0){setAnchor(0,true);}
+        else setAnchor(0,false);
+    }
     public void setAnchor(int word,boolean selected){
         // An explicit replay always starts at the first word of its sentence.
         // The original tap can land anywhere inside the sentence.

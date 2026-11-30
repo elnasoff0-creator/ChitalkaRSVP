@@ -1,6 +1,7 @@
 package ru.reader.rsvp;
 
 import android.content.Context;
+import android.content.SharedPreferences;
 import android.os.Handler;
 import android.os.Looper;
 import android.util.AttributeSet;
@@ -15,6 +16,9 @@ public final class ChteicoPetView extends ImageView {
     private static final long FRAME_MS=630L;
     private final Handler handler=new Handler(Looper.getMainLooper());
     private boolean attached;
+    private final SharedPreferences.OnSharedPreferenceChangeListener previewListener=(prefs,key)->{
+        if(attached && ("dev_death_preview".equals(key)||"developer_unlocked".equals(key)))refresh();
+    };
     private boolean frameDown;
     private boolean sleeping;
     private boolean forceNightWhenSleeping;
@@ -22,7 +26,7 @@ public final class ChteicoPetView extends ImageView {
     public void setMiniEvolutionSizing(boolean enabled){miniEvolutionSizing=enabled;updateMiniInsets();}
     private void updateMiniInsets(){
         if(!miniEvolutionSizing||getWidth()==0||getHeight()==0)return;
-        int stage=ChteicoStore.stage(getContext());
+        int stage=ChteicoStore.visualStage(getContext());
         float scale=stage==ChteicoStore.EGG?.70f:stage==ChteicoStore.CHICK?.80f:stage==ChteicoStore.READER?.90f:1f;
         int horizontal=Math.round(getWidth()*(1f-scale)/2f);
         int vertical=Math.round(getHeight()*(1f-scale)/2f);
@@ -58,8 +62,8 @@ public final class ChteicoPetView extends ImageView {
     }
 
     private final Runnable cycle=new Runnable(){@Override public void run(){
-        if(!attached||sleeping||ChteicoStore.dead(getContext()))return;
-        int stage=ChteicoStore.stage(getContext());
+        if(!attached||sleeping||ChteicoStore.visualStage(getContext())==ChteicoStore.DEAD)return;
+        int stage=ChteicoStore.visualStage(getContext());
         int branch=ChteicoStore.branch(getContext());
         int units=ChteicoStore.eggUnits(getContext());
         if(stage!=shownStage || branch!=shownBranch || (stage==ChteicoStore.EGG&&units!=shownEggUnits)){
@@ -84,7 +88,7 @@ public final class ChteicoPetView extends ImageView {
     }
     private void showFrame(){
         applyThemeInk();
-        int stage=ChteicoStore.stage(getContext());
+        int stage=ChteicoStore.visualStage(getContext());
         int branch=ChteicoStore.branch(getContext());
         shownStage=stage;shownBranch=branch;
         updateMiniInsets();
@@ -122,7 +126,7 @@ public final class ChteicoPetView extends ImageView {
         sleeping=value;handler.removeCallbacks(cycle);
         animate().cancel();setScaleX(1f);setScaleY(1f);
         frameDown=value;showFrame();
-        if(attached&&!sleeping&&!ChteicoStore.dead(getContext()))handler.postDelayed(cycle,FRAME_MS);
+        if(attached&&!sleeping&&ChteicoStore.visualStage(getContext())!=ChteicoStore.DEAD)handler.postDelayed(cycle,FRAME_MS);
     }
     public void refresh(){
         handler.removeCallbacks(cycle);
@@ -130,14 +134,16 @@ public final class ChteicoPetView extends ImageView {
         shownStage=-1;shownBranch=-1;shownEggUnits=-1;
         animate().cancel();setScaleX(1f);setScaleY(1f);setRotation(0f);setTranslationY(0f);
         showFrame();
-        if(attached&&!sleeping&&!ChteicoStore.dead(getContext()))handler.postDelayed(cycle,FRAME_MS);
+        if(attached&&!sleeping&&ChteicoStore.visualStage(getContext())!=ChteicoStore.DEAD)handler.postDelayed(cycle,FRAME_MS);
     }
 
     @Override protected void onAttachedToWindow(){
-        super.onAttachedToWindow();attached=true;refresh();
+        super.onAttachedToWindow();attached=true;
+        ChteicoStore.prefs(getContext()).registerOnSharedPreferenceChangeListener(previewListener);refresh();
     }
     @Override protected void onDetachedFromWindow(){
-        attached=false;handler.removeCallbacksAndMessages(null);animate().cancel();
+        attached=false;ChteicoStore.prefs(getContext()).unregisterOnSharedPreferenceChangeListener(previewListener);
+        handler.removeCallbacksAndMessages(null);animate().cancel();
         super.onDetachedFromWindow();
     }
 }

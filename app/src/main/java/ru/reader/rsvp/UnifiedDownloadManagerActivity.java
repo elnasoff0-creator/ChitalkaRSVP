@@ -863,9 +863,12 @@ public final class UnifiedDownloadManagerActivity extends NavigationActivity {
             if(chapter<0&&"delete".equals(action))return false;
             if("delete".equals(action)){
                 if(chapter<0)return false;
-                if(!EdgeChapterArchive.deleteChapter(this,item.bookUri,item.title,chapter))return false;
-                EdgeFullBookStore.forgetChapter(this,item.bookUri,item.title,chapter);
-                EdgeChapterArchive.invalidate();return true;
+                final boolean[] removed={false};
+                DownloadOperationCoordinator.run(this,item,()->{
+                    if(!EdgeChapterArchive.deleteChapter(this,item.bookUri,item.title,chapter))return;
+                    EdgeFullBookStore.forgetChapter(this,item.bookUri,item.title,chapter);
+                    EdgeChapterArchive.invalidate();removed[0]=true;
+                });return removed[0];
             }
             main.post(()->enqueueEdge(item,chapter,false));return true;
         }
@@ -980,7 +983,7 @@ public final class UnifiedDownloadManagerActivity extends NavigationActivity {
         if(row==null)return;
         // A row restored from DownloadRowsSnapshot deliberately has source=null.
         // Menu creation must NEVER depend on a background reload or an active Edge Task.
-        PopupMenu menu=new PalettePopupMenu(this,anchor);
+        PopupMenu menu=new PalettePopupMenu(this,anchor).downloadIcons();
         menu.getMenu().add("В очередь / повторить").setOnMenuItemClickListener(m->{
             workerAction(()->{boolean ok=applyFileAction(row,"retry");return ok?"Задача добавлена":"Уже готово или выполняется";});return true;});
         if(row.percent==100){menu.getMenu().add("Открыть готовое").setOnMenuItemClickListener(m->{openFinishedFile(row);return true;});}

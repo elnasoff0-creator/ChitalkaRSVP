@@ -1427,11 +1427,12 @@ public class MainActivity extends NavigationActivity {
     private void openWebPage(String address){
         Toast.makeText(this,"Загружаем веб-страницу…",Toast.LENGTH_SHORT).show();
         new Thread(()->{try{
+            ReaderDiagnosticLog.event("WEB_OPEN_START","source=manual");
             Uri page=WebPageImporter.open(getApplicationContext(),address);
             BookLoader.Book parsed=BookLoader.load(getApplicationContext(),page);
             String resolvedTitle=WebPageImporter.resolveTitle(getApplicationContext(),page.toString());
             if(!resolvedTitle.isEmpty())parsed.title=resolvedTitle;
-            runOnUiThread(()->{if(!isFinishing()&&!isDestroyed()&&!WebPageImporter.source(this,page.toString()).isEmpty()){loadPrefs();if(!WebPageImporter.temporary(this,page.toString())&&meta(page.toString())==null){BookMeta m=new BookMeta();m.uri=page.toString();m.title=parsed.title;m.format="HTML";m.wordCount=ReadingWordMap.parse(parsed.text).size();library.add(0,m);saveAll();}openBook(page.toString(),false,true);}});
+            runOnUiThread(()->{if(!isFinishing()&&!isDestroyed()&&!WebPageImporter.source(this,page.toString()).isEmpty()){loadPrefs();if(!WebPageImporter.temporary(this,page.toString())&&meta(page.toString())==null){BookMeta m=new BookMeta();m.uri=page.toString();m.title=parsed.title;m.format="HTML";m.wordCount=ReadingWordMap.parse(parsed.text).size();library.add(0,m);saveAll();}openBook(page.toString(),true,true);}});
         }catch(Exception e){runOnUiThread(()->{if(!isFinishing()&&!isDestroyed())new SwipeDialogs.Builder(this).setTitle("Не удалось открыть веб-страницу").setMessage(String.valueOf(e.getMessage())).setNegativeButton("Закрыть",null).setPositiveButton("В браузере",(d,w)->openWebOriginal(address)).show();});}},"web-page-import").start();
     }
     private void openWebOriginal(String address){try{Uri uri=Uri.parse(address.trim());if(!"https".equalsIgnoreCase(uri.getScheme())&&!"http".equalsIgnoreCase(uri.getScheme()))return;startActivity(new Intent(Intent.ACTION_VIEW,uri));}catch(Exception e){importError(e);}}

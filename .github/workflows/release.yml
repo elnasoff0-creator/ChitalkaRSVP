@@ -60,6 +60,9 @@ jobs:
           bash qa/test_download_operation_201.sh
           bash qa/test_reader_log_feature.sh
           python3 qa/check_v202_contracts.py
+          python3 qa/check_v203_contracts.py
+          python3 qa/test_tts_foreground_resume_203.py
+          python3 qa/test_comic_first_frame_203.py
           python3 qa/check_v199_contracts.py
           python3 qa/check_drawable_duplicates_200.py
           bash qa/test_universal_media_200.sh
