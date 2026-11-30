@@ -1,0 +1,79 @@
+$ python3 qa/check_release_version_205.py
+PASS: v1.11.205-beta accepted in both stages
+PASS: v1.11.205 accepted in both stages
+PASS: v1.11.204-beta rejected in both stages
+PASS: v1.11.204-beta-hotfix rejected in both stages
+PASS: v1.11.205-beta-hotfix rejected in both stages
+PASS: v1.11.2050-beta rejected in both stages
+PASS: manifest, README, log version and unchanged timing map format
+
+EXIT=0
+
+$ bash qa/check_java_syntax.sh
+PASS: parsed 248 Java files (syntax only, no Android type checks)
+
+EXIT=0
+
+$ bash qa/test_reader_log_feature.sh
+PASS: local diagnostic log persists, redacts URLs, rotates, exports, clears
+PASS: settings, manifest, FileProvider, Edge event instrumentation, no READ_LOGS
+
+EXIT=0
+
+$ python3 qa/check_v190_contracts.py
+PASS: version 193, scrolling lifecycle, Android CSV SAF UI, SQLite migration, atomic import, CLEAN docs
+
+EXIT=0
+
+$ python3 qa/check_web_transfer_ui_193.py
+PASS: v193 toolbar, shared Wi-Fi download history, cancellation, help, SAF, browser IDs and CLEAN docs
+
+EXIT=0
+
+$ python3 qa/check_v192_contracts.py
+PASS: v192 Web Transfer lifecycle, browser UI, SAF, tabs, TTS word settings, clean docs and XML
+
+EXIT=0
+
+$ python3 qa/check_restore_settings_191.py
+PASS source integration: reading tab, position restoration, comic cancellation and logging
+
+EXIT=0
+
+$ python3 qa/check_v199_contracts.py
+PASS: v199 menu, vector XML, safe move order, fixed viewport, feeding wiring and resource duplicates (structural checks)
+
+EXIT=0
+
+$ python3 qa/check_v203_contracts.py
+PASS: v203 exact 11 XML, no retry resource, icon routing, comic ready/cancel wiring, web reset, prompt, version and clean README (structural)
+PASS: pet settings last reset action, common red trash and text, confirmation and existing death guard (structural)
+
+EXIT=0
+
+$ python3 qa/check_v202_contracts.py
+PASS: v202 structural contracts; runtime not implied
+
+EXIT=0
+
+$ python3 qa/check_v204_contracts.py
+PASS: failed-current playlist detaches; failed ahead leaves current (JVM player double)
+PASS: v204 structural contracts
+
+EXIT=0
+
+$ python3 qa/check_timing_hotfix_204.py
+PASS: guarded targeted repair, cache scan accounting, lexical diagnostics, SAF manifest commit ordering (structural checks)
+
+EXIT=0
+
+$ python3 qa/check_performance_hotfix_204.py
+PASS: background batched logging and timing probes, indexed lookup, exclusive repair publication, audio-first gating, background index serialization (structural)
+
+EXIT=0
+
+$ bash qa/test_tts_mapping_204.sh
+PASS: coverage excludes separators and ignored words, distinguishes grouped ranges, validates new/legacy timing, repairs raw metadata, stages/commits pair and rolls back interrupted publication
+PASS: compound, repeated first word, one/many ranges, accents, punctuation, regex/context/ignore, map compatibility and legacy cache (JVM, JSON double)
+
+EXIT=0

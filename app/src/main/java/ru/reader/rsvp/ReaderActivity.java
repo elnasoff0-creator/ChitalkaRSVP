@@ -49,6 +49,10 @@ public class ReaderActivity extends NavigationActivity {
     private boolean cachedTimingRepairChecked;
     private long lastTimingRepairProbe;
     private long cachedTimingSidecarLength=-1L,cachedTimingSidecarModified=-1L;
+    private long nextTimingProbeAt, timingProbeSerial,lastSlowTtsTick;
+    private java.io.File cachedTimingFile,probeTimingFile;
+    private String probeTimingKey="";
+    private int probeTimingRevision=Integer.MIN_VALUE;
     private final java.util.concurrent.ExecutorService timingReader=java.util.concurrent.Executors.newSingleThreadExecutor();
     private boolean toolbarExpanded=true;
     private FrameLayout sceneRoot,floatingPlayButton,rsvpPlayFrame;
@@ -188,9 +192,16 @@ public class ReaderActivity extends NavigationActivity {
     // Overlay controls replace the legacy immersive fullscreen preference entirely.
     private boolean normalChromeVisible=false;
     private final Runnable ttsUiTick=new Runnable(){@Override public void run(){
+        long scheduledAt=ttsTickDueAt;
         ttsTickQueued=false;ttsTickDueAt=0L;
         if(mode!=TTS||readerWasPaused)return;
+        long lateMs=scheduledAt>0L?Math.max(0L,SystemClock.uptimeMillis()-scheduledAt):0L;
+        long refreshStarted=SystemClock.elapsedRealtime();
         refreshTtsPosition();
+        long refreshElapsed=SystemClock.elapsedRealtime()-refreshStarted;
+        if(ReaderDiagnosticLog.detailedTts()&&(refreshElapsed>=24L||lateMs>=32L)&&refreshStarted-lastSlowTtsTick>=1000L){
+            lastSlowTtsTick=refreshStarted;ReaderDiagnosticLog.event("TTS_DETAIL","SLOW_UI_TICK elapsed_ms="+refreshElapsed+" late_ms="+lateMs);
+        }
         long next=ttsCurrentlyPlaying()?wordBoundaryRefreshDelay():(sleepTimerActive()?15000L:-1L);
         if(next>0)queueTtsUi(next);
     }};
@@ -2238,6 +2249,7 @@ public class ReaderActivity extends NavigationActivity {
             // Unchanged speech keys retain their cached MP3.
             ttsStreamer.refreshSelectedClip(selected);
             cachedTimingKey="";cachedTimingWords=java.util.Collections.emptyList();
+            ++timingProbeSerial;timingLoadingKey="";probeTimingKey="";nextTimingProbeAt=0L;
             if(ttsPendingPlay&&ttsPlayer!=null){
                 ttsPendingPlay=false;ttsStreamer.activatePreparedBook();
                 ttsPlayer.play();ttsStreamer.ensurePlaySelection();
@@ -2389,6 +2401,7 @@ public class ReaderActivity extends NavigationActivity {
         cancelTtsUi();ttsPendingPlay=false;pendingTtsWord=-1;
         speechPosition.reset();observedStreamSelectionSerial=-1L;
         cachedTimingKey="";timingLoadingKey="";cachedTimingAssessment=null;cachedTimingSpeech=null;
+        ++timingProbeSerial;nextTimingProbeAt=0L;cachedTimingFile=null;probeTimingFile=null;probeTimingKey="";
         cachedTimingSidecarLength=-1L;cachedTimingSidecarModified=-1L;
         cachedTimingWords=java.util.Collections.emptyList();lastTtsError="";
         if(ttsLocal){
@@ -2558,44 +2571,53 @@ public class ReaderActivity extends NavigationActivity {
             if(clip!=null&&ttsPlayer!=null&&(clip.key+":"+clip.start).equals(ttsPlayer.currentKey())){
                 String timingKey=clip.key+":"+clip.start;
                 java.util.List<EdgeWordTimings.Word> ticks;
-                if(clip.ready()){
-                    java.io.File sidecar=EdgeWordTimings.sidecar(clip.file);
-                    long sideLength=sidecar.isFile()?sidecar.length():0L;
-                    long sideModified=sidecar.isFile()?sidecar.lastModified():0L;
+                if(clip.file!=null){
                     int timingRevision=prefs.getInt("edge_dictionary_revision_v132",0);
-                    boolean changed=timingKey.equals(cachedTimingKey)
-                        &&(sideLength!=cachedTimingSidecarLength||sideModified!=cachedTimingSidecarModified||timingRevision!=cachedTimingRevision);
-                    if((!timingKey.equals(cachedTimingKey)||changed)&&!timingKey.equals(timingLoadingKey)){
+                    final java.io.File file=clip.file;
+                    boolean changed=!timingKey.equals(cachedTimingKey)||timingRevision!=cachedTimingRevision||!file.equals(cachedTimingFile);
+                    long now=SystemClock.elapsedRealtime();
+                    boolean newProbe=!timingKey.equals(probeTimingKey)||timingRevision!=probeTimingRevision||!file.equals(probeTimingFile);
+                    if((newProbe||now>=nextTimingProbeAt)&&timingLoadingKey.isEmpty()){
+                        probeTimingKey=timingKey;probeTimingRevision=timingRevision;probeTimingFile=file;
+                        nextTimingProbeAt=now+750L;
                         timingLoadingKey=timingKey;
-                        final long requestedLength=sideLength,requestedModified=sideModified;
-                        if(changed){cachedTimingWords=java.util.Collections.emptyList();ReaderDiagnosticLog.event("TTS_DETAIL","TIMING_CACHE_RELOAD start="+clip.start);}
-                        final java.io.File file=clip.file;
+                        final long serial=++timingProbeSerial;
+                        final long previousLength=cachedTimingSidecarLength,previousModified=cachedTimingSidecarModified;
                         final String spoken=clip.text;
-                        final EdgeSpeechTextTransform.Result speech=ttsStreamer.timingSpeech(clip);
+                        final EdgeSpeechTextTransform.Result speech=changed?ttsStreamer.timingSpeech(clip):cachedTimingSpeech;
                         final String requested=timingKey;
                         final String requestedBook=docUri;
                         timingReader.execute(()->{
-                            EdgeWordTimings.TimingRead timing=speech==null?new EdgeWordTimings.TimingRead(EdgeWordTimings.read(file,spoken),"legacy",false):speech.readTimings(file);
-                            java.util.List<EdgeWordTimings.Word> loaded=timing.words;
-                            ReaderDiagnosticLog.event("TTS_DETAIL","TIMING_CACHE_READ start="+clip.start+" status="+timing.status+" mapped="+loaded.size()+" revision="+timingRevision);
+                            try{
+                            java.io.File sidecar=EdgeWordTimings.sidecar(file);
+                            long requestedLength=sidecar.length(),requestedModified=sidecar.lastModified();
+                            EdgeWordTimings.TimingRead timing=null;
+                            if(changed||requestedLength!=previousLength||requestedModified!=previousModified){
+                                timing=speech==null?new EdgeWordTimings.TimingRead(EdgeWordTimings.read(file,spoken),"legacy",false):speech.readTimings(file);
+                                if(sidecar.length()!=requestedLength||sidecar.lastModified()!=requestedModified){
+                                    handler.post(()->{if(serial==timingProbeSerial){timingLoadingKey="";scheduleTtsUi();}});return;
+                                }
+                            }
+                            final EdgeWordTimings.TimingRead result=timing;
                             handler.post(()->{
-                                if(!requested.equals(timingLoadingKey))return;
+                                if(serial!=timingProbeSerial||!requested.equals(timingLoadingKey))return;
                                 timingLoadingKey="";
-                                if(isDestroyed()||ttsPlayer==null||!requestedBook.equals(docUri)||!("edge:"+requestedBook).equals(ttsPlayer.currentBookId())||!requested.equals(ttsPlayer.currentKey())||timingRevision!=prefs.getInt("edge_dictionary_revision_v132",0)){
-                                    ReaderDiagnosticLog.event("TTS_DETAIL","STALE_TIMING_REJECTED start="+clip.start);scheduleTtsUi();return;}
-                                java.io.File currentSide=EdgeWordTimings.sidecar(file);
-                                if(currentSide.length()!=requestedLength||currentSide.lastModified()!=requestedModified){scheduleTtsUi();return;}
+                                if(isDestroyed()||ttsPlayer==null||!requestedBook.equals(docUri)||!("edge:"+requestedBook).equals(ttsPlayer.currentBookId())||!requested.equals(ttsPlayer.currentKey())||timingRevision!=prefs.getInt("edge_dictionary_revision_v132",0)||!file.equals(clip.file)){
+                                    nextTimingProbeAt=0L;ReaderDiagnosticLog.event("TTS_DETAIL","STALE_TIMING_REJECTED start="+clip.start);scheduleTtsUi();return;}
+                                if(result==null)return;
+                                EdgeWordTimings.TimingRead timingResult=result;
+                                java.util.List<EdgeWordTimings.Word> loaded=timingResult.words;
+                                if(!changed)ReaderDiagnosticLog.event("TTS_DETAIL","TIMING_CACHE_RELOAD start="+clip.start);
+                                ReaderDiagnosticLog.event("TTS_DETAIL","TIMING_CACHE_READ start="+clip.start+" status="+timingResult.status+" mapped="+loaded.size()+" revision="+timingRevision);
                                 cachedTimingWords=loaded;
-                                cachedTimingAssessment=timing;cachedTimingSpeech=speech;
+                                cachedTimingAssessment=timingResult;cachedTimingSpeech=speech;
                                 cachedTimingRepairChecked=false;lastTimingRepairProbe=0L;
-                                cachedTimingKey=requested;cachedTimingRevision=timingRevision;
-                                java.io.File side=EdgeWordTimings.sidecar(file);
-                                cachedTimingSidecarLength=side.isFile()?side.length():0L;
-                                cachedTimingSidecarModified=side.isFile()?side.lastModified():0L;
-                                if(ttsStreamer!=null&&timing.coverage!=null&&timing.coverage.expected.length==clip.end-clip.start){
-                                    EdgeWordTimings.Coverage quality=timing.coverage;
+                                cachedTimingKey=requested;cachedTimingRevision=timingRevision;cachedTimingFile=file;
+                                cachedTimingSidecarLength=requestedLength;cachedTimingSidecarModified=requestedModified;
+                                if(ttsStreamer!=null&&timingResult.coverage!=null&&timingResult.coverage.expected.length==clip.end-clip.start){
+                                    EdgeWordTimings.Coverage quality=timingResult.coverage;
                                     if(ReaderDiagnosticLog.detailedTts()){
-                                        ReaderDiagnosticLog.event("TTS_DETAIL","TIMING_COVERAGE start="+clip.start+" status="+timing.status+" expected="+quality.spokenCount+" covered="+quality.coveredCount+" missing="+quality.missing+" raw="+timing.raw.size());
+                                        ReaderDiagnosticLog.event("TTS_DETAIL","TIMING_COVERAGE start="+clip.start+" status="+timingResult.status+" expected="+quality.spokenCount+" covered="+quality.coveredCount+" missing="+quality.missing+" raw="+timingResult.raw.size());
                                         int lastSentence=-1;
                                         for(int w=clip.start;w<clip.end&&w<words.length;w++){
                                             int relative=w-clip.start;
@@ -2607,10 +2629,10 @@ public class ReaderActivity extends NavigationActivity {
                                             }
                                         }
                                     }
-                                    if(timing.repairRequired()&&speech!=null)cachedTimingRepairChecked=ttsStreamer.requestTimingRepair(clip,file,speech,timing);
-                                }else if(timing.coverage!=null&&timing.coverage.expected.length!=clip.end-clip.start){
+                                    if(timingResult.repairRequired()&&speech!=null)cachedTimingRepairChecked=ttsStreamer.requestTimingRepair(clip,file,speech,timingResult);
+                                }else if(timingResult.coverage!=null&&timingResult.coverage.expected.length!=clip.end-clip.start){
                                     cachedTimingRepairChecked=true;
-                                    ReaderDiagnosticLog.event("TTS_DETAIL","TIMING_INDEX_MAP_MISMATCH start="+clip.start+" expected="+(clip.end-clip.start)+" source_tokens="+timing.coverage.expected.length);
+                                    ReaderDiagnosticLog.event("TTS_DETAIL","TIMING_INDEX_MAP_MISMATCH start="+clip.start+" expected="+(clip.end-clip.start)+" source_tokens="+timingResult.coverage.expected.length);
                                 }
                                 if(loaded.isEmpty()&&!requested.equals(lastMissingTimingKey)){
                                     lastMissingTimingKey=requested;
@@ -2618,6 +2640,10 @@ public class ReaderActivity extends NavigationActivity {
                                 }
                                 scheduleTtsUi();
                             });
+                            }catch(RuntimeException failure){
+                                handler.post(()->{if(serial==timingProbeSerial){timingLoadingKey="";nextTimingProbeAt=SystemClock.elapsedRealtime()+750L;
+                                    ReaderDiagnosticLog.event("TTS_DETAIL","TIMING_PROBE_FAILED type="+failure.getClass().getSimpleName());scheduleTtsUi();}});
+                            }
                         });
                     }
                     if(timingKey.equals(cachedTimingKey)&&!changed&&cachedTimingAssessment!=null&&
@@ -2626,7 +2652,7 @@ public class ReaderActivity extends NavigationActivity {
                         lastTimingRepairProbe=SystemClock.elapsedRealtime();
                         cachedTimingRepairChecked=ttsStreamer.requestTimingRepair(clip,clip.file,cachedTimingSpeech,cachedTimingAssessment);
                     }
-                    ticks=timingKey.equals(cachedTimingKey)&&!cachedTimingWords.isEmpty()
+                    ticks=!changed&&timingKey.equals(cachedTimingKey)&&!cachedTimingWords.isEmpty()
                         ?cachedTimingWords:ttsStreamer.liveWords(clip);
                 }else ticks=ttsStreamer.liveWords(clip);
                 int at=EdgeWordTimings.at(ticks,ttsPlayer.positionMs());

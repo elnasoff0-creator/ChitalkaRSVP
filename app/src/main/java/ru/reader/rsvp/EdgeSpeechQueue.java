@@ -14,7 +14,7 @@ import okhttp3.Response;
  * at most two speculative turns. No exponential rate-limit backoff.
  */
 final class EdgeSpeechQueue {
-    static final int PLAY=0,PREFETCH=1,BULK=2;
+    static final int PLAY=0,PREFETCH=1,BULK=2,REPAIR=3;
     static final int MAX_ACTIVE=4,MAX_PREFETCH=2;
     static final class Ticket {
         int priority;final long order;final Runnable run,cancel;
@@ -42,7 +42,12 @@ final class EdgeSpeechQueue {
         synchronized(EdgeSpeechQueue.class){
             t=new Ticket(priority,++order,run,onPreempt);pending.add(t);
             ReaderDiagnosticLog.event("QUEUE","enqueue priority="+priority+" pending="+pending.size()+" active="+active.size());
-            if(priority==PLAY&&active.size()>=MAX_ACTIVE){
+            if(priority<=PREFETCH){
+                Ticket repair=active.stream().filter(a->a.priority==REPAIR&&a.cancel!=null)
+                    .findFirst().orElse(null);
+                if(repair!=null)preempt=repair.cancel;
+            }
+            if(preempt==null&&priority==PLAY&&active.size()>=MAX_ACTIVE){
                 Ticket victim=active.stream().filter(a->a.priority>PLAY&&a.cancel!=null)
                     .max(Comparator.comparingInt(a->a.priority)).orElse(null);
                 if(victim!=null)preempt=victim.cancel;
@@ -99,7 +104,11 @@ final class EdgeSpeechQueue {
     /** A live foreground listen must not trigger a second, speculative WebSocket handshake.
      * Cached audio is unaffected. The next explicit Play can still create a connection. */
     private static boolean canRunBackground(Ticket t){
-        if(t.priority!=PREFETCH || !interactivePlayback)return true;
+        if(t.priority==REPAIR){
+            for(Ticket a:active)if(a.priority!=REPAIR)return false;
+            for(Ticket a:pending)if(!a.canceled&&a.priority<REPAIR&&(a.priority!=BULK||!interactivePlayback))return false;
+        }
+        if((t.priority!=PREFETCH&&t.priority!=REPAIR) || !interactivePlayback)return true;
         return EdgeWebSocketPool.hasIdleTransport();
     }
     private static Ticket nextEligible(){

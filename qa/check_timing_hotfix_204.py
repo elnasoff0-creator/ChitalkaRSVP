@@ -11,12 +11,13 @@ assert 'read.repairRequired()' in req
 assert 'read.coverage.expected.length!=clip.end-clip.start' in req
 assert 'EdgeTimingRepair.attempted(file,stamp)' in req
 assert 'serial!=timingRepairSerial' in req and 'generation!=DownloadOperationCoordinator.generation(id)' in req
-assert 'EdgeSpeechQueue.PREFETCH' in req
-assert 'work(io,uri' in req
+assert 'EdgeSpeechQueue.REPAIR' in req and 'player.repairHasHeadroom()' in req
+assert 'work(timingRepairIo,uri' in req
 publish=s.split('private void publishTimingRepair(',1)[1].split('private void scheduleRepairedFragment(',1)[0]
 assert publish.index('player.hasAudioKey(clip.key)')<publish.index('EdgeTimingRepair.publish(')
-assert 'DownloadOperationCoordinator.writing(id)' in publish
-assert 'synchronized(DownloadOperationCoordinator.class)' in publish
+assert 'DownloadOperationCoordinator.tryEnterExclusive(id)' in publish
+assert 'EdgeTimingRepair.reserve(audio)' in publish and 'timingRepairIo.execute' in publish
+assert 'DownloadOperationCoordinator.leaveExclusive(id)' in publish
 assert 'scheduleRepairedFragment(clip,audio)' in publish
 scan=s.split('private void scheduleDictionaryScan(',1)[1].split('private void',1)[0]
 assert 'if(old.isEmpty())uninitialized++;else changedKeys++' in scan
@@ -34,5 +35,5 @@ assert sa.index('writeManifest(ctx,chapter,index)')<sa.index('folder.findFile(ol
 assert 'EdgeTimingRepair.discard(old)' in source('EdgeFullBookService')
 assert 'EdgeTimingRepair.pending(target)&&!EdgeTimingRepair.recover(target)' in source('EdgeFullBookService')
 assert 'EdgeTimingRepair.discard(new File(current.mp3Folder()' in source('EdgeChapterDownloadsActivity')
-assert 'versionCode 20400' in (root/'app/build.gradle').read_text()
+assert 'versionCode 20500' in (root/'app/build.gradle').read_text()
 print('PASS: guarded targeted repair, cache scan accounting, lexical diagnostics, SAF manifest commit ordering (structural checks)')

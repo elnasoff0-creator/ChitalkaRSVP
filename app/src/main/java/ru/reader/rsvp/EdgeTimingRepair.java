@@ -12,6 +12,11 @@ import java.util.List;
  * A journal protects against a process dying between the two file renames. */
 final class EdgeTimingRepair {
     private EdgeTimingRepair(){}
+    private static final java.util.Set<String> publishing=java.util.Collections.newSetFromMap(new java.util.concurrent.ConcurrentHashMap<String,Boolean>());
+    static boolean publishing(File f){return f!=null&&publishing.contains(f.getAbsolutePath());}
+    static boolean reserve(File f){return publishing.add(f.getAbsolutePath());}
+    static void release(File f){publishing.remove(f.getAbsolutePath());}
+
     private static File sibling(File f,String suffix){return new File(f.getAbsolutePath()+".timing-repair."+suffix);}
     private static File stage(File f){return sibling(f,"part");}
     private static File backup(File f){return sibling(f,"bak");}

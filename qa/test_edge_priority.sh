@@ -41,6 +41,7 @@ public class TestEdgePriority {
         long latencyMs=(System.nanoTime()-start)/1000000;
         check(latencyMs<750,"tap blocked for "+latencyMs+"ms");
         EdgeSpeechQueue.release(play);
+        EdgeSpeechQueue.release(background[0]);
         // While interactive reading is active, explicit full-book synthesis must
         // wait for the user to pause or finish the current reading session.
         EdgeSpeechQueue.setInteractivePlayback(true);
@@ -60,6 +61,22 @@ public class TestEdgePriority {
         EdgeSpeechQueue.setInteractivePlayback(false); // schedules already queued work
         check(speculative.await(2,TimeUnit.SECONDS),"prefetch never resumed when a socket was available");
         EdgeSpeechQueue.release(ahead);
+        EdgeWebSocketPool.idle=true;EdgeSpeechQueue.setInteractivePlayback(true);
+        CountDownLatch ordinaryStarted=new CountDownLatch(1),repairStarted=new CountDownLatch(1);
+        EdgeSpeechQueue.Ticket ordinary=EdgeSpeechQueue.submit(EdgeSpeechQueue.PREFETCH,ordinaryStarted::countDown);
+        check(ordinaryStarted.await(2,TimeUnit.SECONDS),"ordinary prefetch not dispatched");
+        EdgeSpeechQueue.Ticket repair=EdgeSpeechQueue.submit(EdgeSpeechQueue.REPAIR,repairStarted::countDown);
+        check(!repairStarted.await(650,TimeUnit.MILLISECONDS),"repair competed with ordinary prefetch");
+        EdgeSpeechQueue.release(ordinary);
+        check(repairStarted.await(2,TimeUnit.SECONDS),"repair did not start after prefetch finished");
+        EdgeSpeechQueue.release(repair);
+        CountDownLatch optionalStarted=new CountDownLatch(1),optionalCancelled=new CountDownLatch(1),urgentStarted=new CountDownLatch(1);
+        EdgeSpeechQueue.Ticket[] optional=new EdgeSpeechQueue.Ticket[1];
+        optional[0]=EdgeSpeechQueue.submit(EdgeSpeechQueue.REPAIR,optionalStarted::countDown,()->{optionalCancelled.countDown();EdgeSpeechQueue.release(optional[0]);});
+        check(optionalStarted.await(2,TimeUnit.SECONDS),"optional repair not dispatched");
+        EdgeSpeechQueue.Ticket urgent=EdgeSpeechQueue.submit(EdgeSpeechQueue.PLAY,urgentStarted::countDown);
+        check(optionalCancelled.await(1,TimeUnit.SECONDS),"urgent play did not preempt optional repair");
+        check(urgentStarted.await(2,TimeUnit.SECONDS),"urgent play did not start");EdgeSpeechQueue.release(urgent);
         EdgeSpeechQueue.limited(null);
         long cooldown=EdgeSpeechQueue.remainingMs();
         check(cooldown>0&&cooldown<=500,"429 local 500ms pause is outside bounds: "+cooldown);

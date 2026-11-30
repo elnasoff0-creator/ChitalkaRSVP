@@ -61,6 +61,11 @@ public final class TestReaderDiagnosticLog {
    yes(initial.contains("resource=2"),"pool event not recorded");
    yes(!initial.contains("private.example.com"),"private URL leaked");
    yes(!initial.contains("SECRET_VALUE_123"),"authorization secret leaked");
+   ReaderDiagnosticLog.event("TEST","timer_flush_marker");
+   File live=new File(new File(root,"diagnostics"),"prochitalka_log_0.txt");
+   long until=System.nanoTime()+TimeUnit.SECONDS.toNanos(3);
+   while(!Files.readString(live.toPath()).contains("timer_flush_marker")&&System.nanoTime()<until)Thread.sleep(25);
+   yes(Files.readString(live.toPath()).contains("timer_flush_marker"),"partial batch not periodically flushed");
    // Bounded files, old events rotated, export includes both files in order.
    String payload="x".repeat(230);
    for(int i=0;i<10000;i++)ReaderDiagnosticLog.event("TEST","index="+i+" "+payload);
@@ -77,12 +82,17 @@ public final class TestReaderDiagnosticLog {
    yes(output.contains("index=9999"),"export missing final events");
    yes(output.indexOf("index=9999")<output.indexOf("index=9998"),"export order");
    yes(end.indexOf("index=9999")<end.indexOf("index=9998"),"snapshot order");
-   yes(exported[0].getName().startsWith("PROChitalka-v1.11.204-log-"),"dated export");
+   yes(exported[0].getName().startsWith("PROChitalka-v1.11.205-log-"),"dated export");
    yes(old.isFile(),"rotation did not happen");
    CountDownLatch cleared=new CountDownLatch(1);
    ReaderDiagnosticLog.clear(cleared::countDown);
    yes(cleared.await(10,TimeUnit.SECONDS),"clear callback missing");
    yes(!cur.exists()&&!old.exists()&&!exported[0].exists(),"clear left log files");
+   ReaderDiagnosticLog.event("TEST","before_clear_barrier");
+   CountDownLatch barrier=new CountDownLatch(1);ReaderDiagnosticLog.clear(barrier::countDown);
+   ReaderDiagnosticLog.event("TEST","after_clear_barrier");
+   yes(barrier.await(10,TimeUnit.SECONDS),"clear barrier missing");
+   String newer=snapshot();yes(newer.contains("after_clear_barrier")&&!newer.contains("before_clear_barrier"),"batch crossed clear barrier");
    System.out.println("PASS: local diagnostic log persists, redacts URLs, rotates, exports, clears");
  }
 }

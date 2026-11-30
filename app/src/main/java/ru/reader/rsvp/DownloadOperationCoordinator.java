@@ -11,18 +11,32 @@ import java.util.HashSet;
 final class DownloadOperationCoordinator {
     private static final HashMap<String,Integer> writers=new HashMap<>();
     private static final HashSet<String> blocked=new HashSet<>();
+    private static final HashSet<String> exclusive=new HashSet<>();
     private static final HashMap<String,Long> generations=new HashMap<>();
     static synchronized long generation(String id){return generations.getOrDefault(id,0L);}
     static Runnable task(String id,Runnable work){
         final String taskId=java.util.UUID.randomUUID().toString().substring(0,8);
         final long epoch; synchronized(DownloadOperationCoordinator.class){if(blocked(id))return ()->{};epoch=generation(id);}
-        return ()->{synchronized(DownloadOperationCoordinator.class){if(epoch!=generation(id)||!enter(id))return;}
+        return ()->{synchronized(DownloadOperationCoordinator.class){if(epoch!=generation(id)||!enter(id))return;if(epoch!=generation(id)){leave(id);return;}}
             ReaderDiagnosticLog.event("TASK","START task="+taskId+" work="+token(id));try{work.run();}finally{leave(id);ReaderDiagnosticLog.event("TASK","END task="+taskId+" work="+token(id));}};
     }
     static String token(String id){return Integer.toHexString(id==null?0:id.hashCode());}
     interface Operation {void run() throws Exception;}
     static synchronized boolean blocked(String id){return blocked.contains(id);}
-    static synchronized boolean enter(String id){if(blocked.contains(id))return false;writers.put(id,writers.getOrDefault(id,0)+1);return true;}
+    /** Only worker threads call enter. Wait releases the monitor; UI generation
+     * checks and unrelated works remain independent of disk I/O. */
+    static synchronized boolean enter(String id){
+        while(exclusive.contains(id)&&!blocked.contains(id)){
+            try{DownloadOperationCoordinator.class.wait();}catch(InterruptedException e){Thread.currentThread().interrupt();return false;}
+        }
+        if(blocked.contains(id))return false;writers.put(id,writers.getOrDefault(id,0)+1);return true;
+    }
+    static synchronized boolean tryEnterExclusive(String id){
+        if(blocked.contains(id)||writing(id)||exclusive.contains(id))return false;
+        exclusive.add(id);writers.put(id,1);return true;
+    }
+    static synchronized void leaveExclusive(String id){exclusive.remove(id);leave(id);}
+
     static synchronized void leave(String id){int n=writers.getOrDefault(id,1)-1;if(n<=0)writers.remove(id);else writers.put(id,n);DownloadOperationCoordinator.class.notifyAll();}
     static synchronized boolean writing(String id){return writers.getOrDefault(id,0)>0;}
     private static synchronized void await(String id)throws Exception{

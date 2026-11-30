@@ -43,6 +43,16 @@ public class Test {
   DownloadOperationCoordinator.task(i.id,()->staleRan.set(true)).run();if(!staleRan.get())throw new AssertionError("new task rejected");
   try{DownloadOperationCoordinator.run(c,i,()->{throw new java.io.IOException("test");});throw new AssertionError();}catch(java.io.IOException expected){}
   if(DownloadOperationCoordinator.blocked(i.id))throw new AssertionError("lock leaked");
+  if(!DownloadOperationCoordinator.tryEnterExclusive("repair"))throw new AssertionError("exclusive failed");
+  CountDownLatch waiting=new CountDownLatch(1),entered=new CountDownLatch(1);
+  Thread competing=new Thread(()->{waiting.countDown();if(DownloadOperationCoordinator.enter("repair")){entered.countDown();DownloadOperationCoordinator.leave("repair");}});
+  competing.setDaemon(true);competing.start();waiting.await();
+  if(entered.await(100,TimeUnit.MILLISECONDS))throw new AssertionError("writer crossed exclusive commit");
+  if(!DownloadOperationCoordinator.enter("other"))throw new AssertionError("other book blocked");DownloadOperationCoordinator.leave("other");
+  if(DownloadOperationCoordinator.tryEnterExclusive("repair"))throw new AssertionError("double exclusive");
+  DownloadOperationCoordinator.leaveExclusive("repair");
+  if(!entered.await(2,TimeUnit.SECONDS))throw new AssertionError("writer not released");competing.join();
+  System.out.println("PASS: exclusive repair isolates writers and releases waiters");
   System.out.println("PASS: per-job write barrier, waits for writer, isolated jobs, duplicate mutation rejected, unlock on exception (provider stubs)");
  }
 }

@@ -356,6 +356,15 @@ public final class EdgePlaybackService extends Service {
     }
     /** Protect both cached and live tracks with the same audio key, including
      * identical text used at another source index. */
+    /** Repair is optional: require a cached contiguous successor and at least
+     * eight seconds buffered at the actual playback speed. */
+    boolean repairHasHeadroom(){
+        int i=trackIndex();
+        if(player==null||!requestedPlay||!player.isPlaying()||i<0||i+1>=tracks.size())return false;
+        Track current=tracks.get(i),next=tracks.get(i+1);
+        return next.file!=null&&current.end==next.start&&
+            player.getTotalBufferedDuration()>=8000L*Math.max(1f,playbackSpeed);
+    }
     boolean hasAudioKey(String key){
         if(key==null||key.isEmpty())return false;
         for(Track track:tracks)if(track.key.startsWith(key+":"))return true;
@@ -543,7 +552,7 @@ public final class EdgePlaybackService extends Service {
      * position rather than being appended behind later, already downloaded clips.
      */
     public void appendReady(String key,int start,int end,File file) {
-        if (key==null || file==null || !file.isFile()) return;
+        if (key==null || file==null || EdgeTimingRepair.publishing(file) || !file.isFile()) return;
         for (Track t:tracks) if (t.key.equals(key)) return;
         ReaderDiagnosticLog.event("CACHE","cache_hit playable_mp3 start="+start+" end="+end+" bytes="+file.length());
         int oldCount = tracks.size();
