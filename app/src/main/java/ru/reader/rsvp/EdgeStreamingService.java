@@ -1622,7 +1622,7 @@ public final class EdgeStreamingService extends Service {
                                     final File saveDir=directory;
                                     final BookChapterIndex saveChapters=chapters;
                                     final ArrayList<Integer> saveOffsets=new ArrayList<>(offsets);
-                                    if(saveDir!=null&&!WebPageImporter.temporary(this,saveUri))work(chapterWriter,saveUri,()->{
+                                    if(saveDir!=null&&!WebPageImporter.temporary(EdgeStreamingService.this,saveUri))work(chapterWriter,saveUri,()->{
                                         EdgeChapterArchive.publishFragments(getApplicationContext(),
                                             saveUri,saveTitle,saveDir,pending,saveChapters,saveOffsets);
                                     });

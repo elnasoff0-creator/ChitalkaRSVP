@@ -37,3 +37,9 @@ RanobeLIB: сначала проверенное удаление файлов, 
 - README.md очищен от истории релизов. Актуальные возможности веб-импорта, диагностики, добавления произведений и питомца включены в основной раздел возможностей.
 - Код Android-приложения, ресурсы, GitHub Actions, versionName и versionCode не менялись.
 
+## Java compilation hotfix
+
+- Исправлена ошибка Android javac в `EdgeStreamingService.java:1625`: внутри анонимного `EdgeTtsClient.Callback` и вложенных lambda передаётся `EdgeStreamingService.this` вместо `this` в `WebPageImporter.temporary(Context, String)`.
+- Сохранена проверка временной веб-страницы перед публикацией аудиофрагментов.
+- В `qa/check_v202_contracts.py` добавлен регрессионный контроль квалифицированного receiver.
+- Версия 1.11.202-beta / 20200, README и предыдущий CI hotfix сохранены.

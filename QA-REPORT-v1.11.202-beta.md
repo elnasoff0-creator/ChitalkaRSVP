@@ -53,3 +53,22 @@
 
 Весь набор регрессий повторно не запускался. Полная Android-компиляция и тесты на устройстве не выполнялись; GitHub Actions должен пройти следующие этапы. Прежние ограничения реализации v202 сохраняются.
 
+## Java compilation hotfix — дополнительная проверка
+
+GitHub Actions дошёл до `:app:compileReleaseJavaWithJavac`, но компилятор отклонил передачу `this` из анонимного `Callback` как `Context` в строке 1625 `EdgeStreamingService.java`. В исходнике исправлен только receiver на `EdgeStreamingService.this`.
+
+Локальные проверки после исправления (JDK 21):
+
+- Изолированная модель Service/Context/Callback с двумя вложенными lambda, javac `--release 17`: исправленное выражение из исходника компилируется; прежнее `this` отклоняется с несовместимыми типами. Использованы заглушки, не Android SDK.
+- `bash qa/check_java_syntax.sh` — PASS (247 Java-файлов, только синтаксис).
+- `python3 qa/check_v202_contracts.py` — PASS, добавлена проверка исправленного вызова.
+- `bash qa/check_reader_methods.sh` — PASS.
+- `bash qa/test_edge_startup_188.sh` — PASS.
+- `bash qa/test_edge_fits_198.sh` — PASS.
+- `bash qa/test_download_operation_201.sh` — PASS (заглушки провайдеров).
+- `python3 qa/check_v201_contracts.py` — PASS.
+- `python3 qa/check_drawable_duplicates_200.py` — PASS.
+- `bash qa/test_edge_reuse_pool.sh` — PASS.
+- `bash qa/test_reader_log_feature.sh` — PASS.
+
+Полный регрессионный набор не перезапускался. Android SDK и Gradle отсутствуют в локальной среде: `assembleRelease` и работа на устройстве ещё не подтверждены. Предыдущие ограничения релиза сохраняются.
