@@ -137,18 +137,35 @@ final class EdgeSpeechTextTransform {
             // Unmodified speech retains every previously saved MP3 key.
             return EdgeAudioManager.key(original.equals(spoken)?original:original+"\u0000"+spoken,voice,rate);
         }
+        String mapHash(){
+            // Same audio can have a different source map even if the spoken text is identical.
+            StringBuilder id=new StringBuilder("v204|");
+            for(int i=0;i<from.length;i++)id.append(from[i]).append(':').append(to[i]).append(';');
+            return EdgeWordTimings.hash(id.toString());
+        }
         java.util.List<EdgeWordTimings.Word> aligned(java.util.List<EdgeWordTimings.Boundary> boundaries){
-            java.util.List<EdgeWordTimings.Word> spokenWords=EdgeWordTimings.align(spoken,boundaries);
+            return mapWords(EdgeWordTimings.align(spoken,boundaries));
+        }
+        private java.util.List<EdgeWordTimings.Word> mapWords(java.util.List<EdgeWordTimings.Word> spokenWords){
             ArrayList<EdgeWordTimings.Word> mapped=new ArrayList<>();
-            int previousEnd=0;
+            int previousFrom=-1;
             for(EdgeWordTimings.Word word:spokenWords){
                 if(word.from<0||word.to>from.length||word.from>=word.to)continue;
-                int sourceFrom=from[word.from],sourceTo=to[word.to-1];
-                if(sourceFrom<previousEnd||sourceTo<=sourceFrom||sourceTo>original.length())continue;
+                int sourceFrom=Integer.MAX_VALUE,sourceTo=-1;
+                for(int i=word.from;i<word.to;i++){sourceFrom=Math.min(sourceFrom,from[i]);sourceTo=Math.max(sourceTo,to[i]);}
+                if(sourceFrom<previousFrom||sourceTo<=sourceFrom||sourceTo>original.length())continue;
                 mapped.add(new EdgeWordTimings.Word(word.startMs,word.durationMs,sourceFrom,sourceTo));
-                previousEnd=sourceTo;
+                previousFrom=sourceFrom; // Multiple spoken pieces can belong to one original range.
             }
             return mapped;
+        }
+        void storeTimings(java.io.File audio,java.util.List<EdgeWordTimings.Boundary> boundaries){
+            java.util.List<EdgeWordTimings.Word> spokenWords=EdgeWordTimings.align(spoken,boundaries);
+            EdgeWordTimings.storeMapped(audio,original,mapWords(spokenWords),EdgeWordTimings.hash(spoken),mapHash(),spokenWords);
+        }
+        EdgeWordTimings.TimingRead readTimings(java.io.File audio){
+            EdgeWordTimings.TimingRead read=EdgeWordTimings.readMapped(audio,original,EdgeWordTimings.hash(spoken),mapHash(),spoken.length());
+            return read.remap?new EdgeWordTimings.TimingRead(mapWords(read.words),read.status,false):read;
         }
     }
     private static final class Buffer {

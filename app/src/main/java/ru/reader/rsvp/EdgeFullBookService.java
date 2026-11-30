@@ -333,11 +333,11 @@ public final class EdgeFullBookService extends Service {
                                 }
                                 if(target.exists()&&!EdgeFullBookStore.ready(target)&&!target.delete())
                                     throw new Exception("Не удалось заменить повреждённый MP3");
-                                if(!target.exists()&&!tmp.renameTo(target))throw new Exception("Не удалось сохранить MP3");
+                                boolean published=!target.exists();
+                                if(published&&!tmp.renameTo(target))throw new Exception("Не удалось сохранить MP3");
                                 saved=EdgeFullBookStore.ready(target);
                                 if(saved){
-                                    EdgeWordTimings.storeAligned(target,o.getString("text"),
-                                        result.transformation.aligned(result.boundaries));
+                                    if(published)result.transformation.storeTimings(target,result.boundaries);
                                     saved=readyClip(target);
                                     if(saved)EdgeAudioManager.invalidate(job.mp3Folder());
                                     else problem="Не удалось сохранить разметку WordBoundary";

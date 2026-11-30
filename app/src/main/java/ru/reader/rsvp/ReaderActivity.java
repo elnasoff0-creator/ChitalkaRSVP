@@ -38,6 +38,10 @@ public class ReaderActivity extends NavigationActivity {
     private int pendingTtsWord=-1;
     private boolean resetWebSpeechOnBind=false;
     private String cachedTimingKey="",lastTtsError="";
+    private int lastLoggedHighlight=-1;
+    private int cachedTimingRevision=Integer.MIN_VALUE;
+    private long highlightDurationMs=-1L;
+    private boolean initialSpeechCatchUp;
     private java.util.List<EdgeWordTimings.Word> cachedTimingWords=java.util.Collections.emptyList();
     private String timingLoadingKey="",lastMissingTimingKey="";
     private long cachedTimingSidecarLength=-1L,cachedTimingSidecarModified=-1L;
@@ -114,6 +118,8 @@ public class ReaderActivity extends NavigationActivity {
             ttsPlayer.prepareBook("edge:"+docUri);ttsPlayer.restoreSharedSleepTimer();
             ttsPlayer.setAutoContinue(true);ttsPlayer.setPlaybackSpeed(Math.min(5f,TtsWpm.rate(ReaderActivity.this)));
             ttsPlayer.addListener(ttsPlayerListener);
+            if(initialSpeechCatchUp&&ttsPlayer.playRequested()&&("edge:"+docUri).equals(ttsPlayer.currentBookId()))
+                resumeTtsFollowEpoch=viewportNavigationEpoch;
             if(ttsPendingPlay&&ttsStreamer!=null){
                 ttsPendingPlay=false;ttsStreamer.activatePreparedBook();
                 ttsPlayer.play();ttsStreamer.ensurePlaySelection();
@@ -132,14 +138,16 @@ public class ReaderActivity extends NavigationActivity {
             // Binding and entering TTS are not manual sentence jumps.
             if(resetWebSpeechOnBind){resetWebSpeechOnBind=false;ttsStreamer.resetWebOpening(docUri);}
             else if(pendingTtsWord>=0)ttsStreamer.setAnchor(pendingTtsWord,true);
-            else ttsStreamer.setAnchor(index,false);
+            else if(!ttsStreamer.hasPendingBook()&&ttsPlayer!=null&&ttsPlayer.playRequested()&&("edge:"+docUri).equals(ttsPlayer.currentBookId())){
+                resumeTtsFollowEpoch=viewportNavigationEpoch;
+                ReaderDiagnosticLog.event("TTS_SCROLL","FOREGROUND_CATCH_UP_ARMED recreated=true word="+index);
+            }else ttsStreamer.setAnchor(index,false);
             ttsStreamer.setActive(true);
             observedStreamSelectionSerial=ttsStreamer.selectionSerial();
             if(ttsPendingPlay&&ttsPlayer!=null){
                 ttsPendingPlay=false;ttsStreamer.activatePreparedBook();
                 ttsPlayer.play();ttsStreamer.ensurePlaySelection();
-            }else if(ttsPlayer!=null&&ttsPlayer.playRequested()
-                    &&("edge:"+docUri).equals(ttsPlayer.currentBookId()))ttsStreamer.ensurePlaySelection();
+            }
         }
         @Override public void onServiceDisconnected(ComponentName name){ttsStreamer=null;}
     };
@@ -185,7 +193,7 @@ public class ReaderActivity extends NavigationActivity {
     /** Poll near the next WordBoundary rather than skipping short words on a 180ms timer.
      * Never change the audio clock or its position: visual refresh is read-only. */
     private long wordBoundaryRefreshDelay(){
-        if(ttsLocal||backupTtsForThisBook()||ttsPlayer==null||ttsStreamer==null)return 75L;
+        if(ttsLocal||backupTtsForThisBook()||ttsPlayer==null||ttsStreamer==null)return 20L;
         EdgeStreamingService.Clip clip=ttsStreamer.currentClip();
         if(clip==null)return 95L;
         java.util.List<EdgeWordTimings.Word> wordsForClip=
@@ -197,7 +205,7 @@ public class ReaderActivity extends NavigationActivity {
             if(wordsForClip.get(mid).startMs<=at)low=mid+1;else high=mid;
         }
         long next=low<wordsForClip.size()?wordsForClip.get(low).startMs:-1L;
-        return WordBoundaryRefresh.nextDelayMs(at,next,TtsWpm.rate(this));
+        return WordBoundaryRefresh.nextDelayMs(at,next,ttsPlayer.playbackSpeed());
     }
     private void queueTtsUi(long delay){
         if(mode!=TTS||readerWasPaused)return;
@@ -1264,14 +1272,19 @@ public class ReaderActivity extends NavigationActivity {
                     if(ttsWordHighlightEnabled){
                     ReaderWordHighlightSpan word=new ReaderWordHighlightSpan(ttsWordHighlightColor,ttsWordHighlightOpacity);
                     span(word,from,to);
+                    if(ReaderDiagnosticLog.detailedTts()&&lastLoggedHighlight!=first){
+                        lastLoggedHighlight=first;
+                        ReaderDiagnosticLog.event("TTS_DETAIL","HIGHLIGHT_APPLIED word="+first+" first="+(ttsSentenceIndex.beginning(first)==first)+" duration_ms="+highlightDurationMs);
+                    }
                     // A 70ms opacity transition softens the edge without delaying
                     // the WordBoundary or shifting the caret/scroll position.
                     boolean motionAllowed=android.os.Build.VERSION.SDK_INT<26
                         ||android.animation.ValueAnimator.areAnimatorsEnabled();
-                    if(motionAllowed&&TtsWpm.rate(ReaderActivity.this)<3f){
+                    if(motionAllowed&&TtsWpm.rate(ReaderActivity.this)<3f
+                            &&highlightDurationMs>=140L&&ttsSentenceIndex.beginning(first)!=first){
                         word.setOpacity(.63f);
                         wordFade=android.animation.ValueAnimator.ofFloat(.63f,1f);
-                        wordFade.setDuration(70L);
+                        wordFade.setDuration(Math.min(70L,highlightDurationMs/3L));
                         wordFade.addUpdateListener(a->{
                             word.setOpacity((Float)a.getAnimatedValue());
                             value.invalidate();
@@ -1399,6 +1412,9 @@ public class ReaderActivity extends NavigationActivity {
         int current=chunks.chunkForWord(index),old=chunks.chunkForWord(previousWord);
         chunkAdapter.updateVisible(old);
         if(old!=current)chunkAdapter.updateVisible(current);
+        if(mode==TTS&&ReaderDiagnosticLog.detailedTts()&&previousWord!=index&&textList!=null&&
+                textList.findViewHolderForAdapterPosition(current+1)==null)
+            ReaderDiagnosticLog.event("TTS_DETAIL","HIGHLIGHT_ROW_UNAVAILABLE word="+index+" first="+(ttsSentenceIndex.beginning(index)==index));
         lastHighlightedChunk=current;
     }
     private void updateModeUI(){
@@ -2296,7 +2312,7 @@ public class ReaderActivity extends NavigationActivity {
                 viewportNavigationEpoch++;
                 actualChapters=parsedChapters==null?BookChapterIndex.empty():parsedChapters;
                 chapters=parsedChapters!=null&&parsedChapters.size()>0?parsedChapters:BookChapterIndex.empty();
-                ttsParts=session.speechSegments;ttsSentenceIndex=session.sentenceIndex;docUri=uri.toString();
+                ttsParts=session.speechSegments;ttsSentenceIndex=session.sentenceIndex;docUri=uri.toString();lastLoggedHighlight=-1;
                 bookmarkItems=ReaderBookmarks.list(this,docUri);
                 prefs.edit().putString("book_title:"+docUri,title)
                     .putString("book_author:"+docUri,author)
@@ -2313,6 +2329,9 @@ public class ReaderActivity extends NavigationActivity {
                 chteicoInitialIndex=index;chteicoLastWordIndex=index;chteicoReadingSeconds=0;chteicoTouch();
                 ChteicoStore.openBook(this,docUri,mode);
                 draw();saveLight(true);
+                initialSpeechCatchUp=mode==TTS&&!reset;
+                if(initialSpeechCatchUp&&ttsLocal){AudioPlaybackService local=AudioPlaybackService.instance;
+                    if(local!=null&&local.isTtsMode()&&!local.isPaused()&&docUri.equals(local.getTtsBookUri()))resumeTtsFollowEpoch=viewportNavigationEpoch;}
                 if(sceneRoot!=null)sceneRoot.post(()->ReaderDiagnosticLog.event("READER_STARTUP",
                     "first_reader_frame_ms="+(SystemClock.elapsedRealtime()-requestAt)));
                 // Do not contact Edge merely because a book was opened in a non-TTS
@@ -2503,6 +2522,7 @@ public class ReaderActivity extends NavigationActivity {
         if(mode!=TTS||readerWasPaused||words.length==0)return;
         syncExternalTtsSelection();
         int actual=-1;
+        highlightDurationMs=-1L;
         boolean precisePosition=false;
         boolean backupActive=backupTtsForThisBook();
         if(ttsLocal||backupActive){
@@ -2532,22 +2552,41 @@ public class ReaderActivity extends NavigationActivity {
                     java.io.File sidecar=EdgeWordTimings.sidecar(clip.file);
                     long sideLength=sidecar.isFile()?sidecar.length():0L;
                     long sideModified=sidecar.isFile()?sidecar.lastModified():0L;
-                    boolean changed=timingKey.equals(cachedTimingKey)&&cachedTimingWords.isEmpty()
-                        &&(sideLength!=cachedTimingSidecarLength||sideModified!=cachedTimingSidecarModified);
+                    int timingRevision=prefs.getInt("edge_dictionary_revision_v132",0);
+                    boolean changed=timingKey.equals(cachedTimingKey)
+                        &&(sideLength!=cachedTimingSidecarLength||sideModified!=cachedTimingSidecarModified||timingRevision!=cachedTimingRevision);
                     if((!timingKey.equals(cachedTimingKey)||changed)&&!timingKey.equals(timingLoadingKey)){
                         timingLoadingKey=timingKey;
+                        final long requestedLength=sideLength,requestedModified=sideModified;
+                        if(changed){cachedTimingWords=java.util.Collections.emptyList();ReaderDiagnosticLog.event("TTS_DETAIL","TIMING_CACHE_RELOAD start="+clip.start);}
                         final java.io.File file=clip.file;
                         final String spoken=clip.text;
+                        final EdgeSpeechTextTransform.Result speech=ttsStreamer.timingSpeech(clip);
                         final String requested=timingKey;
+                        final String requestedBook=docUri;
                         timingReader.execute(()->{
-                            java.util.List<EdgeWordTimings.Word> loaded=EdgeWordTimings.read(file,spoken);
+                            EdgeWordTimings.TimingRead timing=speech==null?new EdgeWordTimings.TimingRead(EdgeWordTimings.read(file,spoken),"legacy",false):speech.readTimings(file);
+                            java.util.List<EdgeWordTimings.Word> loaded=timing.words;
+                            ReaderDiagnosticLog.event("TTS_DETAIL","TIMING_CACHE_READ start="+clip.start+" status="+timing.status+" mapped="+loaded.size()+" revision="+timingRevision);
                             handler.post(()->{
                                 if(!requested.equals(timingLoadingKey))return;
-                                timingLoadingKey="";cachedTimingWords=loaded;
-                                cachedTimingKey=requested;
+                                timingLoadingKey="";
+                                if(isDestroyed()||ttsPlayer==null||!requestedBook.equals(docUri)||!("edge:"+requestedBook).equals(ttsPlayer.currentBookId())||!requested.equals(ttsPlayer.currentKey())||timingRevision!=prefs.getInt("edge_dictionary_revision_v132",0)){
+                                    ReaderDiagnosticLog.event("TTS_DETAIL","STALE_TIMING_REJECTED start="+clip.start);scheduleTtsUi();return;}
+                                java.io.File currentSide=EdgeWordTimings.sidecar(file);
+                                if(currentSide.length()!=requestedLength||currentSide.lastModified()!=requestedModified){scheduleTtsUi();return;}
+                                cachedTimingWords=loaded;
+                                cachedTimingKey=requested;cachedTimingRevision=timingRevision;
                                 java.io.File side=EdgeWordTimings.sidecar(file);
                                 cachedTimingSidecarLength=side.isFile()?side.length():0L;
                                 cachedTimingSidecarModified=side.isFile()?side.lastModified():0L;
+                                if(ReaderDiagnosticLog.detailedTts()&&ttsStreamer!=null){
+                                    int base=ttsStreamer.charForWord(clip.start);
+                                    java.util.HashSet<Integer> covered=new java.util.HashSet<>();
+                                    for(EdgeWordTimings.Word mark:loaded)covered.add(map.atCharacter(base+mark.from));
+                                    for(int w=clip.start;w<clip.end&&w<words.length;w++)if(ttsSentenceIndex.beginning(w)==w)
+                                        ReaderDiagnosticLog.event("TTS_DETAIL","SENTENCE_FIRST_WORD word="+w+" timing="+covered.contains(w)+" clip="+clip.start);
+                                }
                                 if(loaded.isEmpty()&&!requested.equals(lastMissingTimingKey)){
                                     lastMissingTimingKey=requested;
                                     ReaderDiagnosticLog.event("HIGHLIGHT","WORD_TIMINGS_EMPTY clip="+requested);
@@ -2561,7 +2600,9 @@ public class ReaderActivity extends NavigationActivity {
                 }else ticks=ttsStreamer.liveWords(clip);
                 int at=EdgeWordTimings.at(ticks,ttsPlayer.positionMs());
                 if(at>=0){
-                    actual=map.atCharacter(ttsStreamer.charForWord(clip.start)+ticks.get(at).from);
+                    EdgeWordTimings.Word mark=ticks.get(at);
+                    actual=map.atCharacter(ttsStreamer.charForWord(clip.start)+mark.from);
+                    highlightDurationMs=(long)(mark.durationMs/Math.max(.35f,ttsPlayer.playbackSpeed()));
                     precisePosition=true;
                 }
                 else if(ticks.isEmpty()&&ttsPlayer.isPlaying())
@@ -2590,6 +2631,11 @@ public class ReaderActivity extends NavigationActivity {
                 " actual="+actual+" selected="+pendingTtsWord);
         }
         actual=checked;
+        if(ReaderDiagnosticLog.detailedTts()&&actual>=0&&actual!=index&&precisePosition){
+            ReaderDiagnosticLog.event("TTS_DETAIL","WORD_BOUNDARY_MAPPED word="+actual+" pos_ms="+audibleMs+" first="+(ttsSentenceIndex.beginning(actual)==actual));
+            if(active&&actual>index+1&&actual-index<=50&&!awaitingTtsResumeFollow()&&pendingTtsWord<0)
+                ReaderDiagnosticLog.event("TTS_DETAIL","HIGHLIGHT_INDEX_GAP from="+index+" to="+actual+" pos_ms="+audibleMs);
+        }
         if(pendingTtsWord>=0&&!speechPosition.pending()){
             ReaderDiagnosticLog.event("NAVIGATION","PENDING_SELECTION_CONFIRMED word="+actual);
             pendingTtsWord=-1;

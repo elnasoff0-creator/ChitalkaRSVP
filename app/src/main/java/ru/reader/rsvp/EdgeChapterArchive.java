@@ -629,7 +629,8 @@ final class EdgeChapterArchive {
                                 JSONArray w=boundary.optJSONArray(k);if(w!=null&&w.length()==4)
                                     words.add(new EdgeWordTimings.Word(w.optLong(0),w.optLong(1),w.optInt(2),w.optInt(3)));
                             }
-                            EdgeWordTimings.storeAligned(file,row.optString("text",""),words);
+                            if(!present||!EdgeWordTimings.sidecar(file).isFile())
+                                EdgeWordTimings.storeAligned(file,row.optString("text",""),words);
                         }
                         restored++;
                     }

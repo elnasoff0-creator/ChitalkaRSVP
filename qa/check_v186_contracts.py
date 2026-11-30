@@ -31,7 +31,7 @@ assert 'renderedAnnotations!=annotationPaintVersion' in reader
 assert 'wordBoundaryRefreshDelay()' in reader
 assert 'WordBoundaryRefresh.nextDelayMs(' in reader
 assert 'ReaderWordHighlightSpan' in reader
-assert 'wordFade.setDuration(70L)' in reader
+assert 'wordFade.setDuration(Math.min(70L,highlightDurationMs/3L))' in reader
 assert 'speechPosition.accept(' in reader
 assert 'selectionDragging||selectionFrom>=0)return;' in reader
 assert 'viewportNavigationEpoch++' in reader

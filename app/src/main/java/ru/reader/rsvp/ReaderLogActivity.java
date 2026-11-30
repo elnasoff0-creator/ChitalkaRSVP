@@ -37,6 +37,9 @@ public final class ReaderLogActivity extends NavigationActivity {
         ImageView drawer=image(R.drawable.ic_menu_lines,foreground);drawer.setPadding(dp(8),dp(8),dp(8),dp(8));drawer.setContentDescription("Меню");drawer.setOnClickListener(v->UniversalDrawer.show(this));title.addView(drawer,new LinearLayout.LayoutParams(dp(42),dp(48)));
         TextView heading=label("Лог-файл ПРОЧиталки",20);heading.setTypeface(null,Typeface.BOLD);title.addView(heading,new LinearLayout.LayoutParams(0,-2,1));base.addView(title);
         LinearLayout actions=new LinearLayout(this);addAction(actions,"Обновить",R.drawable.ic_log_refresh,false,this::refresh);addAction(actions,"Поделиться",R.drawable.ic_log_share,false,this::share);addAction(actions,"Очистить",R.drawable.ic_download_action_trash,true,this::askClear);base.addView(actions);
+        Switch detail=new Switch(this);detail.setText("Подробная диагностика TTS");detail.setTextColor(foreground);
+        detail.setChecked(ReaderDiagnosticLog.detailedTts());detail.setOnCheckedChangeListener((v,enabled)->ReaderDiagnosticLog.setDetailedTts(this,enabled));
+        base.addView(detail);
         search=new EditText(this);search.setSingleLine(true);search.setTextSize(15);search.setTextColor(foreground);search.setHintTextColor(UiColorScheme.muted(this));search.setHint("Поиск по журналу...");GradientDrawable field=shape(background,20);field.setStroke(dp(1),UiColorScheme.blend(background,foreground,.18f));search.setBackground(field);search.setPadding(dp(16),0,dp(16),0);
         LinearLayout.LayoutParams searchLp=new LinearLayout.LayoutParams(-1,dp(46));searchLp.setMargins(0,dp(12),0,dp(8));base.addView(search,searchLp);
         search.addTextChangedListener(new TextWatcher(){public void beforeTextChanged(CharSequence s,int a,int c,int f){}public void onTextChanged(CharSequence s,int a,int before,int count){applyFilter(true);}public void afterTextChanged(Editable e){}});

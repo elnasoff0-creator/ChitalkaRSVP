@@ -11,6 +11,11 @@ public class Context {
  public Context(java.io.File root){this.root=root;}
  public Context getApplicationContext(){return this;}
  public java.io.File getFilesDir(){return root;}
+ private final Pref prefs=new Pref();
+ public Pref getSharedPreferences(String name,int mode){return prefs;}
+ public static class Pref {boolean enabled;public boolean getBoolean(String k,boolean fallback){return enabled;}
+ public Pref edit(){return this;}public Pref putBoolean(String key,boolean val){enabled=val;return this;}public void apply(){}}
+
 }
 JAVA
 cat > "$TMP/src/android/os/Looper.java" <<'JAVA'
@@ -41,7 +46,13 @@ public final class TestReaderDiagnosticLog {
  }
  public static void main(String[] args)throws Exception {
    File root=Files.createTempDirectory("prochitalka_log_test").toFile();
-   ReaderDiagnosticLog.init(new Context(root));
+   Context context=new Context(root);ReaderDiagnosticLog.init(context);
+   ReaderDiagnosticLog.event("TTS_DETAIL","DETAIL_OFF_TEST");
+   yes(!snapshot().contains("DETAIL_OFF_TEST"),"detail must be opt-in");
+   ReaderDiagnosticLog.setDetailedTts(context,true);
+   ReaderDiagnosticLog.event("TTS_DETAIL","DETAIL_ON_TEST");
+   yes(snapshot().contains("DETAIL_ON_TEST"),"detail not recorded");
+   ReaderDiagnosticLog.setDetailedTts(context,false);
    ReaderDiagnosticLog.event("EDGE","HTTP 429 status=429 url=https://private.example.com/?secret=xxx");
    ReaderDiagnosticLog.event("POOL","resource=2 reused=true");
    ReaderDiagnosticLog.event("SECURITY","Authorization: Bearer SECRET_VALUE_123");
@@ -66,7 +77,7 @@ public final class TestReaderDiagnosticLog {
    yes(output.contains("index=9999"),"export missing final events");
    yes(output.indexOf("index=9999")<output.indexOf("index=9998"),"export order");
    yes(end.indexOf("index=9999")<end.indexOf("index=9998"),"snapshot order");
-   yes(exported[0].getName().startsWith("PROChitalka-v1.11.203-log-"),"dated export");
+   yes(exported[0].getName().startsWith("PROChitalka-v1.11.204-log-"),"dated export");
    yes(old.isFile(),"rotation did not happen");
    CountDownLatch cleared=new CountDownLatch(1);
    ReaderDiagnosticLog.clear(cleared::countDown);

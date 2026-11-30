@@ -320,13 +320,23 @@ public final class EdgeStreamingService extends Service {
     }
     public final class LocalBinder extends Binder { public EdgeStreamingService getService(){return EdgeStreamingService.this;} }
     private final IBinder binder=new LocalBinder();
+    private long playlistEpoch;
     private final EdgePlaybackService.Listener listener=new EdgePlaybackService.Listener(){
         @Override public void onTrackChanged(int start,int end,String key,boolean completedPrevious){
-            main.post(()->{if(!bookReady||player==null||!key.equals(player.currentKey()))return;
+            final long eventEpoch=playlistEpoch;
+            main.post(()->{if(eventEpoch!=playlistEpoch||!bookReady||player==null||!key.equals(player.currentKey())){ReaderDiagnosticLog.event("TTS_DETAIL","STALE_CALLBACK_REJECTED start="+start);return;}
                 // A delayed transition from the old playlist must not undo a tap.
                 if(selectedSeekWord>=0 && clipAt(selectedSeekWord)!=null &&
                         start!=clipAt(selectedSeekWord).start)return;
-                if(completedPrevious)for(Clip c:archive)if(c.end==start)c.played=true;
+                if(completedPrevious){
+                    Clip previous=clipAt(anchorWord);
+                    if(previous!=null&&start!=previous.end&&start!=previous.start){
+                        ReaderDiagnosticLog.event("PLAYER","AUDIO_RANGE_GAP_PREVENTED expected="+previous.end+" actual="+start);
+                        playlistEpoch++;anchorWord=previous.end;
+                        player.clearTracksForSelection();player.play();pump();return;
+                    }
+                    for(Clip c:archive)if(c.end==start)c.played=true;
+                }
                 selectedOverrides.removeIf(c->start>=c.end);
                 if(key.equals(replayTrackKey) && replayStartWord>=start && replayStartWord<end){
                     anchorWord=replayStartWord; // The clip's earlier sentences are not the selection.
@@ -342,11 +352,13 @@ public final class EdgeStreamingService extends Service {
         /** A playlist without an attached next item reaches STATE_ENDED.
          * An idempotent coordinator handles both callback and lost-callback recovery. */
         @Override public void onTrackFinished(int start,int end,String key){
-            main.post(()->advanceAfterTrack(start,end,key,"media3"));
+            final long eventEpoch=playlistEpoch;
+            main.post(()->{if(eventEpoch==playlistEpoch)advanceAfterTrack(start,end,key,"media3");});
         }
         @Override public void onTrackPlaybackError(int start,int end,String key,
                 boolean cachedFile,String errorCode){
-            main.post(()->recoverFailedTrack(start,end,key,cachedFile,errorCode));
+            final long eventEpoch=playlistEpoch;
+            main.post(()->{if(eventEpoch==playlistEpoch&&player!=null&&key.equals(player.currentKey()))recoverFailedTrack(start,end,key,cachedFile,errorCode);});
         }
         @Override public void onPlaybackStateChanged(){main.post(()->{
             interactiveListening=active && player!=null && player.playRequested();
@@ -424,7 +436,7 @@ public final class EdgeStreamingService extends Service {
                 if(live.buffer!=null)live.buffer.fail(new java.io.IOException("Edge playback source failed"));
                 if(live.request!=null)live.request.cancel();
             }
-            player.evictFailedLive(key);
+            playlistEpoch++;player.evictFailedLive(key);
             clip.failures++;
             if(clip.failures>1){
                 clip.awaitingUserRetry=true;
@@ -677,7 +689,7 @@ public final class EdgeStreamingService extends Service {
         }
         // Flush the previous book's pending index before switching its directory.
         main.removeCallbacks(saveIndex);persistNow();
-        cancelLiveExcept(null);liveJobs.clear();bookUri=uri;bookReady=false;anchorWord=Math.max(0,initialWord);
+        playlistEpoch++;cancelLiveExcept(null);liveJobs.clear();bookUri=uri;bookReady=false;anchorWord=Math.max(0,initialWord);
         loadingBook=true;partialGroups=false;lastHttp429=false;final long loadGeneration=++bookLoadGeneration;
         dictionaryGeneration.incrementAndGet();previousChaptersPending=false;
         invalidateSpeech();trackReadyLoggedAt=-1L;restoreStartedAt=SystemClock.elapsedRealtime();
@@ -811,7 +823,7 @@ public final class EdgeStreamingService extends Service {
         if(base==null || anchorWord<=base.start)return;
         int relative=charForWord(anchorWord)-charForWord(base.start);
         if(base.ready() && EdgeSentenceSeek.at(relative,base.text,
-                EdgeWordTimings.read(base.file,base.text))>=0){
+                speechFor(base).readTimings(base.file).words)>=0){
             selectedSeekWord=anchorWord;
             return;
         }
@@ -868,6 +880,7 @@ public final class EdgeStreamingService extends Service {
         Clip current=bookReady?clipAt(Math.max(0,spoken)):null;
         String oldKey=current==null?"":current.key;
         speechOptions=updated;speechRevision=requested;
+        ReaderDiagnosticLog.event("TTS_DETAIL","TTS_DICTIONARY_REVISION revision="+updated.revision);
         preparedSpeech.clear();
         if(current!=null)prepareClip(current);
         boolean affected=current!=null&&!oldKey.equals(current.key);
@@ -880,7 +893,7 @@ public final class EdgeStreamingService extends Service {
             cancelLiveExcept(null);
             liveJobs.clear();
             selectedOverrides.clear();selectedSeekWord=-1;
-            if(player!=null)player.clearTracksForSelection();
+            playlistEpoch++;if(player!=null)player.clearTracksForSelection();
             anchorWord=Math.max(0,spoken);
             if(bookReady){
                 setAnchor(anchorWord,true);
@@ -1055,7 +1068,7 @@ public final class EdgeStreamingService extends Service {
         if(clip!=null&&player!=null){
             File source=player.currentTrackFile();
             java.util.List<EdgeWordTimings.Word> timing=source!=null&&source.isFile()
-                ?EdgeWordTimings.read(source,clip.text):liveWords(clip);
+                ?speechFor(clip).readTimings(source).words:liveWords(clip);
             long ms=player.positionMs();int mark=EdgeWordTimings.at(timing,ms);
             if(mark<0)for(int j=timing.size()-1;j>=0;j--)
                 if(timing.get(j).startMs<=ms){mark=j;break;}
@@ -1116,7 +1129,7 @@ public final class EdgeStreamingService extends Service {
         // The original tap can land anywhere inside the sentence.
         if(selected && bookReady && sentenceIndex.size()>0)
             word=sentenceIndex.beginning(Math.max(0,word));
-        if(selected){selectionSerial++;lastSelectedWord=Math.max(0,word);}
+        if(selected){playlistEpoch++;selectionSerial++;lastSelectedWord=Math.max(0,word);}
         if(!pendingBookUri.isEmpty()){
             pendingBookWord=Math.max(0,word);return;
         }
@@ -1128,7 +1141,9 @@ public final class EdgeStreamingService extends Service {
         int requested=Math.max(0,Math.min(offsets.size()-1,word));
         if(selected){sentenceHistory.manuallySelect(requested);
             ReaderDiagnosticLog.event("NAVIGATION","PLAY_TARGET selected_word="+requested+" source=manual");}
-        if(!selected){anchorWord=requested;persist();pump();return;}
+        if(!selected){
+            if(player!=null&&player.playRequested()&&("edge:"+bookUri).equals(player.currentBookId())&&player.currentStartWord()>=0){pump();return;}
+            anchorWord=requested;persist();pump();return;}
         Clip base=baseClipAt(requested);
         if(base==null){
             if(partialGroups){
@@ -1157,7 +1172,7 @@ public final class EdgeStreamingService extends Service {
         Clip target=base;
         int relative=charForWord(requested)-charForWord(base.start);
         long position=base.ready()?
-            EdgeSentenceSeek.at(relative,base.text,EdgeWordTimings.read(base.file,base.text)):-1L;
+            EdgeSentenceSeek.at(relative,base.text,speechFor(base).readTimings(base.file).words):-1L;
         boolean exactLive=requested==base.start&&liveFor(base)!=null;
         if(position<0&&!exactLive){
             // Full sentences only, with a low-latency soft byte/character target.
@@ -1266,7 +1281,7 @@ public final class EdgeStreamingService extends Service {
                 // Position is armed *before* appendReady can call Media3.play().
                 if(selectedSeekWord>=0){
                     int relative=charForWord(selectedSeekWord)-charForWord(current.start);
-                    long ms=EdgeSentenceSeek.at(relative,current.text,EdgeWordTimings.read(current.file,current.text));
+                    long ms=EdgeSentenceSeek.at(relative,current.text,speechFor(current).readTimings(current.file).words);
                     // No matching boundary in a multi-sentence cached group:
                     // never replay that group's beginning or its second word.
                     // setAnchor() should already have selected an exact-sentence
@@ -1291,7 +1306,8 @@ public final class EdgeStreamingService extends Service {
             // Attach the following cached/live source as soon as first bytes
             // exist, even if the currently playing MP3 is still a live source.
             // Never skip an unprepared current clip to append a later one.
-            if(player.hasTrack(current.key+":"+current.start) && ahead!=null){
+            if(player.hasTrack(current.key+":"+current.start) && ahead!=null
+                    &&(current.ready()||(waiting!=null&&waiting.networkDone&&!waiting.networkFailed))){
                 if(ahead.ready()){
                     addTrack(ahead);
                 }else{
@@ -1376,7 +1392,7 @@ public final class EdgeStreamingService extends Service {
             commitAllowed.set(false);
             lazyCommitPermits.remove(identity);
             ReaderDiagnosticLog.event("EDGE_STARTUP","SAF_RESTORE_TIMEOUT elapsed_ms="+
-                (SystemClock.elapsedRealtime()-restoreCallAt)+" foreground="+foreground);
+                (SystemClock.elapsedRealtime()-restoreCallAt)+" foreground="+foreground+" start="+clip.start);
             ReaderDiagnosticLog.event("PLAYER","TRANSITION_STALLED saf_restore_timeout start="+clip.start);
             // The attempted key remains recorded; a second SAF read is not
             // started while the first provider call is still pending.
@@ -1516,6 +1532,8 @@ public final class EdgeStreamingService extends Service {
                 }
                 @Override public void metadata(List<EdgeWordTimings.Boundary> marks){
                     job.timings=job.speech.aligned(marks);
+                    if(ReaderDiagnosticLog.detailedTts())ReaderDiagnosticLog.event("TTS_DETAIL","WORD_BOUNDARY_RECEIVED start="+clip.start+" raw="+marks.size()+" mapped="+job.timings.size());
+                    main.post(()->{if(job.bookId.equals(bookUri)&&liveJobs.get(job.fileId)==job)changed();});
                 }
                 @Override public void finished(byte[] mp3,int parts,String problem){
                     finished(mp3,parts,problem,Collections.emptyList());
@@ -1537,8 +1555,11 @@ public final class EdgeStreamingService extends Service {
                         if(job.buffer!=null)job.buffer.fail(new java.io.IOException(problem));
                         main.post(()->{
                             if(!liveJobs.remove(job.fileId,job))return;
-                            if(player!=null && job.buffer!=null)
+                            if(player!=null && job.buffer!=null){
+                                if(diagnosticKey.equals(player.currentKey())){playlistEpoch++;
+                                    ReaderDiagnosticLog.event("PLAYER","AUDIO_RANGE_GAP_PREVENTED start="+clip.start+" end="+clip.end);}
                                 player.evictFailedLive(diagnosticKey);
+                            }
                             if(!job.bookId.equals(bookUri)||!clip.key.equals(job.speech.cacheKey(voice(),rate())))return;
                             clip.failures++;
                             clip.awaitingUserRetry=!problem.contains("прерван ради активного чтения");
@@ -1570,16 +1591,17 @@ public final class EdgeStreamingService extends Service {
                                 // Let the first foreground selection retry, not speculative work.
                                 clip.retryAt=Math.max(clip.retryAt,SystemClock.elapsedRealtime()+500L);
                             }
-                            long retryDelay=limited?Math.max(500L,EdgeSpeechQueue.remainingMs()):900L;
+                            long retryDelay=limited?Math.max(1000L,EdgeSpeechQueue.remainingMs()):900L;
                             // Do not wait indefinitely in a buffering state for long server limits.
                             boolean retryNow=!hardLimitExceeded&&clip.failures==1&&active&&player!=null&&
                                 player.playRequested()&&(!limited||retryDelay<=30000L)&&
                                 !problem.contains("прерван ради активного чтения")&&
                                 (anchorWord>=clip.start&&anchorWord<clip.end);
                             if(retryNow){
-                                ReaderDiagnosticLog.event("EDGE","EDGE_RETRY_SCHEDULED attempt=2");
+                                ReaderDiagnosticLog.event("EDGE","EDGE_RETRY_SCHEDULED attempt=2 delay_ms="+retryDelay);
+                                final long retryEpoch=playlistEpoch;
                                 main.postDelayed(()->{
-                                    if(destroyed||!active||player==null||!player.playRequested()||
+                                    if(retryEpoch!=playlistEpoch||destroyed||!active||player==null||!player.playRequested()||
                                         !bookUri.equals(job.bookId)||clip.ready()||
                                         clip!=clipAt(anchorWord)||anchorWord<clip.start||anchorWord>=clip.end)return;
                                     clip.awaitingUserRetry=false;clip.retryAt=0;
@@ -1601,7 +1623,7 @@ public final class EdgeStreamingService extends Service {
                         File saved=null;String failed=null;
                         try{saved=EdgeSpeechFiles.saveMapped(job.folder,
                             job.speech.cacheKey(voiceNameAtRequest,rateAtRequest),clip.text,
-                            mp3,metadata,job.speech.aligned(metadata));
+                            mp3,metadata,job.speech.aligned(metadata),file->job.speech.storeTimings(file,metadata));
                             if(saved!=null)EdgeAudioManager.invalidate(job.folder);}
                         catch(Exception e){failed=e.getMessage();}
                         final File ready=saved;final String cacheError=failed;
@@ -1684,6 +1706,10 @@ public final class EdgeStreamingService extends Service {
         });
     }
     /** Word timings become available with the committed MP3 sidecar. */
+    EdgeSpeechTextTransform.Result timingSpeech(Clip c){
+        // Use the immutable synthesis snapshot for a live clip.
+        LiveJob job=liveFor(c);return job!=null?job.speech:speechOptions==null?null:speechOptions.apply(c.text);
+    }
     public List<EdgeWordTimings.Word> liveWords(Clip c){
         LiveJob j=liveFor(c);
         return j==null?Collections.emptyList():j.timings;

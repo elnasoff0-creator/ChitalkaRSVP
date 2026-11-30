@@ -6,10 +6,10 @@ package ru.reader.rsvp;
 final class WordBoundaryRefresh {
     private WordBoundaryRefresh() {}
     static long nextDelayMs(long audioPositionMs,long nextBoundaryMs,float audioSpeed){
-        if(nextBoundaryMs<0)return 90L;
+        if(nextBoundaryMs<0)return 60L;
         float speed=Math.max(0.35f,Math.min(5f,audioSpeed));
         long until=Math.max(0L,nextBoundaryMs-audioPositionMs);
         long wait=(long)Math.ceil(until/speed)-5L;
-        return Math.max(20L,Math.min(95L,wait));
+        return Math.max(8L,Math.min(65L,wait));
     }
 }

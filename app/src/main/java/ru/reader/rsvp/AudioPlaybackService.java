@@ -111,25 +111,34 @@ public class AudioPlaybackService extends Service implements TextToSpeech.OnInit
     private long pendingLocalSeek=0;
     private int requestedLocalChar=-1;
     private final HashSet<Integer> localPending=new HashSet<>();
+    private static final class LocalSynthesis {
+        final EdgeSpeechTextTransform.Result speech; final File file;
+        LocalSynthesis(EdgeSpeechTextTransform.Result speech,File file){this.speech=speech;this.file=file;}
+    }
+    private final java.util.concurrent.ConcurrentHashMap<String,LocalSynthesis> localSnapshots=new java.util.concurrent.ConcurrentHashMap<>();
+    private File localAudibleFile;
     private void releaseLocalAudio(){
         if(ttsAudio!=null){try{ttsAudio.stop();ttsAudio.reset();ttsAudio.release();}catch(Exception ignored){}ttsAudio=null;}
-        localPlayingIndex=-1;
+        localPlayingIndex=-1;localAudibleFile=null;
     }
-    private void resetLocalSession(){localGeneration++;localPending.clear();localWordFrames.clear();localSampleRates.clear();releaseLocalAudio();}
+    private void resetLocalSession(){localGeneration++;localPending.clear();localSnapshots.clear();localWordFrames.clear();localSampleRates.clear();releaseLocalAudio();}
     private EdgeSpeechTextTransform.Result localSpeech(int index){
         return EdgeDictionaryStore.get(this).options().apply(chunks.get(index));
     }
-    private java.io.File localFile(int index){
+    private java.io.File localFile(int index){return localFile(localSpeech(index));}
+    private java.io.File localFile(EdgeSpeechTextTransform.Result speech){
         String engine=fallbackSession ? fallbackEngineInUse
             : getSharedPreferences("reader",0).getString("tts_engine","");
         String voice=fallbackSession ? "" : getSharedPreferences("reader",0).getString("tts_voice","");
-        return LocalTtsCache.file(this,currentBook,engine,voice,localSpeech(index).spoken);
+        return LocalTtsCache.file(this,currentBook,engine,voice,speech.original.equals(speech.spoken)?speech.spoken:
+            speech.spoken+"\u0000"+speech.original+"\u0000"+speech.mapHash());
     }
     private void synthesizeLocal(int index){
         if(tts==null||!ttsReady||index<0||index>=chunks.size()||localPending.contains(index))return;
-        String spoken=localSpeech(index).spoken;
+        EdgeSpeechTextTransform.Result speech=localSpeech(index);
+        String spoken=speech.spoken;
         if(spoken.trim().isEmpty())return;
-        java.io.File f=localFile(index);
+        java.io.File f=localFile(speech);
         if(f.isFile()&&f.length()>256)return;
         localPending.add(index);
         java.io.File pending=new java.io.File(f.getAbsolutePath()+".part");
@@ -137,8 +146,10 @@ public class AudioPlaybackService extends Service implements TextToSpeech.OnInit
         int generation=localGeneration;
         // Keep synthesis neutral. WPM is applied by MediaPlayer when reading a file.
         tts.setSpeechRate(1f);tts.setPitch(pitch);
-        int status=tts.synthesizeToFile(spoken,new Bundle(),pending,"local_"+generation+"_"+index);
-        if(status!=TextToSpeech.SUCCESS){localPending.remove(index);if(index==ttsPosition)fallbackLocalSpeech(index);}
+        String utterance="local_"+generation+"_"+index;
+        localSnapshots.put(utterance,new LocalSynthesis(speech,f));
+        int status=tts.synthesizeToFile(spoken,new Bundle(),pending,utterance);
+        if(status!=TextToSpeech.SUCCESS){localSnapshots.remove(utterance);localPending.remove(index);if(index==ttsPosition)fallbackLocalSpeech(index);}
     }
     private void prepareLocalAhead(){
         int ahead=1; // single internal next-sentence preparation
@@ -149,7 +160,7 @@ public class AudioPlaybackService extends Service implements TextToSpeech.OnInit
         java.io.File f=localFile(index);
         if(localPending.contains(index))return; // Do not read a partially synthesized file.
         if(!f.isFile()||f.length()<256){synthesizeLocal(index);return;}
-        releaseLocalAudio();localPlayingIndex=index;final int generation=localGeneration;
+        releaseLocalAudio();localPlayingIndex=index;localAudibleFile=f;final int generation=localGeneration;
         try{
             MediaPlayer sound=new MediaPlayer();ttsAudio=sound;
             sound.setAudioAttributes(new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build());
@@ -667,7 +678,7 @@ public class AudioPlaybackService extends Service implements TextToSpeech.OnInit
             if(wasPlaying){sentenceHistory.capturePause(currentSpokenTtsWord());ttsRewindOnNextPlay=true;}
             ttsStartRequested=false;
             if(ttsAudio!=null){try{ttsAudio.pause();}catch(Exception ignored){} }
-            else if(tts!=null){tts.stop();localPending.clear();}paused=true;
+            else if(tts!=null){tts.stop();localGeneration++;localPending.clear();localSnapshots.clear();localWordFrames.clear();localSampleRates.clear();}paused=true;
         }
         else if(player!=null){try{if(player.isPlaying())player.pause();}catch(Exception ignored){}paused=true;
             if(wasPlaying)rewindOnNextPlay=true;
@@ -776,7 +787,7 @@ public class AudioPlaybackService extends Service implements TextToSpeech.OnInit
         if(interruptedByExternalAudio)return;
         if(!audioFocus.acquire()){paused=true;notifyState();return;}
         AudioModeCoordinator.stopEdge(this);
-        ttsStartRequested=false;tts.stop();localPending.clear();releaseLocalAudio();paused=false;
+        ttsStartRequested=false;tts.stop();localGeneration++;localPending.clear();localSnapshots.clear();localWordFrames.clear();localSampleRates.clear();releaseLocalAudio();paused=false;
         speakChunk();notifyState();
     }
     private void speakChunk(){
@@ -835,13 +846,12 @@ public class AudioPlaybackService extends Service implements TextToSpeech.OnInit
                 if(!id.startsWith("local_"))return;
                 try{String[] p=id.split("_");int g=Integer.parseInt(p[1]),idx=Integer.parseInt(p[2]);
                     if(g!=localGeneration||end<=start)return;
-                    EdgeSpeechTextTransform.Result transformed=localSpeech(idx);
-                    int mappedStart=start,mappedEnd=end;
-                    if(transformed.from!=null&&transformed.to!=null&&
-                            start>=0&&end<=transformed.from.length&&end>start){
-                        mappedStart=transformed.from[start];
-                        mappedEnd=transformed.to[end-1];
-                    }
+                    LocalSynthesis snapshot=localSnapshots.get(id);if(snapshot==null)return;
+                    EdgeSpeechTextTransform.Result transformed=snapshot.speech;
+                    if(start<0||end>transformed.from.length||end<=start)return;
+                    int mappedStart=Integer.MAX_VALUE,mappedEnd=-1;
+                    for(int i=start;i<end;i++){mappedStart=Math.min(mappedStart,transformed.from[i]);mappedEnd=Math.max(mappedEnd,transformed.to[i]);}
+                    if(mappedStart<0||mappedEnd<=mappedStart||mappedEnd>transformed.original.length())return;
                     localWordFrames.computeIfAbsent(idx,k->java.util.Collections.synchronizedList(new java.util.ArrayList<>()))
                         .add(new int[]{mappedStart,mappedEnd,frame});
                 }catch(Exception ignored){}
@@ -851,7 +861,8 @@ public class AudioPlaybackService extends Service implements TextToSpeech.OnInit
                     String[] parts=u.split("_");if(parts.length!=3)return;
                     try{int g=Integer.parseInt(parts[1]),i=Integer.parseInt(parts[2]);
                         if(g!=localGeneration)return;
-                        java.io.File target=localFile(i);
+                        LocalSynthesis snapshot=localSnapshots.remove(u);if(snapshot==null)return;
+                        java.io.File target=snapshot.file;
                         java.io.File pending=new java.io.File(target.getAbsolutePath()+".part");
                         if(pending.isFile()&&pending.length()>256){
                             if(target.exists())target.delete();
@@ -865,7 +876,8 @@ public class AudioPlaybackService extends Service implements TextToSpeech.OnInit
                         }
                         localPending.remove(i);
                         if(ttsMode&&!paused&&i==ttsPosition&&ttsAudio==null){
-                            if(target.isFile()&&target.length()>256)playLocalFile(i);
+                            if(target.equals(localFile(i))&&target.isFile()&&target.length()>256)playLocalFile(i);
+                            else if(!target.equals(localFile(i)))synthesizeLocal(i);
                             else fallbackLocalSpeech(i);
                         }
                     }catch(Exception ignored){}
@@ -879,7 +891,8 @@ public class AudioPlaybackService extends Service implements TextToSpeech.OnInit
             @Override public void onError(String u){handler.post(()->{
                 if(u.startsWith("local_")){try{String[] parts=u.split("_");int g=Integer.parseInt(parts[1]),i=Integer.parseInt(parts[2]);
                     if(g!=localGeneration)return;
-                    java.io.File partial=new java.io.File(localFile(i).getAbsolutePath()+".part");if(partial.exists())partial.delete();
+                    LocalSynthesis snapshot=localSnapshots.remove(u);if(snapshot==null)return;
+                    java.io.File partial=new java.io.File(snapshot.file.getAbsolutePath()+".part");if(partial.exists())partial.delete();
                     localPending.remove(i);if(i==ttsPosition&&!paused)fallbackLocalSpeech(i);
                 }catch(Exception ignored){}return;}
                 paused=true;notifyState();
@@ -889,15 +902,17 @@ public class AudioPlaybackService extends Service implements TextToSpeech.OnInit
     }}
 
     private int cachedLocalTimingPosition=-1;
+    private File cachedLocalTimingFile;
     private long cachedLocalTimingLength=-1L,cachedLocalTimingModified=-1L;
     private java.util.List<LocalTtsWordTimings.Mark> cachedLocalTimingMarks=java.util.Collections.emptyList();
     private java.util.List<LocalTtsWordTimings.Mark> localTimingMarks(int chunkPosition){
-        File sidecar=LocalTtsWordTimings.sidecar(localFile(chunkPosition));
+        File audio=chunkPosition==localPlayingIndex&&localAudibleFile!=null?localAudibleFile:localFile(chunkPosition);
+        File sidecar=LocalTtsWordTimings.sidecar(audio);
         long length=sidecar.isFile()?sidecar.length():0L;
         long modified=sidecar.isFile()?sidecar.lastModified():0L;
-        if(chunkPosition!=cachedLocalTimingPosition||length!=cachedLocalTimingLength||modified!=cachedLocalTimingModified){
-            cachedLocalTimingPosition=chunkPosition;cachedLocalTimingLength=length;cachedLocalTimingModified=modified;
-            cachedLocalTimingMarks=LocalTtsWordTimings.read(localFile(chunkPosition));
+        if(!audio.equals(cachedLocalTimingFile)||chunkPosition!=cachedLocalTimingPosition||length!=cachedLocalTimingLength||modified!=cachedLocalTimingModified){
+            cachedLocalTimingFile=audio;cachedLocalTimingPosition=chunkPosition;cachedLocalTimingLength=length;cachedLocalTimingModified=modified;
+            cachedLocalTimingMarks=LocalTtsWordTimings.read(audio);
         }
         return cachedLocalTimingMarks;
     }

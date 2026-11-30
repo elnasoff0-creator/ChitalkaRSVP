@@ -1,0 +1,112 @@
+
+$ bash qa/test_tts_mapping_204.sh
+exit=0
+PASS: compound, repeated first word, one/many ranges, accents, punctuation, regex/context/ignore, map compatibility and legacy cache (JVM, JSON double)
+
+
+$ python3 qa/check_v204_contracts.py
+exit=0
+PASS: failed-current playlist detaches; failed ahead leaves current (JVM player double)
+PASS: v204 structural contracts
+
+
+$ bash qa/check_reader_methods.sh
+exit=0
+PASS: ReaderActivity handlers exist and all unqualified calls resolve structurally
+warning: [options] system modules path not set in conjunction with -source 17
+
+
+$ python3 qa/check_v203_contracts.py
+exit=0
+PASS: v203 exact 11 XML, no retry resource, icon routing, comic ready/cancel wiring, web reset, prompt, version and clean README (structural)
+PASS: pet settings last reset action, common red trash and text, confirmation and existing death guard (structural)
+
+
+$ python3 qa/test_tts_foreground_resume_203.py
+exit=0
+PASS: foreground direct jump, confirmed timing, normal follow, manual selection, stale epoch and unchanged position (extracted Java branch, viewport stub)
+
+
+$ bash qa/test_reader_log_feature.sh
+exit=0
+PASS: local diagnostic log persists, redacts URLs, rotates, exports, clears
+PASS: settings, manifest, FileProvider, Edge event instrumentation, no READ_LOGS
+
+
+$ bash qa/test_edge_timing_and_diagnostics.sh
+exit=0
+PASS: WordBoundary timing, zero-duration silence, source offsets, MP3 latency logging
+PASS: diagnostics wired from WebSocket through Media3; sequential synthesis intact
+
+
+$ bash qa/test_edge_sentence_seek.sh
+exit=0
+PASS: v187 full sentence replay, pre-roll, first-word metadata and highlight guard
+PASS: v187 selection is painted before audio, cached/isolated replay and Media3 arm contracts
+PASS: selected MP3 is armed before prepare/play, no future-track substitution, 429 guarded
+
+
+$ bash qa/test_word_boundary_refresh_186.sh
+exit=0
+PASS: WordBoundary refresh delay is bounded, prompt and audio-speed-aware
+
+
+$ bash qa/check_edge_serial_playback.sh
+exit=0
+PASS: candidate prefetch, end-of-track continuation, reusable sockets, adaptive whole-sentence groups
+
+
+$ bash qa/check_java_syntax.sh
+exit=0
+PASS: parsed 247 Java files (syntax only, no Android type checks)
+
+
+$ python3 qa/check_v186_contracts.py
+exit=0
+PASS: v186 custom selection, themed teardrop handles, 1.5dp dictionary icons, smooth WordBoundary, live downloads, quotes and CLEAN docs
+
+
+$ python3 qa/check_v202_contracts.py
+exit=0
+PASS: v202 structural contracts; runtime not implied
+
+
+$ bash qa/test_edge_fits_198.sh
+exit=0
+PASS: speech byte check matches actual transform for empty, legacy, ignore and SQLite rules
+
+
+$ bash qa/test_edge_speech_files.sh
+exit=0
+PASS: complete MP3 accepted, partial not published, invalid MP3 rejected
+
+
+$ bash qa/test_edge_429_silent.sh
+exit=0
+PASS: Retry-After HTTP 429 cooldown; no foreground Toast
+
+
+$ bash qa/test_edge_transitions_183.sh
+exit=0
+PASS: parallel live MP3, immediate next audio, bounded stall, cancellation
+
+
+$ bash qa/test_tts_dictionary_csv_190.sh
+exit=0
+PASS: CSV roundtrip, BOM, literal/regex, accent, formulas, notes, import modes, duplicates, error lines
+
+
+$ python3 qa/test_chteico_lifecycle_196.py
+exit=0
+PASS: actual store migration, mood boundaries, death, feeding guard, farewell and independent fishing choices
+PASS: developer grave preview preserves all existing keys, restores true stage, allows feeding, clears on disable/reset, real death unchanged
+PASS: UI source wiring (not Android rendering)
+PASS: developer preview selector, grave drawable, live refresh, lifecycle UI still uses real stage (structural)
+Note: /tmp/tmpzbyog8fr/android/content/SharedPreferences.java uses unchecked or unsafe operations.
+Note: Recompile with -Xlint:unchecked for details.
+
+
+$ python3 qa/test_comic_first_frame_203.py
+exit=0
+PASS: actual restore JS waits for decode, acknowledges once, rejects cancelled or broken image (simulated DOM)
+

@@ -158,6 +158,7 @@ public final class EdgePlaybackService extends Service {
         player.addListener(new Player.Listener() {
             @Override public void onMediaItemTransition(MediaItem item, int reason) {
                 int index = player.getCurrentMediaItemIndex();
+                if(item==null||index<0||index>=tracks.size()||!item.mediaId.equals(tracks.get(index).key))return;
                 boolean completed = lastIndex >= 0 && index != lastIndex && reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO;
                 lastIndex = index;
                 if(item!=null)notifiedEndKey="";
@@ -420,16 +421,17 @@ public final class EdgePlaybackService extends Service {
     }
     public File currentTrackFile(){int i=trackIndex();return i>=0&&i<tracks.size()?tracks.get(i).file:null;}
     public String currentKey() {
-        int i=trackIndex();return i<0||i>=tracks.size()?"":tracks.get(i).key;
+        int i=trackIndex();MediaItem item=player==null?null:player.getCurrentMediaItem();
+        return i<0||i>=tracks.size()||item==null||!item.mediaId.equals(tracks.get(i).key)?"":tracks.get(i).key;
     }
     public void clearQueue() {
         rewindAfterUserPause=false;requestedPlay=false;requestedPlayAtMs=0;
         playbackError="";
         armedSeekKey="";armedSeekMs=0;
         // Preserve the shared sleep deadline while changing book or voice.
+        tracks.clear();
         player.stop();
         player.clearMediaItems();
-        tracks.clear();
         lastIndex=-1;notifiedEndKey="";
         focus.release();
         hideNotification();
@@ -441,7 +443,7 @@ public final class EdgePlaybackService extends Service {
         rewindAfterUserPause=false;requestedPlay=false;requestedPlayAtMs=0;
         playbackError="";
         armedSeekKey="";armedSeekMs=0;
-        player.stop();player.clearMediaItems();tracks.clear();
+        tracks.clear();player.stop();player.clearMediaItems();
         lastIndex=-1;notifiedEndKey="";
         focus.release();hideNotification();updateSession();notifyState();
     }
@@ -468,6 +470,7 @@ public final class EdgePlaybackService extends Service {
         for (int i = 0; i < tracks.size(); i++) {
             if (!tracks.get(i).key.equals(key)) continue;
             if (i == player.getCurrentMediaItemIndex() && player.isPlaying()) return false;
+            if (i == player.getCurrentMediaItemIndex()){detachFailedCurrent();return true;}
             tracks.remove(i);
             player.removeMediaItem(i);
             lastIndex = player.getCurrentMediaItemIndex();
@@ -505,13 +508,22 @@ public final class EdgePlaybackService extends Service {
         if(requestedPlay && player.getPlaybackState()!=Player.STATE_ENDED)player.play();
         updateSession();notifyState();
     }
+    private void detachFailedCurrent(){
+        // Removing the current MediaItem while the next is queued would start it
+        // automatically, skipping words. Empty the playlist instead, retaining
+        // explicit Play intent so the same fragment can be retried by the coordinator.
+        tracks.clear();player.stop();player.clearMediaItems();lastIndex=-1;notifiedEndKey="";
+        armedSeekKey="";armedSeekMs=0;playbackError="";notifyState();
+    }
     /** Remove an aborted live item before another selection or an explicit retry. */
     public void evictFailedLive(String key){
         if(key==null)return;
         for(int i=0;i<tracks.size();i++){
             Track t=tracks.get(i);
-            if(!key.equals(t.key)||t.live==null)return;
+            if(!key.equals(t.key))continue;
+            if(t.live==null)return;
             t.live.fail(new java.io.IOException("Edge stream failed"));
+            if(i==player.getCurrentMediaItemIndex()){detachFailedCurrent();return;}
             tracks.remove(i);
             player.removeMediaItem(i);
             lastIndex=player.getCurrentMediaItemIndex();

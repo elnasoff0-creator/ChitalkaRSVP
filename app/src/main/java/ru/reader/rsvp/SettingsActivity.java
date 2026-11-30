@@ -152,12 +152,6 @@ public class SettingsActivity extends NavigationActivity {
         if(currentTab==2){drawAudioSettings();return;}
         if(currentTab==3){drawOnlineSettings();return;}
         if(currentTab==4){drawChteicoSettings();return;}
-        header("Кэш веб-страниц");
-        settingSwitch("Предлагать сохранение при выходе","web_save_prompt_enabled",true);
-        settingSwitch("Автоматическая очистка","web_cache_auto",true);
-        list.addView(action("Срок хранения: "+prefs.getInt("web_cache_days",7)+" дн.",()->new SwipeDialogs.Builder(this).setTitle("Срок хранения").setItems(new String[]{"1 день","3 дня","7 дней","30 дней"},(d,w)->{prefs.edit().putInt("web_cache_days",new int[]{1,3,7,30}[w]).apply();draw();}).show()));
-        list.addView(action("Размер кэша: "+prefs.getInt("web_cache_mb",250)+" МБ",()->new SwipeDialogs.Builder(this).setTitle("Размер кэша").setItems(new String[]{"100 МБ","250 МБ","500 МБ","1 ГБ"},(d,w)->{prefs.edit().putInt("web_cache_mb",new int[]{100,250,500,1024}[w]).apply();draw();}).show()));
-        list.addView(action("Очистить кэш веб-страниц",R.drawable.ic_download_action_trash,()->new SwipeDialogs.Builder(this).setTitle("Очистить кэш веб-страниц?").setMessage("Сохранённые страницы и активные задания не затрагиваются.").setNegativeButton("Отмена",null).setPositiveButton("Очистить",(d,w)->new Thread(()->{WebPageImporter.cleanCache(getApplicationContext(),true);runOnUiThread(()->android.widget.Toast.makeText(this,"Очистка завершена. Активные задания сохранены.",android.widget.Toast.LENGTH_SHORT).show());},"web-cache-clean").start()).show()));
         headerWithHelp("Редактирование меню");
         settingSwitch("Редактирование долгим нажатием",MenuEditPrefs.LONG_PRESS,false);
         gap(4);
@@ -1151,6 +1145,16 @@ public class SettingsActivity extends NavigationActivity {
         installed.setPadding(dp(4),0,0,dp(9));list.addView(installed);
         list.addView(action("Проверить версию в GitHub",R.drawable.ic_web_update,
                 ()->new UpdateManager(this).checkVersion()));
+        gap(14);
+        header("Кэш веб-страниц");
+        settingSwitch("Предлагать сохранение при выходе","web_save_prompt_enabled",true);
+        settingSwitch("Автоматическая очистка","web_cache_auto",true);
+        list.addView(action("Срок хранения: "+prefs.getInt("web_cache_days",7)+" дн.",()->new SwipeDialogs.Builder(this).setTitle("Срок хранения").setItems(new String[]{"1 день","3 дня","7 дней","30 дней"},(d,w)->{prefs.edit().putInt("web_cache_days",new int[]{1,3,7,30}[w]).apply();draw();}).show()));
+        list.addView(action("Размер кэша: "+prefs.getInt("web_cache_mb",250)+" МБ",()->new SwipeDialogs.Builder(this).setTitle("Размер кэша").setItems(new String[]{"100 МБ","250 МБ","500 МБ","1 ГБ"},(d,w)->{prefs.edit().putInt("web_cache_mb",new int[]{100,250,500,1024}[w]).apply();draw();}).show()));
+        TextView clearWeb=action("Очистить кэш веб-страниц",R.drawable.ic_download_action_trash,()->new SwipeDialogs.Builder(this).setTitle("Очистить кэш веб-страниц?").setMessage("Сохранённые страницы и активные задания не затрагиваются.").setNegativeButton("Отмена",null).setPositiveButton("Очистить",(d,w)->new Thread(()->{WebPageImporter.cleanCache(getApplicationContext(),true);runOnUiThread(()->android.widget.Toast.makeText(this,"Очистка завершена. Активные задания сохранены.",android.widget.Toast.LENGTH_SHORT).show());},"web-cache-clean").start()).show());
+        clearWeb.setTextColor(UiColorScheme.error(this));
+        for(android.graphics.drawable.Drawable icon:clearWeb.getCompoundDrawables())if(icon!=null)icon.mutate().setTint(UiColorScheme.error(this));
+        list.addView(clearWeb);
         gap(12);
     }
     void theme(LinearLayout row,String name,int background,int ink){TextView chip=text(name,13,false);chip.setTextColor(ink);chip.setGravity(Gravity.CENTER);chip.setBackground(outlined(background,14));LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,dp(56),1);lp.setMargins(dp(2),0,dp(2),0);row.addView(chip,lp);chip.setOnClickListener(v->{bg=background;fg=ink;prefs.edit().putInt("bg",bg).putInt("fg",fg).apply();draw();});}
