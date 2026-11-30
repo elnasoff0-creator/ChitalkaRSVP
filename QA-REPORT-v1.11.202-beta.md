@@ -38,3 +38,18 @@
 - `bash qa/test_edge_429_silent.sh` — PASS.
 - `python3 qa/test_edge_idle_expiry_compilation.py` — PASS.
 - `python3 qa/check_v188_contracts.py` — PASS.
+
+## Дополнительная проверка CI hotfix
+
+Из журнала GitHub Actions: `ReaderActivityMethodCheck` завершился с AssertionError для `getApplicationContext`, `finish`, `isDestroyed`. Это неполный список наследуемых методов в структурной проверке, а не диагностика Android javac.
+
+Локальные результаты после исправления (JDK 21, исходный уровень Java 17 в структурной проверке):
+
+- `bash qa/check_reader_methods.sh` — PASS.
+- Негативная проверка: вызов искусственного неизвестного `qaUnknownHandler202()` в отдельной временной копии ReaderActivity — ожидаемый AssertionError, PASS.
+- `python3 qa/check_v202_contracts.py` — PASS.
+- `python3 qa/check_v186_contracts.py` — PASS.
+- `bash qa/check_java_syntax.sh` — PASS, 247 Java-файлов (синтаксис).
+
+Весь набор регрессий повторно не запускался. Полная Android-компиляция и тесты на устройстве не выполнялись; GitHub Actions должен пройти следующие этапы. Прежние ограничения реализации v202 сохраняются.
+
