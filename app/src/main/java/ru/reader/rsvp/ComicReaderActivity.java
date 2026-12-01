@@ -626,7 +626,7 @@ public final class ComicReaderActivity extends NavigationActivity {
 
     @Override protected void onResume(){super.onResume();
         // Repaint toolbar chips in place; never reset the WebView, chapter or scroll position.
-        int fresh=UiColorScheme.accent(this);
+        int fresh=ReaderButtonColors.accent(this,0xff915439);
         if(displayedUiAccent!=fresh){displayedUiAccent=fresh;
             if(modeAction!=null){modeAction.setBackground(rounded(fresh,12));
                 modeAction.setColorFilter(ReaderButtonColors.contrastingText(fresh));}

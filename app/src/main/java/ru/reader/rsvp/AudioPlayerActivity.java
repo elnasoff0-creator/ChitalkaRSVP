@@ -112,7 +112,7 @@ public class AudioPlayerActivity extends NavigationActivity {
     void readPalette(){android.content.SharedPreferences p=getSharedPreferences("reader",0);BACKGROUND=p.getInt("bg",0xfff3e7d5);TEXT=p.getInt("fg",0xff30221e);}
     @Override protected void onResume(){super.onResume();
         int oldBg=drawnBackground,oldText=drawnText;readPalette();
-        if(oldBg!=BACKGROUND||oldText!=TEXT||drawnAccent!=UiColorScheme.accent(this)){draw();}
+        if(oldBg!=BACKGROUND||oldText!=TEXT||drawnAccent!=primaryColor()){draw();}
         if(Build.VERSION.SDK_INT>=33 && checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)!=android.content.pm.PackageManager.PERMISSION_GRANTED)
             requestPermissions(new String[]{android.Manifest.permission.POST_NOTIFICATIONS},427);
 if(Build.VERSION.SDK_INT>=33)registerReceiver(receiver,new IntentFilter(AudioPlaybackService.ACTION_STATE),Context.RECEIVER_NOT_EXPORTED);else registerReceiver(receiver,new IntentFilter(AudioPlaybackService.ACTION_STATE));handler.post(updater);}
@@ -121,7 +121,7 @@ if(Build.VERSION.SDK_INT>=33)registerReceiver(receiver,new IntentFilter(AudioPla
     void draw(){
         lastPlayImage=0;lastSpokenText="";lastSpokenFrom=-2;lastSpokenTo=-2;
         final long renderStart=android.os.SystemClock.elapsedRealtime();
-        readPalette();drawnBackground=BACKGROUND;drawnText=TEXT;drawnAccent=UiColorScheme.accent(this);
+        readPalette();drawnBackground=BACKGROUND;drawnText=TEXT;drawnAccent=primaryColor();
         root=new LinearLayout(this);root.setOrientation(1);root.setBackgroundColor(BACKGROUND);
         root.setPadding(dp(12),dp(29),dp(12),dp(10));setContentView(root);SafeSystemBars.matchBackground(this,BACKGROUND);
         LinearLayout top=new LinearLayout(this);top.setGravity(Gravity.CENTER_VERTICAL);

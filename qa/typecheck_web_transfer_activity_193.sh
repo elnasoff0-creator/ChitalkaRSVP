@@ -177,7 +177,7 @@ final class R {static class drawable {
  static final int ic_web_server_start=1,ic_web_server_stop=2,ic_info_help=3,
  ic_web_copy_address=4,ic_folder_audio=5;
 }}
-final class ReaderButtonColors {static int contrastingText(int c){return c;}}
+final class ReaderButtonColors {static int contrastingText(int c){return c;}static int accent(Context c,int def){return def;}}
 final class WebTransferIndicator {WebTransferIndicator(Context c){}void start(){}void stop(){}}
 final class WebTransferAuth {static String password(Context c)throws Exception{return "password";}}
 final class WebTransferServer {

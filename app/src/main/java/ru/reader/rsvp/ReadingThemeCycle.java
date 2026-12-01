@@ -17,6 +17,8 @@ final class ReadingThemeCycle {
         for(int i=0;i<4;i++)if(bg==BACKGROUND[i]&&fg==FOREGROUND[i])return i;
         return CUSTOM;
     }
+    static String nameFor(int index){return NAMES[Math.max(DAY,Math.min(CUSTOM,index))];}
+    static int iconFor(int index){return ICONS[Math.max(DAY,Math.min(CUSTOM,index))];}
     static int icon(SharedPreferences p){return ICONS[current(p)];}
     static android.graphics.drawable.Drawable drawable(android.content.Context c,SharedPreferences p){
         android.content.res.Resources.Theme theme=c.getResources().newTheme();

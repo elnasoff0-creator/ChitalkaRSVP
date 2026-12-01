@@ -18,6 +18,7 @@ import android.widget.AbsListView;
 /** One configurable palette for selected rows, primary actions, tabs and dialog controls. */
 public final class UiColorScheme {
     public static final String KEY_MODE="ui_color_scheme", KEY_CUSTOM="ui_custom_accent";
+    static final String RGB_CHANNEL_TAG="prochitalka_rgb_channel";
     private UiColorScheme(){}
     public static SharedPreferences prefs(Context c){return c.getSharedPreferences("reader",Context.MODE_PRIVATE);}
     public static int background(Context c){return prefs(c).getInt("bg",0xfff3e7d5);}
@@ -28,7 +29,7 @@ public final class UiColorScheme {
     public static int paletteSignature(Context c){
         SharedPreferences p=prefs(c);int result=17;
         for(int value:new int[]{background(c),foreground(c),neutral(c),accent(c),
-                p.getInt("panel_color",0),p.getInt("button_color",0)})result=31*result+value;
+                p.getInt("panel_color",0),p.getInt("button_color",0),p.getInt("button_accent_color",0)})result=31*result+value;
         return result;
     }
     /** Keep native progress bars in the same accent/neutral palette as the rest of the UI. */
@@ -59,9 +60,8 @@ public final class UiColorScheme {
     }
     public static int selected(Context c){return blend(background(c),accent(c),dark(c)?.32f:.18f);}
     public static int neutral(Context c){
-        SharedPreferences p=prefs(c);int b=background(c);int saved=p.getInt("button_color",0);
-        if(saved!=0 && saved!=b)return saved;
-        int panel=p.getInt("panel_color",0);if(panel!=0 && panel!=b)return panel;
+        SharedPreferences p=prefs(c);int b=background(c);
+        int panel=p.getInt("panel_color",0);if(panel!=0)return panel;
         return dark(c)?blend(b,Color.WHITE,.085f):
             ((Color.red(b)+Color.green(b)+Color.blue(b))>735?blend(b,Color.BLACK,.055f):blend(b,Color.WHITE,.65f));
     }
@@ -91,7 +91,7 @@ public final class UiColorScheme {
             ((android.widget.Switch)v).setThumbTintList(ColorStateList.valueOf(accent(c)));
             ((android.widget.Switch)v).setTrackTintList(ColorStateList.valueOf(selected(c)));
         }
-        if(v instanceof android.widget.SeekBar){
+        if(v instanceof android.widget.SeekBar&&!RGB_CHANNEL_TAG.equals(v.getTag())){
             ((android.widget.SeekBar)v).setProgressTintList(ColorStateList.valueOf(accent(c)));
             ((android.widget.SeekBar)v).setThumbTintList(ColorStateList.valueOf(accent(c)));
         }

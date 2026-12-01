@@ -61,8 +61,8 @@ public final class WebTransferActivity extends NavigationActivity {
         AppToolbar.add(this,content,"Wi-Fi облако");
         LinearLayout toolbar=(LinearLayout)content.getChildAt(0);
         start=action(R.drawable.ic_web_server_start,"Запустить сервер Wi-Fi");
-        GradientDrawable accent=surface();accent.setColor(UiColorScheme.accent(this));start.setBackground(accent);
-        start.setColorFilter(ReaderButtonColors.contrastingText(UiColorScheme.accent(this)));
+        GradientDrawable accent=surface();accent.setColor(ReaderButtonColors.accent(this,0xffa26949));start.setBackground(accent);
+        start.setColorFilter(ReaderButtonColors.contrastingText(ReaderButtonColors.accent(this,0xffa26949)));
         indicator=new WebTransferIndicator(this);
         toolbar.addView(start,new LinearLayout.LayoutParams(dp(44),dp(44)));
         start.setOnClickListener(v->toggleServer());

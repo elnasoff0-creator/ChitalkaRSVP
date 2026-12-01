@@ -33,7 +33,8 @@ public class SettingsActivity extends NavigationActivity {
     private int shownTab=-1;
     private final int[] sectionScroll=new int[5];
     private int chteicoHelpTapCount=0;
-    private TextView preview, sizeValue, ttsWordPreview;
+    private TextView preview, sizeValue, ttsWordPreview, rsvpPreview, rsvpPausedPreview, annotationPreview;
+    private LinearLayout modeSettings, modeSelector;
     private int bg, fg, font, size, display, buttonColor, accentButtonColor;
     private final String[] fontNames={"Без засечек", "С засечками", "Моноширинный"};
     private final int[] backgrounds={0xffffffff,0xfff3e7d5,0xfff1e0c7,0xffdfe9d9,0xffe3e8ee,0xffe6dff1,0xff1e2025,0xff303438,0xff283d32,0xffded8c9,0xfffff0da,0xffdde5df};
@@ -55,7 +56,7 @@ public class SettingsActivity extends NavigationActivity {
             int[] saved=state.getIntArray("settings_tab_positions");
             if(saved!=null&&saved.length==sectionScroll.length)System.arraycopy(saved,0,sectionScroll,0,saved.length);
         }
-        load();draw();
+        RsvpAppearance.migrate(prefs);load();draw();
     }
     @Override protected void onSaveInstanceState(Bundle out){
         if(settingsScroll!=null&&shownTab>=0)sectionScroll[shownTab]=settingsScroll.getScrollY();
@@ -118,18 +119,21 @@ public class SettingsActivity extends NavigationActivity {
     int contrast(int background){double v=(Color.red(background)*0.299+Color.green(background)*0.587+Color.blue(background)*0.114);return v<140?Color.WHITE:0xff30221e;}
     GradientDrawable rounded(int c,int rad){GradientDrawable gd=new GradientDrawable();gd.setColor(c);gd.setCornerRadius(dp(rad));return gd;}
     GradientDrawable outlined(int color,int radius){GradientDrawable d=rounded(color,radius);d.setStroke(dp(1),0xff938475);return d;}
-    int cardColor(){return contrast(bg)==Color.WHITE?0xff404348:0xfffff9f1;}
+    int cardColor(){return UiColorScheme.neutral(this);}
+    int settingsInk(){return contrast(cardColor());}
+    int buttonFill(){return ReaderButtonColors.neutral(this,cardColor());}
     int activeColor(){return UiColorScheme.accent(this);}
     Typeface face(){return ReaderFontLibrary.selected(this,prefs);}
     LinearLayout col(){LinearLayout l=new LinearLayout(this);l.setOrientation(1);return l;}
-    TextView text(String str,int sp,boolean bold){TextView t=new TextView(this);t.setText(str);t.setTextSize(sp);t.setTextColor(contrast(bg));t.setTypeface(Typeface.DEFAULT,bold?Typeface.BOLD:Typeface.NORMAL);return t;}
+    TextView text(String str,int sp,boolean bold){TextView t=new TextView(this);t.setText(str);t.setTextSize(sp);t.setTextColor(settingsInk());t.setTypeface(Typeface.DEFAULT,bold?Typeface.BOLD:Typeface.NORMAL);return t;}
     void gap(int height){View v=new View(this);list.addView(v,new LinearLayout.LayoutParams(-1,dp(height)));}
     void header(String name){TextView t=text(name,18,true);t.setPadding(0,dp(14),0,dp(9));list.addView(t);}    
-    TextView action(String name,Runnable click){TextView t=text(name,16,false);t.setBackground(rounded(cardColor(),15));t.setPadding(dp(14),dp(14),dp(14),dp(14));LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2);lp.setMargins(0,dp(5),0,dp(5));t.setLayoutParams(lp);t.setOnClickListener(v->click.run());return t;}
-    TextView action(String name,int icon,Runnable click){TextView t=action(name,click);t.setCompoundDrawablesWithIntrinsicBounds(icon,0,0,0);t.setCompoundDrawablePadding(dp(10));for(android.graphics.drawable.Drawable d:t.getCompoundDrawables())if(d!=null)d.mutate().setTint(contrast(bg));return t;}
+    TextView action(String name,Runnable click){TextView t=text(name,16,false);t.setBackground(rounded(buttonFill(),15));t.setTextColor(contrast(buttonFill()));t.setPadding(dp(14),dp(14),dp(14),dp(14));LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2);lp.setMargins(0,dp(5),0,dp(5));t.setLayoutParams(lp);t.setOnClickListener(v->click.run());return t;}
+    TextView action(String name,int icon,Runnable click){TextView t=action(name,click);t.setCompoundDrawablesWithIntrinsicBounds(icon,0,0,0);t.setCompoundDrawablePadding(dp(10));for(android.graphics.drawable.Drawable d:t.getCompoundDrawables())if(d!=null)d.mutate().setTint(contrast(buttonFill()));return t;}
     void draw(){
         // Retain the scroll position of the tab being replaced, including after a live preference change.
         if(settingsScroll!=null&&shownTab>=0)sectionScroll[shownTab]=settingsScroll.getScrollY();
+        ttsWordPreview=null;rsvpPreview=null;rsvpPausedPreview=null;annotationPreview=null;modeSettings=null;modeSelector=null;
         root=col();root.setBackgroundColor(bg);root.setPadding(dp(13),dp(4),dp(13),dp(9));setContentView(root);SafeSystemBars.matchBackground(this,bg);
         String[] names={"Общие","Чтение","Аудио","Онлайн","Чтейцо"};
         AppToolbar.add(this,root,"Настройки · "+names[Math.max(0,Math.min(currentTab,names.length-1))]);
@@ -147,7 +151,8 @@ public class SettingsActivity extends NavigationActivity {
         list=BrowserTabs.panel(this);settingsScroll.addView(list,new ScrollView.LayoutParams(-1,-2));BrowserTabs.fixedViewport(this,viewport,list);
         shownTab=currentTab;
         final int position=Math.max(0,sectionScroll[currentTab]);
-        settingsScroll.post(()->{if(settingsScroll!=null && shownTab==currentTab)settingsScroll.scrollTo(0,position);});
+        final ScrollView restoredScroll=settingsScroll;
+        restoredScroll.post(()->{if(settingsScroll==restoredScroll)restoredScroll.scrollTo(0,position);});
         if(currentTab==1){drawRsvpSettings();return;}
         if(currentTab==2){drawAudioSettings();return;}
         if(currentTab==3){drawOnlineSettings();return;}
@@ -155,23 +160,15 @@ public class SettingsActivity extends NavigationActivity {
         headerWithHelp("Редактирование меню");
         settingSwitch("Редактирование долгим нажатием",MenuEditPrefs.LONG_PRESS,false);
         gap(4);
-        header("Тема чтения");
-        LinearLayout themes=new LinearLayout(this);themes.setOrientation(LinearLayout.HORIZONTAL);
-        theme(themes,"Дневная",0xffffffff,0xff202020);theme(themes,"Ночная",0xff1e2025,0xffe8e5db);theme(themes,"Мягкая",0xffdfe9d9,0xff223a29);theme(themes,"Сепия",0xfff3e7d5,0xff30221e);list.addView(themes);
-        TextView customTheme=action("Пользовательская тема",()->{
-            ReadingThemeCycle.apply(prefs,ReadingThemeCycle.CUSTOM);load();draw();
-        });
-        customTheme.setCompoundDrawablesWithIntrinsicBounds(ReadingThemeCycle.drawable(this,prefs),null,null,null);
-        customTheme.setCompoundDrawablePadding(dp(8));
-        LinearLayout.LayoutParams customLp=new LinearLayout.LayoutParams(-1,-2);customLp.topMargin=dp(7);
-        list.addView(customTheme,customLp);
-        header("Цвет фона");palette(backgrounds,true);
-        header("Цвет текста");palette(textColors,false);
-        header("Цвет фоновых подложек");
-        list.addView(action("Изменить цвет подложек",()->panelColorDialog()));
+        header("Цветовое оформление");
+        drawThemePicker();
+        appearanceColor("Цвет фона","bg",bg,bg,null,backgrounds);
+        appearanceColor("Цвет текста","fg",fg,fg,null,textColors);
+        appearanceColor("Цвет фоновых подложек","panel_color",prefs.getInt("panel_color",NO_COLOR),cardColor(),"Стандартный",backgrounds);
         headerWithHelp("Цвет выделения");drawUiColorScheme();
         headerWithHelp("Цвет обычных кнопок");buttonPalette(false);
         headerWithHelp("Цвет акцентных кнопок · Play, режимы","Цвет акцентных кнопок");buttonPalette(true);
+        drawAppearancePreview();
         gap(16);
         // All SAF destinations and maintenance actions live at the very bottom
         // of General; selected persisted tree URIs are not changed.
@@ -180,16 +177,16 @@ public class SettingsActivity extends NavigationActivity {
     }
     /** Shared typography controls now belong exclusively to the Reading tab. */
     private void drawTypographySettings(){
-        preview=new TextView(this);preview.setText("Предпросмотр текста");preview.setGravity(Gravity.CENTER);preview.setLineSpacing(dp(5),1.18f);preview.setPadding(dp(19),dp(21),dp(19),dp(21));LinearLayout.LayoutParams previewLp=new LinearLayout.LayoutParams(-1,dp(90));previewLp.topMargin=dp(6);list.addView(preview,previewLp);applyPreview();
+        preview=new TextView(this);preview.setText("Предпросмотр текста");preview.setGravity(Gravity.CENTER);preview.setLineSpacing(dp(5),1.18f);preview.setPadding(dp(19),dp(21),dp(19),dp(21));preview.setMinimumHeight(dp(90));LinearLayout.LayoutParams previewLp=new LinearLayout.LayoutParams(-1,-2);previewLp.topMargin=dp(6);list.addView(preview,previewLp);applyPreview();
         header("Шрифт");
         list.addView(action(ReaderFontLibrary.choice(this,prefs)+"   ▾",this::fontDialog));
         gap(9);
         list.addView(action("＋ Добавить шрифт TTF / OTF",this::pickFont));
         gap(9);header("Размер шрифта");
         LinearLayout sizing=new LinearLayout(this);sizing.setGravity(Gravity.CENTER_VERTICAL);
-        Button minus=new Button(this);minus.setText("−");minus.setAllCaps(false);minus.setBackground(rounded(UiColorScheme.neutral(this),14));minus.setTextColor(activeColor());minus.setOnClickListener(v->changeSize(-2));sizing.addView(minus,new LinearLayout.LayoutParams(dp(70),dp(54)));
-        sizeValue=text(String.valueOf(size),20,true);sizeValue.setGravity(Gravity.CENTER);sizing.addView(sizeValue,new LinearLayout.LayoutParams(0,dp(54),1));
-        Button plus=new Button(this);plus.setText("+");plus.setAllCaps(false);plus.setBackground(rounded(UiColorScheme.neutral(this),14));plus.setTextColor(activeColor());plus.setOnClickListener(v->changeSize(2));sizing.addView(plus,new LinearLayout.LayoutParams(dp(70),dp(54)));
+        Button minus=new Button(this);minus.setText("−");minus.setAllCaps(false);minus.setBackground(rounded(buttonFill(),14));minus.setTextColor(contrast(buttonFill()));minus.setOnClickListener(v->changeSize(-2));minus.setMinHeight(dp(54));sizing.addView(minus,new LinearLayout.LayoutParams(dp(70),-2));
+        sizeValue=text(String.valueOf(size),20,true);sizeValue.setGravity(Gravity.CENTER);sizeValue.setMinimumHeight(dp(54));sizing.addView(sizeValue,new LinearLayout.LayoutParams(0,-2,1));
+        Button plus=new Button(this);plus.setText("+");plus.setAllCaps(false);plus.setBackground(rounded(buttonFill(),14));plus.setTextColor(contrast(buttonFill()));plus.setOnClickListener(v->changeSize(2));plus.setMinHeight(dp(54));sizing.addView(plus,new LinearLayout.LayoutParams(dp(70),-2));
         list.addView(sizing);
         header("Межстрочный интервал");
         final int percent=Math.max(80,Math.min(200,prefs.getInt("reading_line_spacing_percent",100)));
@@ -214,7 +211,7 @@ public class SettingsActivity extends NavigationActivity {
     private void readingSectionDivider(){
         gap(15);
         View separator=new View(this);
-        separator.setBackgroundColor(contrast(bg)==Color.WHITE?0x55ffffff:0x55866d5c);
+        separator.setBackgroundColor(settingsInk()==Color.WHITE?0x55ffffff:0x55866d5c);
         list.addView(separator,new LinearLayout.LayoutParams(-1,dp(1)));
         gap(8);
     }
@@ -229,7 +226,7 @@ public class SettingsActivity extends NavigationActivity {
         row.addView(heading,new LinearLayout.LayoutParams(0,-2,1));
         ImageView help=new ImageView(this);
         help.setImageResource(R.drawable.ic_info_help);
-        help.setColorFilter(contrast(bg));
+        help.setColorFilter(settingsInk());
         help.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
         help.setPadding(dp(12),dp(12),dp(12),dp(12));
         help.setContentDescription("Справка: "+section);
@@ -243,14 +240,14 @@ public class SettingsActivity extends NavigationActivity {
         headerWithHelp("Чтейцо","Чтейцо — описание");
         gap(4);
         android.widget.Switch enabled=new android.widget.Switch(this);
-        enabled.setText("Включить Чтейцо");enabled.setTextColor(contrast(bg));enabled.setTextSize(16);
+        enabled.setText("Включить Чтейцо");enabled.setTextColor(settingsInk());enabled.setTextSize(16);
         enabled.setPadding(dp(4),dp(12),dp(4),dp(12));
         enabled.setChecked(ChteicoStore.enabled(this));list.addView(enabled);
         enabled.setOnCheckedChangeListener((v,on)->{ChteicoStore.setEnabled(this,on);draw();});
         gap(12);
         android.widget.Switch homePet=new android.widget.Switch(this);
         homePet.setText("Интерактивный питомец в главном меню");
-        homePet.setTextColor(contrast(bg));homePet.setTextSize(15);
+        homePet.setTextColor(settingsInk());homePet.setTextSize(15);
         homePet.setPadding(dp(4),dp(10),dp(4),dp(10));
         homePet.setChecked(getSharedPreferences("reader",0).getBoolean("mini_pet_on_home",true));
         list.addView(homePet);
@@ -260,7 +257,7 @@ public class SettingsActivity extends NavigationActivity {
         if(ChteicoStore.developerUnlocked(this)){
             LinearLayout devBox=col();devBox.setBackground(outlined(cardColor(),16));devBox.setPadding(dp(14),dp(14),dp(14),dp(14));
             LinearLayout devHeader=new LinearLayout(this);devHeader.setGravity(Gravity.CENTER_VERTICAL);
-            ImageView devIcon=new ImageView(this);devIcon.setImageResource(R.drawable.ic_dev_beaker);devIcon.setColorFilter(contrast(bg));
+            ImageView devIcon=new ImageView(this);devIcon.setImageResource(R.drawable.ic_dev_beaker);devIcon.setColorFilter(settingsInk());
             devHeader.addView(devIcon,new LinearLayout.LayoutParams(dp(24),dp(24)));
             LinearLayout devTexts=col();LinearLayout.LayoutParams devTextsLp=new LinearLayout.LayoutParams(-2,-2);devTextsLp.leftMargin=dp(10);
             TextView devTitle=text("Режим разработчика",17,true);devTexts.addView(devTitle);
@@ -328,12 +325,12 @@ public class SettingsActivity extends NavigationActivity {
                 @Override public void onNothingSelected(android.widget.AdapterView<?> parent){}
             });
             TextView deathPreviewHint=text("«Погиб» — только изображение. Для выхода выберите другой этап: вернётся настоящий этап питомца.",12,false);
-            deathPreviewHint.setTextColor(contrast(bg));deathPreviewHint.setPadding(0,dp(8),0,0);
+            deathPreviewHint.setTextColor(settingsInk());deathPreviewHint.setPadding(0,dp(8),0,0);
             devBox.addView(deathPreviewHint);
             View rewardsSpace=new View(this);devBox.addView(rewardsSpace,new LinearLayout.LayoutParams(-1,dp(12)));
             android.widget.Switch rewardsPreview=new android.widget.Switch(this);
             rewardsPreview.setText("Показать все награды (тест)");
-            rewardsPreview.setTextColor(contrast(bg));
+            rewardsPreview.setTextColor(settingsInk());
             rewardsPreview.setTextSize(15);
             rewardsPreview.setPadding(dp(4),dp(9),dp(4),dp(9));
             rewardsPreview.setChecked(game.getBoolean("dev_show_all_rewards",false));
@@ -341,7 +338,7 @@ public class SettingsActivity extends NavigationActivity {
                 game.edit().putBoolean("dev_show_all_rewards",on).apply());
             devBox.addView(rewardsPreview);
             TextView rewardsHint=text("Только предпросмотр. Реальные достижения и статистика не меняются.",12,false);
-            rewardsHint.setTextColor(contrast(bg));
+            rewardsHint.setTextColor(settingsInk());
             devBox.addView(rewardsHint);
             list.addView(devBox);gap(12);
         }
@@ -425,7 +422,7 @@ public class SettingsActivity extends NavigationActivity {
     }
     void chteicoSwitch(LinearLayout host,String label,String key){
         final android.content.SharedPreferences game=ChteicoStore.prefs(this);
-        android.widget.Switch sw=new android.widget.Switch(this);sw.setText(label);sw.setTextColor(contrast(bg));sw.setTextSize(15);
+        android.widget.Switch sw=new android.widget.Switch(this);sw.setText(label);sw.setTextColor(settingsInk());sw.setTextSize(15);
         sw.setPadding(dp(4),dp(9),dp(4),dp(9));sw.setChecked(game.getBoolean(key,false));host.addView(sw);
         sw.setOnCheckedChangeListener((view,on)->{
             game.edit().putBoolean(key,on).apply();if("auto_feed".equals(key)&&on)ChteicoStore.tryAutoFeed(this);ChteicoNotifications.schedule(this);
@@ -459,59 +456,53 @@ public class SettingsActivity extends NavigationActivity {
         spinner.setBackground(rounded(cardColor(),12));
     }
     void drawRsvpSettings(){
+        header("Общие настройки чтения");
         drawTypographySettings();
+        drawAnnotationSettings();
         readingSectionDivider();
         header("Режимы чтения");
         int current=Math.max(0,Math.min(3,prefs.getInt("reading_mode",prefs.getBoolean("rsvp",true)?1:0)));
-        LinearLayout selector=new LinearLayout(this);selector.setGravity(Gravity.CENTER_VERTICAL);
-        ImageView modeImage=new ImageView(this);
-        modeImage.setImageResource(modeIconFor(current));modeImage.setColorFilter(contrast(bg));
-        modeImage.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
-        modeImage.setBackground(rounded(cardColor(),14));
-        modeImage.setPadding(dp(13),dp(13),dp(13),dp(13));
-        selector.addView(modeImage,new LinearLayout.LayoutParams(dp(52),dp(52)));
-        android.widget.Spinner spinner=new android.widget.Spinner(this);
-        String[] labels={"Обычный","Скорочтение","Курсор","Озвучка"};
-        android.widget.ArrayAdapter<String> items=contrastSpinnerAdapter(labels);
-        spinner.setAdapter(items);spinner.setSelection(current,false);
-        styleSpinner(spinner);
-        spinner.setPadding(dp(14),0,dp(38),0);
-        android.widget.FrameLayout modeDropdown=new android.widget.FrameLayout(this);
-        modeDropdown.addView(spinner,new android.widget.FrameLayout.LayoutParams(-1,dp(52)));
-        TextView chevron=text("▾",22,true);
-        chevron.setGravity(Gravity.CENTER);chevron.setClickable(false);
-        android.widget.FrameLayout.LayoutParams chevronLp=new android.widget.FrameLayout.LayoutParams(dp(38),-1,Gravity.RIGHT|Gravity.CENTER_VERTICAL);
-        modeDropdown.addView(chevron,chevronLp);
-        LinearLayout.LayoutParams spinnerLp=new LinearLayout.LayoutParams(0,dp(52),1);spinnerLp.leftMargin=dp(9);
-        selector.addView(modeDropdown,spinnerLp);list.addView(selector);
-        spinner.setOnItemSelectedListener(new android.widget.AdapterView.OnItemSelectedListener(){
-            @Override public void onItemSelected(android.widget.AdapterView<?> parent,View view,int n,long id){
-                int chosen=Math.max(0,Math.min(3,prefs.getInt("reading_mode",prefs.getBoolean("rsvp",true)?1:0)));
-                if(n!=chosen){prefs.edit().putInt("reading_mode",n).putBoolean("rsvp",n==RSVP).apply();draw();}
-            }
-            @Override public void onNothingSelected(android.widget.AdapterView<?> parent){}
-        });
+        modeSelector=col();list.addView(modeSelector,new LinearLayout.LayoutParams(-1,-2));
         gap(10);
-        drawHighlightSettings();
-        drawAnnotationSettings();
-        if(current==3)return;
-        if(current==NORMAL){drawNormalModeSettings();return;}
-        addStartDelaySetting(current);
-        if(current==CURSOR){drawCursorSettings();return;}
-        drawSpeedReadingSettings();
+        modeSettings=col();list.addView(modeSettings,new LinearLayout.LayoutParams(-1,-2));
+        renderModeSelector(current);renderModeSettings(current);
+    }
+    private void renderModeSelector(int current){
+        if(modeSelector==null)return;
+        modeSelector.removeAllViews();
+        String[] labels={"Обычный","Скорочтение","Курсор","Озвучка"};
+        java.util.ArrayList<ColorPickerUi.Choice> options=new java.util.ArrayList<>();
+        for(int i=0;i<4;i++){final int mode=i;options.add(new ColorPickerUi.Choice(labels[i],0,modeIconFor(i),current==i,false,()->{
+            if(mode==current)return;
+            prefs.edit().putInt("reading_mode",mode).putBoolean("rsvp",mode==RSVP).apply();
+            renderModeSelector(mode);renderModeSettings(mode);
+        }));}
+        modeSelector.addView(new ColorPickerUi(this,cardColor()).selector("Режим чтения",labels[current],0,modeIconFor(current),false,options),new LinearLayout.LayoutParams(-1,-2));
+    }
+    private void renderModeSettings(int current){
+        if(modeSettings==null)return;
+        LinearLayout outer=list;list=modeSettings;list.removeAllViews();
+        ttsWordPreview=null;rsvpPreview=null;rsvpPausedPreview=null;
+        try{
+            if(current==3){drawHighlightSettings();return;}
+            if(current==NORMAL){drawNormalModeSettings();return;}
+            addStartDelaySetting(current);
+            if(current==CURSOR){drawCursorSettings();return;}
+            drawSpeedReadingSettings();
+        }finally{list=outer;}
     }
     /** One palette and opacity for the sentence background in both reader TTS screens. */
     void drawHighlightSettings(){
         headerWithHelp("Подсветка текста (Highlight)","Подсветка текста");
-        colorSection("Цвет подсветки предложения","sentence_highlight_color",0xffedca43,false);
+        colorSection("Цвет подсветки предложения","sentence_highlight_color",0xffedca43,true);
         percentSlider("Прозрачность фона предложения","sentence_highlight_opacity",0,100,50,5);
         gap(8);
         header("Подсветка текущего слова TTS");
         android.widget.Switch wordToggle=new android.widget.Switch(this);
-        wordToggle.setText("Выделять произносимое слово");wordToggle.setTextColor(contrast(bg));
+        wordToggle.setText("Выделять произносимое слово");wordToggle.setTextColor(settingsInk());
         wordToggle.setChecked(prefs.getBoolean("tts_word_highlight_enabled",true));list.addView(wordToggle);
         wordToggle.setOnCheckedChangeListener((button,on)->{prefs.edit().putBoolean("tts_word_highlight_enabled",on).apply();draw();});
-        colorSection("Цвет подсветки слова TTS","tts_word_highlight_color",0xffffda00,false);
+        colorSection("Цвет подсветки слова TTS","tts_word_highlight_color",0xffffda00,true);
         percentSlider("Непрозрачность слова TTS","tts_word_highlight_opacity",5,100,100,5);
         ttsWordPreview=text("Пример: озвучиваемое слово выделено цветом",15,false);
         updateWordHighlightPreview();
@@ -525,7 +516,7 @@ public class SettingsActivity extends NavigationActivity {
         if(ttsWordPreview==null)return;
         android.text.SpannableString sample=new android.text.SpannableString("Пример: озвучиваемое слово выделено цветом");
         int from=sample.toString().indexOf("слово");
-        if(prefs.getBoolean("tts_word_highlight_enabled",true)&&from>=0)
+        if(prefs.getBoolean("tts_word_highlight_enabled",true)&&prefs.getInt("tts_word_highlight_color",0xffffda00)!=NO_COLOR&&from>=0)
             sample.setSpan(new ReaderWordHighlightSpan(prefs.getInt("tts_word_highlight_color",0xffffda00),
                 prefs.getInt("tts_word_highlight_opacity",100)),from,from+5,android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
         ttsWordPreview.setText(sample);
@@ -533,12 +524,26 @@ public class SettingsActivity extends NavigationActivity {
     /** Text notes and user color marks do not share the temporary TTS word highlight. */
     void drawAnnotationSettings(){
         headerWithHelp("Выделения и заметки в книге","Выделения и заметки");
-        colorSection("Цвет 1 · жёлтый","annotation_color_0",0xffe8d46b,false);
-        colorSection("Цвет 2 · зелёный","annotation_color_1",0xff8ccba4,false);
-        colorSection("Цвет 3 · голубой","annotation_color_2",0xff8ab4ec,false);
-        colorSection("Цвет 4 · розовый","annotation_color_3",0xffe3a6c8,false);
-        percentSlider("Непрозрачность пользовательских выделений","annotation_opacity",15,95,38,5);
-
+        final int[] defaults={0xffe8d46b,0xff8ccba4,0xff8ab4ec,0xffe3a6c8};
+        int columns=getResources().getConfiguration().screenWidthDp<340||getResources().getConfiguration().fontScale>1.3f?2:4;
+        for(int start=0;start<4;start+=columns){
+            LinearLayout row=new LinearLayout(this);row.setGravity(Gravity.TOP);
+            for(int i=start;i<Math.min(4,start+columns);i++){
+                final String key="annotation_color_"+i;final int fallback=defaults[i];
+                View slot=new ColorPickerUi(this,cardColor()).color("Цвет "+(i+1),prefs.getInt(key,fallback),fallback,null,defaults,true,color->{put(key,color);draw();});
+                LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,-2,1);lp.setMargins(dp(2),dp(2),dp(2),dp(2));row.addView(slot,lp);
+            }
+            list.addView(row,new LinearLayout.LayoutParams(-1,-2));
+        }
+        percentSlider("Непрозрачность пользовательских выделений","annotation_opacity",15,95,38,1);
+        annotationPreview=text("",16,false);annotationPreview.setPadding(dp(9),dp(10),dp(9),dp(10));list.addView(annotationPreview);updateAnnotationPreview();
+    }
+    private void updateAnnotationPreview(){
+        if(annotationPreview==null)return;
+        String[] parts={"Выделение","цитата","заметка","важное"};int[] defaults={0xffe8d46b,0xff8ccba4,0xff8ab4ec,0xffe3a6c8};
+        android.text.SpannableStringBuilder sample=new android.text.SpannableStringBuilder();
+        for(int i=0;i<4;i++){if(i>0)sample.append("  ");int start=sample.length();sample.append(parts[i]);sample.setSpan(new android.text.style.BackgroundColorSpan(ColorValue.opacity(prefs.getInt("annotation_color_"+i,defaults[i]),prefs.getInt("annotation_opacity",38))),start,sample.length(),android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);}
+        annotationPreview.setText(sample);
     }
     void addStartDelaySetting(int mode){
         final String suffix=mode==RSVP?"rsvp":"cursor";
@@ -547,7 +552,7 @@ public class SettingsActivity extends NavigationActivity {
         headerWithHelp("Задержка перед стартом","Задержка старта");
         android.widget.Switch toggle=new android.widget.Switch(this);
         toggle.setText("Задержка перед Play");toggle.setTextSize(16);
-        toggle.setTextColor(contrast(bg));toggle.setPadding(dp(6),dp(5),dp(6),dp(5));
+        toggle.setTextColor(settingsInk());toggle.setPadding(dp(6),dp(5),dp(6),dp(5));
         boolean enabled=prefs.getBoolean(enabledKey,false);
         toggle.setChecked(enabled);list.addView(toggle);
         final int seconds=Math.max(1,Math.min(10,prefs.getInt(secondsKey,2)));
@@ -597,6 +602,17 @@ public class SettingsActivity extends NavigationActivity {
         });
 
         gap(8);list.addView(action("Дополнительные паузы",this::pauses));gap(12);
+        header("Оформление слова");
+        colorSection("Цвет текста слова",RsvpAppearance.WORD_TEXT,NO_COLOR,true);
+        colorSection("Фон слова",RsvpAppearance.WORD_BG,NO_COLOR,true);
+        rsvpPreview=text("",26,true);rsvpPreview.setGravity(Gravity.CENTER);rsvpPreview.setPadding(dp(8),dp(12),dp(8),dp(12));list.addView(rsvpPreview);
+        header("Выбранное слово на паузе");
+        colorSection("Цвет текста на паузе",RsvpAppearance.PAUSE_TEXT,0xff915439,true);
+        colorSection("Фон слова на паузе",RsvpAppearance.PAUSE_BG,0xffffc94e,true);
+        percentSlider("Непрозрачность фона",RsvpAppearance.PAUSE_OPACITY,0,100,40,1);
+        percentSlider("Увеличение слова",RsvpAppearance.PAUSE_SCALE,100,180,110,1);
+        rsvpPausedPreview=text("",16,false);rsvpPausedPreview.setPadding(dp(6),dp(10),dp(6),dp(10));list.addView(rsvpPausedPreview);updateRsvpPreview();
+
         headerWithHelp("Точка фокусировки","Скоростное чтение — фокус");
         addFocusSwitch("Выделять опорную букву слова", "rsvp_focus_point",true);
 
@@ -616,61 +632,42 @@ public class SettingsActivity extends NavigationActivity {
     }
     void addFocusSwitch(String caption,String key,boolean defaultValue){
         android.widget.Switch sw=new android.widget.Switch(this);sw.setText(caption);sw.setTextSize(15);
-        sw.setTextColor(contrast(bg));sw.setChecked(prefs.getBoolean(key,defaultValue));
+        sw.setTextColor(settingsInk());sw.setChecked(prefs.getBoolean(key,defaultValue));
         sw.setPadding(dp(4),dp(8),dp(4),dp(8));list.addView(sw);
-        sw.setOnCheckedChangeListener((button,checked)->prefs.edit().putBoolean(key,checked).apply());
+        sw.setOnCheckedChangeListener((button,checked)->{prefs.edit().putBoolean(key,checked).apply();updateRsvpPreview();});
     }
+    private void updateRsvpPreview(){
+        if(rsvpPreview==null||rsvpPausedPreview==null)return;
+        RsvpAppearance a=new RsvpAppearance(prefs);String word="скорость";
+        android.text.SpannableString active=new android.text.SpannableString(word);
+        if(a.wordBg!=NO_COLOR)active.setSpan(new android.text.style.BackgroundColorSpan(a.wordBg),0,word.length(),android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        int focus=prefs.getInt("rsvp_focus_color",0xffed3030);int orp=ReadingWordMap.orp(word.length());
+        if(prefs.getBoolean("rsvp_focus_point",true)&&focus!=NO_COLOR&&orp>=0&&orp<word.length())active.setSpan(new android.text.style.ForegroundColorSpan(focus),orp,orp+1,android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        rsvpPreview.setTextColor(a.wordText==NO_COLOR?fg:a.wordText);rsvpPreview.setText(active);
+        android.text.SpannableString paused=new android.text.SpannableString("Он продолжил чтение с прежнего места.");int start=paused.toString().indexOf("чтение"),end=start+6;
+        if(a.pauseBg!=NO_COLOR&&a.pauseOpacity>0)paused.setSpan(new android.text.style.BackgroundColorSpan(ColorValue.opacity(a.pauseBg,a.pauseOpacity)),start,end,android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        if(a.pauseText!=NO_COLOR)paused.setSpan(new android.text.style.ForegroundColorSpan(a.pauseText),start,end,android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        if(a.pauseScale>100)paused.setSpan(new android.text.style.RelativeSizeSpan(a.pauseScale/100f),start,end,android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        rsvpPausedPreview.setTextColor(fg);rsvpPausedPreview.setText(paused);
+    }
+    private void addColorRow(View control){LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2);lp.setMargins(0,dp(3),0,dp(3));list.addView(control,lp);}
     void colorSection(String caption,String key,int fallback,boolean allowNone){
-        header(caption);
         int selected=prefs.getInt(key,fallback);
-        final int[] colors=allowNone?new int[]{NO_COLOR,0xffff1212,0xffff9100,0xffffdf00,0xff00dd28,0xff1150e8,0xffe000e0,0xff915439,0xff30221e}:new int[]{0xffff1212,0xffff9100,0xffffdf00,0xff00dd28,0xff1150e8,0xffe000e0,0xff915439,0xff30221e};
-        LinearLayout row=new LinearLayout(this);row.setGravity(Gravity.CENTER_VERTICAL);list.addView(row);
-        for(int color:colors){
-            TextView circle=text(color==selected?"✓":(color==NO_COLOR?"Ø":""),12,true);circle.setTextColor(color==NO_COLOR?contrast(bg):contrast(color));circle.setGravity(Gravity.CENTER);
-            GradientDrawable gd=color==NO_COLOR?outlined(cardColor(),35):rounded(color,35);if(color==selected)gd.setStroke(dp(3),0xff937263);
-            circle.setBackground(gd);LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,dp(36),1);lp.setMargins(dp(2),dp(3),dp(2),dp(3));row.addView(circle,lp);
-            circle.setOnClickListener(v->{put(key,color);draw();});
-        }
-        list.addView(action("Добавить цвет RGB",()->customFocusColor(key,prefs.getInt(key,fallback),allowNone)));
+        int[] old={0xffff1212,0xffff9100,0xffffdf00,0xff00dd28,0xff1150e8,0xffe000e0,0xff915439,0xff30221e,fallback};
+        addColorRow(new ColorPickerUi(this,cardColor()).color(caption,selected,fallback,allowNone?("rsvp_line_color".equals(key)?"Цвет темы":"Без цвета"):null,old,false,color->{put(key,color);draw();}));
     }
     void percentSlider(String title,String key,int min,int max,int fallback,int step){
         final int initial=Math.max(min,Math.min(max,prefs.getInt(key,fallback)));
         TextView label=text(title+": "+initial+"%",15,false);label.setPadding(0,dp(4),0,0);list.addView(label);
         SeekBar seek=new SeekBar(this);seek.setMax((max-min)/Math.max(1,step));seek.setProgress((initial-min)/Math.max(1,step));list.addView(seek);
         seek.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener(){
-            public void onProgressChanged(SeekBar b,int v,boolean user){int value=min+v*Math.max(1,step);label.setText(title+": "+value+"%");if(user){put(key,value);if("tts_word_highlight_opacity".equals(key))updateWordHighlightPreview();}}            public void onStartTrackingTouch(SeekBar b){}public void onStopTrackingTouch(SeekBar b){}
+            public void onProgressChanged(SeekBar b,int v,boolean user){int value=min+v*Math.max(1,step);label.setText(title+": "+value+"%");if(user){put(key,value);if("tts_word_highlight_opacity".equals(key))updateWordHighlightPreview();if("annotation_opacity".equals(key))updateAnnotationPreview();if(RsvpAppearance.PAUSE_OPACITY.equals(key)||RsvpAppearance.PAUSE_SCALE.equals(key))updateRsvpPreview();}}            public void onStartTrackingTouch(SeekBar b){}public void onStopTrackingTouch(SeekBar b){}
         });
     }
-    void customFocusColor(String key,int original,boolean allowNone){
-        int initial=original==NO_COLOR?0xff915439:original;
-        LinearLayout content=col();content.setPadding(dp(18),0,dp(18),0);
-        View preview=new View(this);preview.setBackground(outlined(initial,10));
-        LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(dp(52),dp(52));lp.gravity=Gravity.CENTER_HORIZONTAL;
-        content.addView(preview,lp);
-        SeekBar[] bars=new SeekBar[3];String[] names={"R — Красный","G — Зелёный","B — Голубой"};
-        int[] values={Color.red(initial),Color.green(initial),Color.blue(initial)};
-        for(int i=0;i<3;i++){
-            TextView label=text(names[i]+": "+values[i],14,false);content.addView(label);
-            SeekBar bar=new SeekBar(this);bar.setMax(255);bar.setProgress(values[i]);styleRgbSlider(bar,i);bars[i]=bar;content.addView(bar);
-            final int channel=i;
-            bar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener(){
-                public void onProgressChanged(SeekBar seek,int n,boolean user){
-                    label.setText(names[channel]+": "+n);
-                    preview.setBackground(outlined(Color.rgb(bars[0].getProgress(),bars[1].getProgress(),bars[2].getProgress()),10));
-                }
-                public void onStartTrackingTouch(SeekBar seek){}public void onStopTrackingTouch(SeekBar seek){}
-            });
-        }
-        SwipeDialogs.Builder dialog=new SwipeDialogs.Builder(this);dialog.setTitle("Настройка RGB вручную").setView(content)
-            .setNegativeButton("Отмена",null).setPositiveButton("Применить",(d,n)->{
-                put(key,Color.rgb(bars[0].getProgress(),bars[1].getProgress(),bars[2].getProgress()));draw();
-            });
-        if(allowNone)dialog.setNeutralButton("Без цвета",(d,n)->{put(key,NO_COLOR);draw();});
-        dialog.show();
-    }
+
     private void settingSwitch(String title,String key,boolean fallback){
         android.widget.Switch toggle=new android.widget.Switch(this);
-        toggle.setText(title);toggle.setTextColor(contrast(bg));toggle.setTextSize(15);
+        toggle.setText(title);toggle.setTextColor(settingsInk());toggle.setTextSize(15);
         toggle.setChecked(prefs.getBoolean(key,fallback));
         toggle.setPadding(dp(4),dp(12),dp(4),dp(12));
         toggle.setOnCheckedChangeListener((button,enabled)->prefs.edit().putBoolean(key,enabled).apply());
@@ -683,7 +680,7 @@ public class SettingsActivity extends NavigationActivity {
         LinearLayout row=new LinearLayout(this);row.setGravity(Gravity.CENTER_VERTICAL);
         row.setPadding(dp(6),dp(9),dp(6),dp(9)); // explanatory text stays on the common background
         android.widget.ImageView image=new android.widget.ImageView(this);
-        image.setImageResource(icon);image.setColorFilter(contrast(bg));
+        image.setImageResource(icon);image.setColorFilter(settingsInk());
         image.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
         image.setBackground(rounded(cardColor(),10));image.setPadding(dp(6),dp(6),dp(6),dp(6));
         row.addView(image,new LinearLayout.LayoutParams(dp(36),dp(36)));
@@ -711,7 +708,7 @@ public class SettingsActivity extends NavigationActivity {
     private void addInlineHelp(LinearLayout row,String title,String explanation){
         if(explanation==null||explanation.trim().isEmpty())return;
         ImageView info=new ImageView(this);
-        info.setImageResource(R.drawable.ic_info_help);info.setColorFilter(contrast(bg));
+        info.setImageResource(R.drawable.ic_info_help);info.setColorFilter(settingsInk());
         info.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
         info.setPadding(dp(12),dp(12),dp(12),dp(12));
         info.setContentDescription("Справка: "+title);
@@ -758,7 +755,7 @@ public class SettingsActivity extends NavigationActivity {
     }
     private void audioDivider(){
         gap(13);
-        View line=new View(this);line.setBackgroundColor(contrast(bg)==Color.WHITE?0x55ffffff:0x55866d5c);
+        View line=new View(this);line.setBackgroundColor(settingsInk()==Color.WHITE?0x55ffffff:0x55866d5c);
         list.addView(line,new LinearLayout.LayoutParams(-1,dp(1)));
         gap(7);
     }
@@ -850,7 +847,7 @@ public class SettingsActivity extends NavigationActivity {
                         final String packageId=ids.get(n);
                         boolean isDefault=n==0;
                         if(n==1){View separator=new View(this);
-                            separator.setBackgroundColor(contrast(bg)==Color.WHITE?0x55ffffff:0x55866d5c);
+                            separator.setBackgroundColor(settingsInk()==Color.WHITE?0x55ffffff:0x55866d5c);
                             LinearLayout.LayoutParams sepLp=new LinearLayout.LayoutParams(-1,dp(1));sepLp.setMargins(dp(8),dp(8),dp(8),dp(8));
                             items.addView(separator,sepLp);
                         }
@@ -860,7 +857,7 @@ public class SettingsActivity extends NavigationActivity {
                         LinearLayout.LayoutParams rowLp=new LinearLayout.LayoutParams(-1,-2);
                         rowLp.bottomMargin=dp(6);items.addView(row,rowLp);
                         ImageView icon=new ImageView(this);
-                        if(isDefault){icon.setImageResource(R.drawable.ic_android_tts);icon.setColorFilter(contrast(bg));}
+                        if(isDefault){icon.setImageResource(R.drawable.ic_android_tts);icon.setColorFilter(settingsInk());}
                         else icon.setImageDrawable(TtsEngineIcons.load(this,packageId));
                         icon.setScaleType(ImageView.ScaleType.FIT_CENTER);
                         row.addView(icon,new LinearLayout.LayoutParams(dp(36),dp(36)));
@@ -880,7 +877,7 @@ public class SettingsActivity extends NavigationActivity {
                         row.setOnClickListener(view->{prefs.edit().putString("edge_backup_tts_engine",packageId).apply();
                             dialog.dismiss();draw();});
                     }
-                    TextView cancel=text("ОТМЕНА",14,true);cancel.setTextColor(contrast(bg));
+                    TextView cancel=text("ОТМЕНА",14,true);cancel.setTextColor(settingsInk());
                     cancel.setGravity(Gravity.RIGHT|Gravity.CENTER_VERTICAL);
                     cancel.setPadding(dp(12),dp(12),dp(12),dp(12));
                     choices.addView(cancel,new LinearLayout.LayoutParams(-1,dp(52)));
@@ -1033,7 +1030,7 @@ public class SettingsActivity extends NavigationActivity {
     private void drawDownloadFoldersSection(){
         gap(12);
         View separator=new View(this);
-        separator.setBackgroundColor(contrast(bg)==Color.WHITE?0x55ffffff:0x55866d5c);
+        separator.setBackgroundColor(settingsInk()==Color.WHITE?0x55ffffff:0x55866d5c);
         list.addView(separator,new LinearLayout.LayoutParams(-1,dp(1)));
         gap(5);
         header("Папки загрузок");
@@ -1090,12 +1087,10 @@ public class SettingsActivity extends NavigationActivity {
     }
     private boolean webTransferStopped(){if(WebTransferService.current()==null)return true;android.widget.Toast.makeText(this,"Сначала остановите сервер Wi-Fi",android.widget.Toast.LENGTH_SHORT).show();return false;}
     void drawOnlineSettings(){
-        header("Wi-Fi облако");
-        TextView guidance=text("Передача книг через браузер компьютера в той же сети Wi-Fi. Сервер запускается только вручную из раздела «Загрузки»; пароль обязателен.",14,false);
-        guidance.setPadding(dp(5),dp(7),dp(5),dp(12));list.addView(guidance);
+        headerWithHelp("Wi-Fi облако");
         list.addView(action("Открыть передачу по Wi-Fi",R.drawable.ic_wifi_transfer,
             ()->startActivity(new Intent(this,WebTransferActivity.class))));
-        android.widget.Switch dynamic=new android.widget.Switch(this);dynamic.setText("Динамический порт");dynamic.setTextColor(contrast(bg));dynamic.setChecked(WebTransferPrefs.dynamic(this));
+        android.widget.Switch dynamic=new android.widget.Switch(this);dynamic.setText("Динамический порт");dynamic.setTextColor(settingsInk());dynamic.setChecked(WebTransferPrefs.dynamic(this));
         dynamic.setEnabled(WebTransferService.current()==null);list.addView(dynamic);
         dynamic.setOnCheckedChangeListener((button,checked)->{if(WebTransferService.current()==null){prefs.edit().putBoolean(WebTransferPrefs.DYNAMIC,checked).apply();draw();}});
         int configured=WebTransferPrefs.fixedPort(this);
@@ -1137,8 +1132,6 @@ public class SettingsActivity extends NavigationActivity {
                 .setNegativeButton("Отмена",null).show();
         }));
         settingSwitch("Уведомлять о завершении передачи",WebTransferPrefs.NOTIFY,true);
-        TextView security=text("Подключение по постоянному паролю · максимум 2 одновременные загрузки · только Wi-Fi · доступ к библиотеке через браузер запрещён. Настройки применятся после перезапуска сервера.",13,false);
-        security.setPadding(dp(5),dp(8),dp(5),dp(12));list.addView(security);
         gap(14);
         header("Версия и обновления");
         TextView installed=text("Установлена: v"+installedVersion()+" (сборка "+installedCode()+")",14,false);
@@ -1157,87 +1150,45 @@ public class SettingsActivity extends NavigationActivity {
         list.addView(clearWeb);
         gap(12);
     }
-    void theme(LinearLayout row,String name,int background,int ink){TextView chip=text(name,13,false);chip.setTextColor(ink);chip.setGravity(Gravity.CENTER);chip.setBackground(outlined(background,14));LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,dp(56),1);lp.setMargins(dp(2),0,dp(2),0);row.addView(chip,lp);chip.setOnClickListener(v->{bg=background;fg=ink;prefs.edit().putInt("bg",bg).putInt("fg",fg).apply();draw();});}
-    void palette(int[] colors,boolean background){
-        for(int rowStart=0;rowStart<colors.length;rowStart+=4){LinearLayout row=new LinearLayout(this);for(int k=rowStart;k<Math.min(colors.length,rowStart+4);k++){
-            int color=colors[k];TextView tile=new TextView(this);tile.setText(color==(background?bg:fg)?"✓":" ");tile.setGravity(Gravity.CENTER);tile.setTextSize(19);tile.setTextColor(contrast(color));tile.setBackground(outlined(color,13));LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,dp(54),1);lp.setMargins(dp(3),dp(3),dp(3),dp(3));row.addView(tile,lp);
-            tile.setOnClickListener(v->{if(background){bg=color;put("bg",bg);if(contrast(bg)==contrast(fg)) {fg=contrast(bg);put("fg",fg);}draw();}else{fg=color;put("fg",fg);draw();}});
-        }list.addView(row);}list.addView(action("Настроить RGB вручную",()->colorDialog(background)));
+    private void drawThemePicker(){
+        int selected=ReadingThemeCycle.current(prefs);java.util.ArrayList<ColorPickerUi.Choice> options=new java.util.ArrayList<>();
+        for(int i=0;i<5;i++){final int theme=i;options.add(new ColorPickerUi.Choice(ReadingThemeCycle.nameFor(i),0,ReadingThemeCycle.iconFor(i),selected==i,false,()->{
+            if(ReadingThemeCycle.current(prefs)==ReadingThemeCycle.CUSTOM)ReadingThemeCycle.saveCustom(prefs,bg,fg);
+            ReadingThemeCycle.apply(prefs,theme);load();draw();
+        }));}
+        addColorRow(new ColorPickerUi(this,cardColor()).selector("Тема чтения",ReadingThemeCycle.name(prefs),0,ReadingThemeCycle.icon(prefs),false,options));
+    }
+    private void appearanceColor(String caption,String key,int selected,int initial,String none,int[] palette){
+        addColorRow(new ColorPickerUi(this,cardColor()).color(caption,selected,initial,none,palette,false,color->{
+            if("bg".equals(key)){bg=color;put(key,color);}
+            else if("fg".equals(key)){fg=color;put(key,color);}
+            else if("panel_color".equals(key)&&color==NO_COLOR)prefs.edit().remove(key).apply();
+            else put(key,color);
+            load();draw();
+        }));
     }
     void drawUiColorScheme(){
-        TextView picker=action("Схема: "+UiColorScheme.displayName(this),()->{
-            String[] options={"Из текущей темы","Тёплая","Зелёная","Сиреневая","Настройка RGB вручную"};
-            String[] keys={"theme","warm","green","violet","custom"};
-            new SwipeDialogs.Builder(this).setTitle("Цвет выделения")
-                .setItems(options,(dialog,index)->{
-                    if(index==4){uiCustomColorDialog();return;}
-                    prefs.edit().putString(UiColorScheme.KEY_MODE,keys[index]).apply();draw();
-                }).setNegativeButton("Отмена",null).show();
-        });list.addView(picker);
-        int accent=UiColorScheme.accent(this),selection=UiColorScheme.selected(this);
-        LinearLayout sample=col();sample.setPadding(dp(12),dp(11),dp(12),dp(11));
-        sample.setBackground(rounded(UiColorScheme.neutral(this),12));
-        TextView selected=text("✓  Выбранная глава — образец",15,true);
-        selected.setTextColor(contrast(bg));GradientDrawable selectedOutline=rounded(UiColorScheme.neutral(this),10);selectedOutline.setStroke(dp(4),UiColorScheme.accent(this));selected.setBackground(selectedOutline);
-        selected.setPadding(dp(12),dp(12),dp(12),dp(12));sample.addView(selected);
-        LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2);lp.topMargin=dp(8);list.addView(sample,lp);
-    }
-    /** RGB controls persist in the original ARGB int preference for compatibility. */
-    void uiCustomColorDialog(){
-        int initial=UiColorScheme.accent(this);
-        LinearLayout wrap=col();wrap.setPadding(dp(20),dp(8),dp(20),0);
-        View preview=new View(this);preview.setBackground(outlined(initial,10));
-        LinearLayout.LayoutParams previewLp=new LinearLayout.LayoutParams(dp(56),dp(56));
-        previewLp.gravity=Gravity.CENTER_HORIZONTAL;wrap.addView(preview,previewLp);
-        final SeekBar[] rgbBars=new SeekBar[3];
-        String[] channels={"R — Красный","G — Зелёный","B — Голубой"};
-        int[] values={Color.red(initial),Color.green(initial),Color.blue(initial)};
-        for(int i=0;i<3;i++){
-            LinearLayout row=col();row.setPadding(0,dp(5),0,dp(5));
-            TextView label=text(channels[i]+": "+values[i],14,false);row.addView(label);
-            SeekBar bar=new SeekBar(this);bar.setMax(255);bar.setProgress(values[i]);styleRgbSlider(bar,i);
-            rgbBars[i]=bar;row.addView(bar);wrap.addView(row);
-            final int channel=i;
-            bar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener(){
-                public void onProgressChanged(SeekBar b,int n,boolean user){
-                    label.setText(channels[channel]+": "+n);
-                    preview.setBackground(outlined(Color.rgb(rgbBars[0].getProgress(),rgbBars[1].getProgress(),rgbBars[2].getProgress()),10));
-                }
-                public void onStartTrackingTouch(SeekBar b){}public void onStopTrackingTouch(SeekBar b){}
-            });
-        }
-        new SwipeDialogs.Builder(this).setTitle("Настройка RGB вручную")
-            .setView(wrap).setNegativeButton("Отмена",null)
-            .setPositiveButton("Применить",(dialog,index)->{
-                int selected=Color.rgb(rgbBars[0].getProgress(),rgbBars[1].getProgress(),rgbBars[2].getProgress());
-                prefs.edit().putInt(UiColorScheme.KEY_CUSTOM,selected).putString(UiColorScheme.KEY_MODE,"custom").apply();draw();
-            }).show();
+        String mode=prefs.getString(UiColorScheme.KEY_MODE,"theme");int accent=UiColorScheme.accent(this);
+        java.util.ArrayList<ColorPickerUi.Choice> choices=new java.util.ArrayList<>();
+        String[] keys={"theme","warm","green","violet"};String[] labels={"Из текущей темы","Тёплая","Зелёная","Сиреневая"};int[] colors={0,0xffa26949,0xff39845b,0xff7551a6};
+        for(int i=0;i<keys.length;i++){final String key=keys[i];choices.add(new ColorPickerUi.Choice(labels[i],colors[i],0,key.equals(mode),i!=0,()->{prefs.edit().putString(UiColorScheme.KEY_MODE,key).apply();draw();}));}
+        // Same preset colors and RGB editor as every other palette, with existing scheme choices preserved.
+        ColorPickerUi picker=new ColorPickerUi(this,cardColor());
+        picker.appendColorChoices(choices,"custom".equals(mode)?accent:0,accent,color->{prefs.edit().putInt(UiColorScheme.KEY_CUSTOM,color).putString(UiColorScheme.KEY_MODE,"custom").apply();draw();});
+        addColorRow(picker.selector("Схема выделения",UiColorScheme.displayName(this)+" · "+ColorValue.hex(accent),accent,0,false,choices));
+        TextView selected=text("✓  Выбранная глава — образец",15,true);int surface=UiColorScheme.neutral(this);
+        selected.setTextColor(contrast(surface));GradientDrawable selectedOutline=rounded(surface,10);selectedOutline.setStroke(dp(4),accent);selected.setBackground(selectedOutline);
+        selected.setPadding(dp(12),dp(12),dp(12),dp(12));list.addView(selected,new LinearLayout.LayoutParams(-1,-2));
     }
     void buttonPalette(boolean primary){
-        final String setting=primary?"button_accent_color":"button_color";
-        final int selected=primary?accentButtonColor:buttonColor;
-        String description=primary?"Play / Pause, выбор режима и другие основные действия.":"Назад, закладки, настройки, нейтральные команды.";
-
-        for(int rowStart=0;rowStart<accentColors.length;rowStart+=4){
-            LinearLayout row=new LinearLayout(this);
-            for(int k=rowStart;k<Math.min(accentColors.length,rowStart+4);k++){
-                final int color=accentColors[k];
-                TextView tile=new TextView(this);
-                tile.setText(color==selected?"✓":(color==NO_COLOR?"Ø":" "));
-                tile.setGravity(Gravity.CENTER);tile.setTextSize(18);
-                tile.setTextColor(color==NO_COLOR?contrast(bg):contrast(color));
-                tile.setBackground(outlined(color==NO_COLOR?cardColor():color,13));
-                LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,dp(54),1);
-                lp.setMargins(dp(3),dp(3),dp(3),dp(3));row.addView(tile,lp);
-                tile.setOnClickListener(v->{setButtonColor(primary,color);draw();});
-            }
-            list.addView(row);
-        }
-        list.addView(action("Настроить RGB вручную",()->buttonColorDialog(primary)));
+        appearanceColor(primary?"Цвет акцентных кнопок":"Цвет обычных кнопок",primary?"button_accent_color":"button_color",primary?accentButtonColor:buttonColor,primary?ReaderButtonColors.accent(this,0xffa26949):cardColor(),"Стандартный",accentColors);
     }
-    void setButtonColor(boolean primary,int color){
-        if(primary)accentButtonColor=color;else buttonColor=color;
-        put(primary?"button_accent_color":"button_color",color);
+    private void drawAppearancePreview(){
+        LinearLayout frame=col();frame.setPadding(dp(9),dp(10),dp(9),dp(10));frame.setBackground(outlined(bg,12));
+        TextView sample=new TextView(this);sample.setText("Предпросмотр оформления");sample.setTextColor(fg);sample.setTextSize(15);sample.setPadding(dp(8),dp(8),dp(8),dp(8));frame.addView(sample);
+        LinearLayout row=new LinearLayout(this);row.setGravity(Gravity.CENTER_VERTICAL);int[] fills={buttonFill(),ReaderButtonColors.accent(this,0xffa26949)};String[] names={"Обычная кнопка","Акцентная кнопка"};
+        for(int i=0;i<2;i++){TextView button=text(names[i],13,true);button.setTextColor(contrast(fills[i]));button.setBackground(rounded(fills[i],10));button.setGravity(Gravity.CENTER);button.setPadding(dp(6),dp(8),dp(6),dp(8));LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,-2,1);lp.setMargins(dp(2),dp(2),dp(2),dp(2));row.addView(button,lp);}
+        frame.addView(row,new LinearLayout.LayoutParams(-1,-2));addColorRow(frame);
     }
     void applyPreview(){if(preview==null)return;preview.setTextColor(fg);preview.setTextSize(Math.max(16,(int)(size*.60f)));preview.setTypeface(face());preview.setBackground(rounded(ReadingThemeCycle.isDark(bg)?0xff31343a:0xfffff9f1,20));preview.setLineSpacing(dp(5),1.18f*Math.max(.8f,Math.min(2f,prefs.getInt("reading_line_spacing_percent",100)/100f)));}
     void changeSize(int delta){size=Math.max(16,Math.min(76,size+delta));put("size",size);sizeValue.setText(String.valueOf(size));applyPreview();}
@@ -1259,81 +1210,6 @@ public class SettingsActivity extends NavigationActivity {
             public void onProgressChanged(SeekBar b,int n,boolean user){label.setText(caption+": "+n+"%");if(user)put(key,n);}            public void onStartTrackingTouch(SeekBar b){}public void onStopTrackingTouch(SeekBar b){}
         });
         TextView desc=text("0% — пауза отключена.",12,false);desc.setPadding(0,0,0,dp(10));panel.addView(desc);
-    }
-    void colorDialog(boolean background){
-        int c=background?bg:fg;
-        LinearLayout wrapper=col();wrapper.setPadding(dp(20),0,dp(20),0);
-        View sample=new View(this);sample.setBackground(outlined(c,8));
-        LinearLayout.LayoutParams sampleLp=new LinearLayout.LayoutParams(dp(58),dp(58));sampleLp.gravity=Gravity.CENTER_HORIZONTAL;sampleLp.bottomMargin=dp(12);
-        wrapper.addView(sample,sampleLp);
-        SeekBar[] bars=new SeekBar[3];String[] channels={"Красный","Зелёный","Синий"};
-        int[] rgb={Color.red(c),Color.green(c),Color.blue(c)};
-        for(int i=0;i<3;i++){wrapper.addView(text(channels[i],14,false));SeekBar bar=new SeekBar(this);bar.setMax(255);bar.setProgress(rgb[i]);bars[i]=bar;styleRgbSlider(bar,i);wrapper.addView(bar);}        
-        for(SeekBar bar:bars)bar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener(){
-            public void onProgressChanged(SeekBar b,int value,boolean from){sample.setBackground(outlined(Color.rgb(bars[0].getProgress(),bars[1].getProgress(),bars[2].getProgress()),8));}
-            public void onStartTrackingTouch(SeekBar b){}public void onStopTrackingTouch(SeekBar b){}
-        });
-        new SwipeDialogs.Builder(this).setTitle("Выбор RGB").setView(wrapper)
-            .setPositiveButton("Применить",(d,w)->{int color=Color.rgb(bars[0].getProgress(),bars[1].getProgress(),bars[2].getProgress());if(background){bg=color;put("bg",bg);}else{fg=color;put("fg",fg);}draw();})
-            .setNegativeButton("Отмена",null).show();
-    }
-    private void styleRgbSlider(SeekBar bar,int channel){
-        int[] colors={0xffdc3545,0xff16a34a,0xff0ea5e9};
-        android.content.res.ColorStateList tint=android.content.res.ColorStateList.valueOf(colors[channel]);
-        bar.setProgressTintList(tint);bar.setThumbTintList(tint);
-        bar.setProgressBackgroundTintList(android.content.res.ColorStateList.valueOf((colors[channel]&0x00ffffff)|0x44000000));
-    }
-    void panelColorDialog(){
-        int selected=prefs.getInt("panel_color",cardColor());
-        LinearLayout wrapper=col();wrapper.setPadding(dp(20),0,dp(20),0);
-        View sample=new View(this);sample.setBackground(rounded(selected,12));
-        LinearLayout.LayoutParams sampleLp=new LinearLayout.LayoutParams(dp(58),dp(58));sampleLp.gravity=Gravity.CENTER_HORIZONTAL;
-        wrapper.addView(sample,sampleLp);
-        SeekBar[] bars=new SeekBar[3];int[] rgb={Color.red(selected),Color.green(selected),Color.blue(selected)};
-        String[] names={"Красный","Зелёный","Синий"};
-        for(int i=0;i<3;i++){
-            wrapper.addView(text(names[i],14,false));SeekBar bar=new SeekBar(this);
-            bar.setMax(255);bar.setProgress(rgb[i]);bars[i]=bar;styleRgbSlider(bar,i);wrapper.addView(bar);
-        }
-        for(SeekBar bar:bars)bar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener(){
-            public void onProgressChanged(SeekBar b,int progress,boolean fromUser){
-                sample.setBackground(rounded(Color.rgb(bars[0].getProgress(),bars[1].getProgress(),bars[2].getProgress()),12));
-            }
-            public void onStartTrackingTouch(SeekBar b){}
-            public void onStopTrackingTouch(SeekBar b){}
-        });
-        new SwipeDialogs.Builder(this).setTitle("Цвет фоновых подложек").setView(wrapper)
-            .setNeutralButton("Стандартный",(d,w)->{prefs.edit().remove("panel_color").apply();draw();})
-            .setPositiveButton("Применить",(d,w)->{
-                put("panel_color",Color.rgb(bars[0].getProgress(),bars[1].getProgress(),bars[2].getProgress()));draw();
-            }).setNegativeButton("Отмена",null).show();
-    }
-    void buttonColorDialog(boolean primary){
-        int selected=primary?accentButtonColor:buttonColor;
-        int c=selected==NO_COLOR?(primary?0xffa26949:0xfffff9f0):selected;
-        LinearLayout wrapper=col();wrapper.setPadding(dp(20),0,dp(20),0);
-        View sample=new View(this);sample.setBackground(outlined(c,8));
-        LinearLayout.LayoutParams sampleLp=new LinearLayout.LayoutParams(dp(58),dp(58));
-        sampleLp.gravity=Gravity.CENTER_HORIZONTAL;sampleLp.bottomMargin=dp(12);
-        wrapper.addView(sample,sampleLp);
-        SeekBar[] bars=new SeekBar[3];String[] channels={"Красный","Зелёный","Синий"};
-        int[] rgb={Color.red(c),Color.green(c),Color.blue(c)};
-        for(int i=0;i<3;i++){
-            wrapper.addView(text(channels[i],14,false));SeekBar bar=new SeekBar(this);
-            bar.setMax(255);bar.setProgress(rgb[i]);bars[i]=bar;styleRgbSlider(bar,i);wrapper.addView(bar);
-        }
-        for(SeekBar bar:bars)bar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener(){
-            public void onProgressChanged(SeekBar b,int value,boolean from){
-                sample.setBackground(outlined(Color.rgb(bars[0].getProgress(),bars[1].getProgress(),bars[2].getProgress()),8));
-            }
-            public void onStartTrackingTouch(SeekBar b){}public void onStopTrackingTouch(SeekBar b){}
-        });
-        new SwipeDialogs.Builder(this).setTitle(primary?"Цвет акцентных кнопок":"Цвет обычных кнопок")
-            .setView(wrapper).setNeutralButton("Стандартный",(d,w)->{setButtonColor(primary,NO_COLOR);draw();})
-            .setPositiveButton("Применить",(d,w)->{
-                int value=Color.rgb(bars[0].getProgress(),bars[1].getProgress(),bars[2].getProgress());
-                setButtonColor(primary,value);draw();
-            }).setNegativeButton("Отмена",null).show();
     }
     @Override public void onBackPressed(){BackNavigation.back(this);}
 }

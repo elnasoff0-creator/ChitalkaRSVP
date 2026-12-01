@@ -182,6 +182,8 @@ public class ReaderActivity extends NavigationActivity {
     private int index=0,wpm=350,portion=1,size=36,bg=0xfff3e7d5,fg=0xff30221e,font=1,mode=RSVP;
     private int focusColor=0xffed3030,lineColor=0xff915439,linePosition=50;
     private int cursorBackground=0xff96583f,cursorText=NO_COLOR,cursorScale=100;
+    private RsvpAppearance rsvpAppearance;
+    private int panelAtDraw;
     private int normalSelectText=0xff915439,normalSelectScale=110,buttonColor=NO_COLOR,accentButtonColor=NO_COLOR;
     private int sentenceHighlightColor=0xffedca43,sentenceHighlightOpacity=50;
     private int ttsWordHighlightColor=0xffffda00,ttsWordHighlightOpacity=100;
@@ -360,6 +362,7 @@ public class ReaderActivity extends NavigationActivity {
         ttsWordHighlightColor=prefs.getInt("tts_word_highlight_color",0xffffda00);
         ttsWordHighlightOpacity=Math.max(5,Math.min(100,prefs.getInt("tts_word_highlight_opacity",100)));
         ttsWordHighlightEnabled=prefs.getBoolean("tts_word_highlight_enabled",true);
+        rsvpAppearance=new RsvpAppearance(prefs);
         normalSelectText=prefs.getInt("normal_select_text",0xff915439);
         normalSelectScale=Math.max(100,Math.min(180,prefs.getInt("normal_select_scale",110)));
         buttonColor=prefs.getInt("button_color",NO_COLOR);accentButtonColor=prefs.getInt("button_accent_color",NO_COLOR);
@@ -375,9 +378,9 @@ public class ReaderActivity extends NavigationActivity {
     }
     private int dp(int value){return (int)(getResources().getDisplayMetrics().density*value+.5f);}
     private Typeface type(){return ReaderFontLibrary.selected(this,prefs);}
-    private int panelColor(){return ReadingThemeCycle.isDark(bg)?0xff303238:0xfffff9f0;}
+    private int panelColor(){return prefs.getInt("panel_color",ReadingThemeCycle.isDark(bg)?0xff303238:0xfffff9f0);}
     private int buttonBg(){return buttonColor==NO_COLOR?panelColor():buttonColor;}
-    private int accent(){return UiColorScheme.accent(this);}
+    private int accent(){return ReaderButtonColors.accent(this,0xffa26949);}
     private int contrast(int value){return Color.red(value)*0.299+Color.green(value)*0.587+Color.blue(value)*0.114<140?Color.WHITE:0xff30221e;}
     private GradientDrawable shape(int color,int radius){GradientDrawable d=new GradientDrawable();d.setColor(color);d.setCornerRadius(dp(radius));return d;}
     private TextView text(String s,int sp){TextView t=new TextView(this);t.setText(s);t.setTextSize(sp);t.setTextColor(fg);return t;}
@@ -405,7 +408,7 @@ public class ReaderActivity extends NavigationActivity {
         dismissSelectionMenu();selectionHandles=null;selectionFrom=-1;selectionTo=-1;
         selectedCharFrom=selectedCharTo=-1;
         selectionDragging=false;selectionMenuAfterScroll=false;
-        accentAtDraw=UiColorScheme.accent(this);
+        accentAtDraw=UiColorScheme.accent(this);panelAtDraw=panelColor();
         lastAppliedFont=ReaderFontLibrary.choice(this,prefs);
         stop();
         sceneRoot=new FrameLayout(this);
@@ -753,7 +756,7 @@ public class ReaderActivity extends NavigationActivity {
                 selectionDragging=false;
                 if(!canceled&&sceneRoot!=null)sceneRoot.post(()->{if(selectionFrom>=0)showSelectionMenu();});
             }
-            public int handleColor(){return accent();}
+            public int handleColor(){return UiColorScheme.accent(ReaderActivity.this);}
         });
         sceneRoot.addView(selectionHandles,new FrameLayout.LayoutParams(-1,-1));
         speedPanel=null;
@@ -856,7 +859,7 @@ public class ReaderActivity extends NavigationActivity {
         }
         if(selectionFrom>=0&&selectionTo>=selectionFrom&&selectionTo<map.size()){
             int a=selectedStartChar(),b=selectedEndChar();
-            if(a<last&&b>first)holder.span(new BackgroundColorSpan((accent()&0x00ffffff)|0x66000000),
+            if(a<last&&b>first)holder.span(new BackgroundColorSpan((UiColorScheme.accent(this)&0x00ffffff)|0x66000000),
                 Math.max(a,first)-first,Math.min(b,last)-first);
         }
     }
@@ -1065,19 +1068,24 @@ public class ReaderActivity extends NavigationActivity {
     }
     private void pickSelectionColor(){
         if(selectionFrom<0)return;
-        String[] names={"Жёлтый","Зелёный","Голубой","Розовый","Удалить выделение"};
-        int[] defaults={0xffe8d46b,0xff8ccba4,0xff8ab4ec,0xffe3a6c8};
-        new SwipeDialogs.Builder(this).setTitle("Выделить цветом")
-            .setItems(names,(d,choice)->{
-                if(choice==4){ReaderAnnotationsStore.Annotation old=annotationForRange();
-                    if(old!=null){if(old.note.isEmpty()){
-                        if(annotationStore==null)annotationStore=new ReaderAnnotationsStore(this);
-                        annotationStore.delete(old.id,bookAnnotationId());annotations=annotationStore.load(bookAnnotationId());clearSelection();
-                    }else saveSelectionAnnotation(0x00000000,old.note);}return;}
-                int color=prefs.getInt("annotation_color_"+choice,defaults[choice]);
-                ReaderAnnotationsStore.Annotation old=annotationForRange();
-                saveSelectionAnnotation(color,old==null?"":old.note);
-            }).setNegativeButton("Отмена",null).show();
+        final int[] defaults={0xffe8d46b,0xff8ccba4,0xff8ab4ec,0xffe3a6c8};
+        LinearLayout items=column();items.setPadding(dp(14),dp(4),dp(14),dp(8));
+        ScrollView paletteScroll=new ScrollView(this);paletteScroll.addView(items,new ScrollView.LayoutParams(-1,-2));
+        AlertDialog dialog=new SwipeDialogs.Builder(this).setTitle("Выделить цветом").setView(paletteScroll).setNegativeButton("Отмена",null).create();
+        for(int i=0;i<4;i++){
+            final int color=prefs.getInt("annotation_color_"+i,defaults[i]);
+            LinearLayout row=new LinearLayout(this);row.setGravity(Gravity.CENTER_VERTICAL);row.setMinimumHeight(dp(48));row.setPadding(dp(8),dp(6),dp(8),dp(6));
+            View swatch=new View(this);android.graphics.drawable.GradientDrawable fill=new android.graphics.drawable.GradientDrawable();fill.setColor(color);fill.setCornerRadius(dp(20));fill.setStroke(dp(1),contrast(bg));swatch.setBackground(fill);row.addView(swatch,new LinearLayout.LayoutParams(dp(26),dp(26)));
+            TextView label=text("Цвет "+(i+1)+" · "+ColorValue.hex(color),15);label.setTextColor(contrast(bg));label.setPadding(dp(12),0,0,0);row.addView(label,new LinearLayout.LayoutParams(0,-2,1));items.addView(row,new LinearLayout.LayoutParams(-1,-2));
+            row.setOnClickListener(v->{dialog.dismiss();ReaderAnnotationsStore.Annotation old=annotationForRange();saveSelectionAnnotation(color,old==null?"":old.note);});
+        }
+        TextView remove=text("Удалить выделение",15);remove.setPadding(dp(8),dp(12),dp(8),dp(12));remove.setTextColor(contrast(bg));items.addView(remove);
+        remove.setOnClickListener(v->{dialog.dismiss();ReaderAnnotationsStore.Annotation old=annotationForRange();
+            if(old!=null){if(old.note.isEmpty()){
+                if(annotationStore==null)annotationStore=new ReaderAnnotationsStore(this);
+                annotationStore.delete(old.id,bookAnnotationId());annotations=annotationStore.load(bookAnnotationId());clearSelection();
+            }else saveSelectionAnnotation(0x00000000,old.note);}});
+        dialog.show();
     }
     private void copySelectedText(){
         String selection=selectedText();if(selection.isEmpty())return;
@@ -1276,7 +1284,7 @@ public class ReaderActivity extends NavigationActivity {
                     if(sentence!=null){
                         int sentenceFrom=Math.max(0,sentence.fromChar-c.startChar);
                         int sentenceTo=Math.min(content.length(),sentence.toChar-c.startChar);
-                        if(sentenceTo>sentenceFrom){
+                        if(sentenceTo>sentenceFrom&&sentenceHighlightColor!=NO_COLOR){
                             int alpha=(sentenceHighlightOpacity*255+50)/100;
                             int shade=(sentenceHighlightColor&0x00ffffff)|(alpha<<24);
                             span(new BackgroundColorSpan(shade),sentenceFrom,sentenceTo);
@@ -1284,7 +1292,7 @@ public class ReaderActivity extends NavigationActivity {
                     }
                     // The word is stronger than the sentence background, using
                     // exact TTS range start when the engine provides WordBoundary.
-                    if(ttsWordHighlightEnabled){
+                    if(ttsWordHighlightEnabled&&ttsWordHighlightColor!=NO_COLOR){
                     ReaderWordHighlightSpan word=new ReaderWordHighlightSpan(ttsWordHighlightColor,ttsWordHighlightOpacity);
                     span(word,from,to);
                     if(ReaderDiagnosticLog.detailedTts()&&lastLoggedHighlight!=first){
@@ -1308,11 +1316,10 @@ public class ReaderActivity extends NavigationActivity {
                     }
                     }
                 }else if(mode==RSVP){
-                    // Paused RSVP context uses the same typography as ordinary word selection.
                     int selectedEnd=map.ends[first]-c.startChar;
-                    span(new BackgroundColorSpan(0x66ffc94e),from,selectedEnd);
-                    if(normalSelectText!=NO_COLOR)span(new ForegroundColorSpan(normalSelectText),from,selectedEnd);
-                    if(normalSelectScale>100)span(new RelativeSizeSpan(normalSelectScale/100f),from,selectedEnd);
+                    if(rsvpAppearance.pauseBg!=NO_COLOR&&rsvpAppearance.pauseOpacity>0)span(new BackgroundColorSpan(ColorValue.opacity(rsvpAppearance.pauseBg,rsvpAppearance.pauseOpacity)),from,selectedEnd);
+                    if(rsvpAppearance.pauseText!=NO_COLOR)span(new ForegroundColorSpan(rsvpAppearance.pauseText),from,selectedEnd);
+                    if(rsvpAppearance.pauseScale>100)span(new RelativeSizeSpan(rsvpAppearance.pauseScale/100f),from,selectedEnd);
                 }else if(mode==NORMAL&&selecting&&selectedWordActive){
                     if(normalSelectText!=NO_COLOR)span(new ForegroundColorSpan(normalSelectText),from,to);
                     if(normalSelectScale>100)span(new RelativeSizeSpan(normalSelectScale/100f),from,to);
@@ -1656,6 +1663,8 @@ public class ReaderActivity extends NavigationActivity {
         int count=Math.min(portion,words.length-index);StringBuilder display=new StringBuilder();
         for(int i=0;i<count;i++){if(i>0)display.append(' ');display.append(words[index+i]);}
         SpannableString span=new SpannableString(display.toString());
+        wordView.setTextColor(rsvpAppearance.wordText==NO_COLOR?fg:rsvpAppearance.wordText);
+        if(rsvpAppearance.wordBg!=NO_COLOR&&span.length()>0)span.setSpan(new BackgroundColorSpan(rsvpAppearance.wordBg),0,span.length(),Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
         if(focusPoint&&focusColor!=NO_COLOR){
             int chosen=Math.max(0,(count-1)/2),start=0;
             for(int i=0;i<chosen;i++)start+=words[index+i].length()+1;
@@ -2966,6 +2975,7 @@ public class ReaderActivity extends NavigationActivity {
         if(prefs!=null){
         int oldBg=bg,oldFg=fg,oldSize=size,oldFont=font,oldMode=mode,oldPortion=portion,oldLineSpacing=lineSpacingPercent;
         int oldCursorBg=cursorBackground,oldCursorText=cursorText,oldCursorScale=cursorScale;
+        RsvpAppearance oldRsvpAppearance=rsvpAppearance;
         int oldNormalText=normalSelectText,oldNormalScale=normalSelectScale,oldButton=buttonColor,oldAccent=accentButtonColor;
         int oldHighlightColor=sentenceHighlightColor,oldHighlightOpacity=sentenceHighlightOpacity;
         int oldWordColor=ttsWordHighlightColor,oldWordOpacity=ttsWordHighlightOpacity;
@@ -2983,7 +2993,7 @@ public class ReaderActivity extends NavigationActivity {
         }
         if(root!=null&&words.length>0&&(!lastAppliedFont.equals(ReaderFontLibrary.choice(this,prefs))||oldBg!=bg||oldFg!=fg||oldSize!=size||oldLineSpacing!=lineSpacingPercent||oldFont!=font||oldMode!=mode||oldPortion!=portion
             ||oldCursorBg!=cursorBackground||oldCursorText!=cursorText||oldCursorScale!=cursorScale||oldNormalText!=normalSelectText
-            ||oldNormalScale!=normalSelectScale||oldButton!=buttonColor||oldAccent!=accentButtonColor||accentAtDraw!=UiColorScheme.accent(this)
+            ||!rsvpAppearance.equals(oldRsvpAppearance)||oldNormalScale!=normalSelectScale||oldButton!=buttonColor||oldAccent!=accentButtonColor||accentAtDraw!=UiColorScheme.accent(this)||panelAtDraw!=panelColor()
             ||oldHighlightColor!=sentenceHighlightColor||oldHighlightOpacity!=sentenceHighlightOpacity
             ||oldWordColor!=ttsWordHighlightColor||oldWordOpacity!=ttsWordHighlightOpacity||oldWordEnabled!=ttsWordHighlightEnabled||oldFocus!=focusColor||oldLineColor!=lineColor
             ||oldLinePos!=linePosition||oldPoint!=focusPoint||oldLines!=focusLinesEnabled))draw();
