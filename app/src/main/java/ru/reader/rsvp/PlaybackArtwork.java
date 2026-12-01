@@ -27,19 +27,10 @@ final class PlaybackArtwork {
                 if(textBook){
                     if(id!=null&&!id.isEmpty())data=CoverLoader.get(app,id);
                 }else{
-                    String uri=app.getSharedPreferences("reader",0).getString("audio_cover:"+id,"");
-                    if(uri.isEmpty()){
-                        for(AudioLibrary.Book book:AudioLibrary.load(app))if(id.equals(book.id)){
-                            uri=book.coverUri;break;
-                        }
-                    }
-                    if(uri.isEmpty())uri=AudiobookCoverStore.localUri(app,id);
-                    if(!uri.isEmpty()){
-                        try(InputStream input=app.getContentResolver().openInputStream(Uri.parse(uri))){
-                            if(input!=null)data=readLimited(input,3*1024*1024);
-                        }
-                    }
-                    if(data==null&&firstTrack!=null&&!firstTrack.isEmpty()){
+                    AudioLibrary.Book book=AudioLibrary.find(app,id);
+                    String uri=AudioArtworkCache.resolve(app,id,book==null?"":book.coverUri);
+                    bitmap=AudioArtworkCache.get(app,uri);
+                    if(bitmap==null&&data==null&&firstTrack!=null&&!firstTrack.isEmpty()){
                         MediaMetadataRetriever retriever=new MediaMetadataRetriever();
                         try{
                             retriever.setDataSource(app,Uri.parse(firstTrack));

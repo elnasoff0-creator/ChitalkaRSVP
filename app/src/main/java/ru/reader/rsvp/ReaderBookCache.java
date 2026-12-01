@@ -57,7 +57,7 @@ public final class ReaderBookCache {
     static String revision(Context c,Uri uri){
         return "size:"+sourceSize(c,uri);
     }
-    public static void invalidate(Context context,Uri uri){if(uri!=null){File f=file(context,uri);if(f.exists())ReaderDiagnosticLog.event("CACHE","INDEX_DELETE result="+f.delete());}}
+    public static void invalidate(Context context,Uri uri){if(uri!=null){File f=file(context,uri);if(f.exists()){boolean deleted=f.delete();{if(ReaderDiagnosticLog.enabled()) ReaderDiagnosticLog.event("CACHE","INDEX_DELETE result="+deleted);}}}}
     private static void writeString(DataOutputStream out,String value)throws IOException{
         byte[] bytes=(value==null?"":value).getBytes(StandardCharsets.UTF_8);
         out.writeInt(bytes.length);out.write(bytes);
@@ -116,11 +116,11 @@ public final class ReaderBookCache {
                 BookChapterIndex.Chapter c=chapters.get(i);
                 writeString(out,c.title);out.writeInt(c.startChar);out.writeInt(c.level);
             }
-        }catch(Exception e){temp.delete();ReaderDiagnosticLog.event("CACHE","INDEX_WRITE_ERROR type="+e.getClass().getSimpleName());return;}
+        }catch(Exception e){temp.delete();{if(ReaderDiagnosticLog.enabled()) ReaderDiagnosticLog.event("CACHE","INDEX_WRITE_ERROR type="+e.getClass().getSimpleName());}return;}
         if(!temp.renameTo(destination)){
             destination.delete();
             if(!temp.renameTo(destination))temp.delete();
         }
-        ReaderDiagnosticLog.event("CACHE","INDEX_WRITE bytes="+destination.length());
+        {if(ReaderDiagnosticLog.enabled()) ReaderDiagnosticLog.event("CACHE","INDEX_WRITE bytes="+destination.length());}
     }
 }

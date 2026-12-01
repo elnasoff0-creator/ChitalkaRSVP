@@ -159,7 +159,7 @@ public final class EdgePlaybackService extends Service {
             @Override public void onAudioUnderrun(EventTime time,int bufferSize,long bufferSizeMs,long elapsedSinceLastFeedMs){
                 long now=android.os.SystemClock.elapsedRealtime();
                 if(now-lastUnderrunLogAt>=1000L){lastUnderrunLogAt=now;
-                    ReaderDiagnosticLog.event("PLAYER","AUDIO_UNDERRUN buffer_bytes="+bufferSize+" buffer_ms="+bufferSizeMs+" elapsed_since_feed_ms="+elapsedSinceLastFeedMs);}
+                    {if(ReaderDiagnosticLog.enabled()) ReaderDiagnosticLog.event("PLAYER","AUDIO_UNDERRUN buffer_bytes="+bufferSize+" buffer_ms="+bufferSizeMs+" elapsed_since_feed_ms="+elapsedSinceLastFeedMs);}}
             }
         });
         player.addListener(new Player.Listener() {
@@ -173,12 +173,12 @@ public final class EdgePlaybackService extends Service {
                     autoTransitionAtMs=android.os.SystemClock.elapsedRealtime();
                     autoTransitionIndex=index;
                     autoTransitionWasPlaying=player.isPlaying();
-                    ReaderDiagnosticLog.event("PLAYER","auto_transition media3_is_playing="+
-                        autoTransitionWasPlaying+" sample_gap_ms=unavailable");
+                    {if(ReaderDiagnosticLog.enabled()) ReaderDiagnosticLog.event("PLAYER","auto_transition media3_is_playing="+
+                        autoTransitionWasPlaying+" sample_gap_ms=unavailable");}
                     // Media3 may stay isPlaying=true across a seamless transition;
                     // no new onIsPlayingChanged(true) callback is then expected.
                     if(autoTransitionWasPlaying){
-                        ReaderDiagnosticLog.event("PLAYER","auto_transition_continuous_state=true sample_gap_ms=unavailable");
+                        {if(ReaderDiagnosticLog.enabled()) ReaderDiagnosticLog.event("PLAYER","auto_transition_continuous_state=true sample_gap_ms=unavailable");}
                         autoTransitionAtMs=0;autoTransitionIndex=-1;
                     }
                 }else if(reason!=Player.MEDIA_ITEM_TRANSITION_REASON_AUTO){
@@ -190,10 +190,10 @@ public final class EdgePlaybackService extends Service {
                 }
                 if (index >= 0 && index < tracks.size()) {
                     Track track=tracks.get(index);
-                    ReaderDiagnosticLog.event("PLAYER","track start="+track.start+" end="+track.end+
-                        " auto_transition="+completed);
-                    ReaderDiagnosticLog.event("PLAYER","NEXT_CLIP_STARTED start="+track.start+
-                        " cached="+(track.live==null));
+                    {if(ReaderDiagnosticLog.enabled()) ReaderDiagnosticLog.event("PLAYER","track start="+track.start+" end="+track.end+
+                        " auto_transition="+completed);}
+                    {if(ReaderDiagnosticLog.enabled()) ReaderDiagnosticLog.event("PLAYER","NEXT_CLIP_STARTED start="+track.start+
+                        " cached="+(track.live==null));}
                     if(sleepChapterEndWord>=0 && track.start>=sleepChapterEndWord){
                         sleepChapterEndWord=-1;getSharedPreferences("reader",0).edit().remove(PlaybackSleepCountdown.TTS_CHAPTER_KEY).apply();
                         pause();return;
@@ -206,12 +206,12 @@ public final class EdgePlaybackService extends Service {
                 long stamp=android.os.SystemClock.elapsedRealtime();
                 if(state==Player.STATE_BUFFERING && playbackBufferingAtMs==0){
                     playbackBufferingAtMs=stamp;
-                    ReaderDiagnosticLog.event("PLAYER","buffering_begin");
+                    {if(ReaderDiagnosticLog.enabled()) ReaderDiagnosticLog.event("PLAYER","buffering_begin");}
                 }else if(state==Player.STATE_READY&&playbackBufferingAtMs>0){
-                    ReaderDiagnosticLog.event("PLAYER","buffering_duration_ms="+(stamp-playbackBufferingAtMs));
+                    {if(ReaderDiagnosticLog.enabled()) ReaderDiagnosticLog.event("PLAYER","buffering_duration_ms="+(stamp-playbackBufferingAtMs));}
                     if(autoTransitionAtMs>0&&autoTransitionIndex==player.getCurrentMediaItemIndex()){
-                        ReaderDiagnosticLog.event("PLAYER","auto_transition_buffering_callback_ms="+
-                            (stamp-playbackBufferingAtMs)+" sample_gap_ms=unavailable");
+                        {if(ReaderDiagnosticLog.enabled()) ReaderDiagnosticLog.event("PLAYER","auto_transition_buffering_callback_ms="+
+                            (stamp-playbackBufferingAtMs)+" sample_gap_ms=unavailable");}
                     }
                     playbackBufferingAtMs=0;
                 }
@@ -234,24 +234,24 @@ public final class EdgePlaybackService extends Service {
             }
             @Override public void onIsPlayingChanged(boolean isPlaying) {
                 if(isPlaying){
-                    ReaderDiagnosticLog.event("PLAYER","audio playing");
+                    {if(ReaderDiagnosticLog.enabled()) ReaderDiagnosticLog.event("PLAYER","audio playing");}
                     if(autoTransitionAtMs>0){
                         if(autoTransitionIndex==player.getCurrentMediaItemIndex()){
-                            ReaderDiagnosticLog.event("PLAYER","auto_transition_resume_callback_ms="+
+                            {if(ReaderDiagnosticLog.enabled()) ReaderDiagnosticLog.event("PLAYER","auto_transition_resume_callback_ms="+
                                 (android.os.SystemClock.elapsedRealtime()-autoTransitionAtMs)+
-                                " sample_gap_ms=unavailable");
+                                " sample_gap_ms=unavailable");}
                         }else{
-                            ReaderDiagnosticLog.event("PLAYER","auto_transition_callback_stale_ignored");
+                            {if(ReaderDiagnosticLog.enabled()) ReaderDiagnosticLog.event("PLAYER","auto_transition_callback_stale_ignored");}
                         }
                         autoTransitionAtMs=0;autoTransitionIndex=-1;
                     }
-                    EdgeTtsDiagnostics.firstSound(currentKey());
-                    EdgeStartupTrace.firstAudio("media3_is_playing");
+                    {if(ReaderDiagnosticLog.enabled()) EdgeTtsDiagnostics.firstSound(currentKey());}
+                    {if(ReaderDiagnosticLog.enabled()) EdgeStartupTrace.firstAudio("media3_is_playing");}
                     long now=android.os.SystemClock.elapsedRealtime();
                     if(requestedPlayAtMs>0){
-                        ReaderDiagnosticLog.event("PLAYER","play_to_is_playing_callback_ms="+(now-requestedPlayAtMs));
-                        android.util.Log.i("EdgeTtsLatency","isPlaying callback after Play="+
-                            (now-requestedPlayAtMs)+"ms; track="+currentKey());
+                        {if(ReaderDiagnosticLog.enabled()) ReaderDiagnosticLog.event("PLAYER","play_to_is_playing_callback_ms="+(now-requestedPlayAtMs));}
+                        {if(ReaderDiagnosticLog.enabled()) android.util.Log.i("EdgeTtsLatency","isPlaying callback after Play="+
+                            (now-requestedPlayAtMs)+"ms; track="+currentKey());}
                         requestedPlayAtMs=0;
                     }
                 }
@@ -261,8 +261,8 @@ public final class EdgePlaybackService extends Service {
             @Override public void onPlayerError(androidx.media3.common.PlaybackException error) {
                 final int index=trackIndex();
                 final Track failed=index>=0&&index<tracks.size()?tracks.get(index):null;
-                ReaderDiagnosticLog.event("PLAYER","decode_error="+error.getErrorCodeName()+
-                    " start="+(failed==null?-1:failed.start));
+                {if(ReaderDiagnosticLog.enabled()) ReaderDiagnosticLog.event("PLAYER","decode_error="+error.getErrorCodeName()+
+                    " start="+(failed==null?-1:failed.start));}
                 playbackError="Android не смог воспроизвести аудиофайл: "+error.getErrorCodeName();
                 // A recoverable Media3 I/O error is not a user Pause. Leave the
                 // requested-Play state intact while the streaming coordinator
@@ -388,7 +388,7 @@ public final class EdgePlaybackService extends Service {
         if(at<0||at>=tracks.size()||expectedStart<=tracks.get(at).start)return false;
         for(int i=0;i<tracks.size();i++){
             if(tracks.get(i).start!=expectedStart || i<=at)continue;
-            ReaderDiagnosticLog.event("PLAYER","TRANSITION_RECOVERED from_ended start="+expectedStart);
+            {if(ReaderDiagnosticLog.enabled()) ReaderDiagnosticLog.event("PLAYER","TRANSITION_RECOVERED from_ended start="+expectedStart);}
             player.seekTo(i,0);
             player.prepare();
             player.play();
@@ -565,7 +565,7 @@ public final class EdgePlaybackService extends Service {
     public void appendReady(String key,int start,int end,File file) {
         if (key==null || file==null || EdgeTimingRepair.publishing(file) || !file.isFile()) return;
         for (Track t:tracks) if (t.key.equals(key)) return;
-        ReaderDiagnosticLog.event("CACHE","cache_hit playable_mp3 start="+start+" end="+end+" bytes="+file.length());
+        {if(ReaderDiagnosticLog.enabled()) ReaderDiagnosticLog.event("CACHE","cache_hit playable_mp3 start="+start+" end="+end+" bytes="+file.length());}
         int oldCount = tracks.size();
         Track t=new Track(key,start,end,file);
         int insertion = 0;
@@ -724,7 +724,7 @@ public final class EdgePlaybackService extends Service {
             // Keep synthesis alive after the user backgrounds the app before the
             // first MP3 file arrives. This also exposes a buffering Pause button.
             try {startForeground(NOTIFY,notification());notificationShowing=true;}
-            catch(Exception e) {android.util.Log.w("Edge-Player","Foreground playback notification",e);}
+            catch(Exception e) {{if(ReaderDiagnosticLog.enabled()) android.util.Log.w("Edge-Player","Foreground playback notification",e);}}
         } else if(notificationShowing) {
             ((NotificationManager)getSystemService(NOTIFICATION_SERVICE)).notify(NOTIFY,notification());
         }

@@ -29,7 +29,7 @@ public class RecyclerView {
 JAVA
 cat > "$tmp/src/ru/reader/rsvp/ReaderDiagnosticLog.java" <<'JAVA'
 package ru.reader.rsvp;
-final class ReaderDiagnosticLog {static String lastComponent="";static void event(String k,String v){lastComponent=k;}
+final class ReaderDiagnosticLog {static boolean enabled(){return true;} static long generation(){return 1L;} static long diagnosticTime(){return System.nanoTime()/1000000L;}static String lastComponent="";static void event(String k,String v){lastComponent=k;}
 }
 JAVA
 cat > "$tmp/src/ru/reader/rsvp/TestController190.java" <<'JAVA'

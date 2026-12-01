@@ -29,5 +29,5 @@ assert 'progressTimings(clip,source)' in s
 log=source('ReaderDiagnosticLog')
 assert 'BATCH_SIZE=128' in log and 'FLUSH_MS=200L' in log
 assert log.count('afterPending(()->{')==3
-assert 'COMIC CHAPTER TRANSITIONS & ICONS' in log
+assert 'PERFORMANCE & STABLE UI' in log
 print('PASS: background batched logging and timing probes, indexed lookup, exclusive repair publication, audio-first gating, background index serialization (structural)')

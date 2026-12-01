@@ -33,7 +33,7 @@ public class DownloadWorker extends Service {
         if(START.equals(action)&&(thread==null||!thread.isAlive()))try{
             startForeground(4112,note("Подготовка загрузки",0,100));
         }
-        catch(Exception error){android.util.Log.w("AudioDownloads","Foreground unavailable",error);}
+        catch(Exception error){{if(ReaderDiagnosticLog.enabled()) android.util.Log.w("AudioDownloads","Foreground unavailable",error);}}
         commandLane.execute(()->handleCommand(action,requested));
         return START_STICKY;
     }
@@ -136,7 +136,7 @@ public class DownloadWorker extends Service {
         if(AudioSafDuplicates.matches(this,track,saved)
             &&AudioSafDuplicates.libraryReferences(this,job.source,saved.toString())
             &&(AudioPlaybackService.instance==null||!AudioPlaybackService.instance.isAudioPlaying())){
-            if(!track.delete())android.util.Log.w("PROChitalka-SAF","Не удалось удалить временный MP3: "+track.getName());
+            if(!track.delete()){if(ReaderDiagnosticLog.enabled()) android.util.Log.w("PROChitalka-SAF","Не удалось удалить временный MP3: "+track.getName());}
         }
     }
     @Override public void onDestroy(){if(current==this)current=null;halt=true;commandLane.shutdownNow();super.onDestroy();}

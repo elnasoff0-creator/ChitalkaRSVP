@@ -452,7 +452,7 @@ public final class UnifiedDownloadManagerActivity extends NavigationActivity {
             // Even books without structural chapters should be loaded only once.
             edgeTocCache.put(key,result);
             EdgeTocSnapshot.save(getApplicationContext(),key,result);
-        }catch(Exception error){android.util.Log.w("PROChitalka-Edge","Оглавление пока недоступно",error);}
+        }catch(Exception error){{if(ReaderDiagnosticLog.enabled()) android.util.Log.w("PROChitalka-Edge","Оглавление пока недоступно",error);}}
         // Transient SAF errors are not cached, allowing recovery after permission repair.
         return result;
     }

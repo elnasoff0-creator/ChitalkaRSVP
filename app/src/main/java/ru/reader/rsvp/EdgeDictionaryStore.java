@@ -145,7 +145,7 @@ final class EdgeDictionaryStore extends SQLiteOpenHelper {
         event.setPackage(app.getPackageName());
         event.putExtra(EXTRA_REVISION,p.getInt(REVISION,0));
         app.sendBroadcast(event);
-        ReaderDiagnosticLog.event("DICTIONARY_CHANGED","revision="+p.getInt(REVISION,0));
+        {if(ReaderDiagnosticLog.enabled()) ReaderDiagnosticLog.event("DICTIONARY_CHANGED","revision="+p.getInt(REVISION,0));}
     }
     /** Cheap revision probe for background producers; does not query SQLite. */
     int revisionNumber(){return prefs().getInt(REVISION,0);}
@@ -340,8 +340,8 @@ final class EdgeDictionaryStore extends SQLiteOpenHelper {
             db.setTransactionSuccessful();
         }finally{db.endTransaction();}
         changed(true); // one revision, compiled off UI, one broadcast per import
-        ReaderDiagnosticLog.event("TTS_DICTIONARY_CSV","import mode="+mode+" added="+plan.added+
-            " updated="+plan.updated+" conflicts="+plan.conflicts+" removed="+plan.deleted);
+        {if(ReaderDiagnosticLog.enabled()) ReaderDiagnosticLog.event("TTS_DICTIONARY_CSV","import mode="+mode+" added="+plan.added+
+            " updated="+plan.updated+" conflicts="+plan.conflicts+" removed="+plan.deleted);}
         return plan;
     }
     EdgeSpeechTextTransform.Options options(){

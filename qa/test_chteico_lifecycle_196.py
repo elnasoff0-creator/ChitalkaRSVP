@@ -4,6 +4,7 @@ from pathlib import Path
 import tempfile,subprocess
 root=Path(__file__).resolve().parents[1]; src=root/'app/src/main/java/ru/reader/rsvp'
 files={
+'ru/reader/rsvp/ReaderDiagnosticLog.java':'package ru.reader.rsvp; class ReaderDiagnosticLog {static boolean enabled;static void setEnabled(boolean v){enabled=v;}}',
 'android/content/Context.java':'''package android.content; public class Context {public static final int MODE_PRIVATE=0;private final SharedPreferences p=new SharedPreferences();public Context getApplicationContext(){return this;}public SharedPreferences getSharedPreferences(String k,int m){return p;}}''',
 'android/content/SharedPreferences.java':'''package android.content; import java.util.*; public class SharedPreferences {private final Map<String,Object> m=new HashMap<>();public boolean contains(String k){return m.containsKey(k);}public Map<String,?> getAll(){return new HashMap<>(m);}public boolean getBoolean(String k,boolean d){return (Boolean)m.getOrDefault(k,d);}public int getInt(String k,int d){return (Integer)m.getOrDefault(k,d);}public long getLong(String k,long d){return (Long)m.getOrDefault(k,d);}public String getString(String k,String d){return (String)m.getOrDefault(k,d);}public Set<String> getStringSet(String k,Set<String>d){return (Set<String>)m.getOrDefault(k,d);}public Editor edit(){return new Editor();}public class Editor {private final Map<String,Object> u=new HashMap<>();public Editor putBoolean(String k,boolean v){u.put(k,v);return this;}public Editor putInt(String k,int v){u.put(k,v);return this;}public Editor putLong(String k,long v){u.put(k,v);return this;}public Editor putString(String k,String v){u.put(k,v);return this;}public Editor putStringSet(String k,Set<String>v){u.put(k,new HashSet<>(v));return this;}public Editor remove(String k){u.put(k,null);return this;}public boolean commit(){u.forEach((k,v)->{if(v==null)m.remove(k);else m.put(k,v);});return true;}public void apply(){commit();}}}''',
 'org/json/JSONArray.java':'''package org.json; import java.util.*;public class JSONArray {private final List<String> a=new ArrayList<>();public JSONArray(){} public JSONArray(String s){} public int length(){return a.size();}public String optString(int i){return a.get(i);}public JSONArray put(String s){a.add(s);return this;}public String toString(){return "[]";}}''',
@@ -27,7 +28,7 @@ Context c2=new Context();SharedPreferences p2=ChteicoStore.prefs(c2);p2.edit().p
 Context c3=new Context();SharedPreferences p3=ChteicoStore.prefs(c3);
 p3.edit().putBoolean("enabled",true).putInt("stage",ChteicoStore.READER).putInt("branch",ChteicoStore.AUDIO).putString("custom_name","PreviewPet").putInt("egg_units",8).putLong("pet_food_xp",420).putLong("food_words",500).putLong("food_seconds",120).putInt("fishing_gold",100).putInt("fishing_xp",20).putInt("finished_books_count",10).putLong("last_fed_at",now).putLong("last_app_visit_at",now).putLong("pet_created_at",now-h).putLong("pet_hatched_at",now-h).apply();
 java.util.Map<String,?> locked=p3.getAll();ChteicoStore.setDeveloperDeathPreview(c3,true);eq(p3.getAll().equals(locked),"locked preview ignored");
-ChteicoStore.unlockDeveloper(c3);java.util.Map<String,?> before=p3.getAll();
+ChteicoStore.unlockDeveloper(c3);eq(ReaderDiagnosticLog.enabled,"developer activates logging");java.util.Map<String,?> before=p3.getAll();
 ChteicoStore.setDeveloperState(c3,ChteicoStore.DEAD,ChteicoStore.CLASSIC);
 eq(ChteicoStore.developerDeathPreview(c3)&&ChteicoStore.visualStage(c3)==ChteicoStore.DEAD,"grave visual stage");
 eq(ChteicoStore.stage(c3)==ChteicoStore.READER&&!ChteicoStore.dead(c3)&&!ChteicoStore.fishingChoicePending(c3)&&ChteicoStore.branch(c3)==ChteicoStore.AUDIO,"actual state unchanged");
@@ -35,7 +36,7 @@ java.util.Map<String,Object> during=new java.util.HashMap<>(p3.getAll());during.
 ChteicoStore.setDeveloperState(c3,ChteicoStore.EGG,ChteicoStore.SPEED);eq(p3.getAll().equals(before)&&ChteicoStore.visualStage(c3)==ChteicoStore.READER,"leaving preview restores original state without applying another stage");
 ChteicoStore.setDeveloperDeathPreview(c3,true);eq(ChteicoStore.feed(c3)>0,"feeding still works during preview");
 eq(!ChteicoStore.dead(c3)&&!ChteicoStore.fishingChoicePending(c3),"no simulated death");
-ChteicoStore.toggleDeveloper(c3);eq(!ChteicoStore.developerDeathPreview(c3)&&!p3.contains("dev_death_preview")&&ChteicoStore.visualStage(c3)==ChteicoStore.stage(c3),"developer off clears preview");
+ChteicoStore.toggleDeveloper(c3);eq(!ReaderDiagnosticLog.enabled,"developer disables logging");eq(!ChteicoStore.developerDeathPreview(c3)&&!p3.contains("dev_death_preview")&&ChteicoStore.visualStage(c3)==ChteicoStore.stage(c3),"developer off clears preview");
 ChteicoStore.unlockDeveloper(c3);ChteicoStore.setDeveloperDeathPreview(c3,true);
 p3.edit().putLong("last_fed_at",now-m-1000).putLong("last_app_visit_at",now-m-1000).apply();ChteicoStore.checkLife(c3,true);
 eq(ChteicoStore.dead(c3)&&ChteicoStore.fishingChoicePending(c3)&&!ChteicoStore.developerDeathPreview(c3),"real death still works");

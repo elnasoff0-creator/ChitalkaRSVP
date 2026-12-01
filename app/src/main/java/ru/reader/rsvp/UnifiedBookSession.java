@@ -13,9 +13,23 @@ final class UnifiedBookSession {
     final BookLoader.Book book;
     final ReadingWordMap words;
     final BookChunkIndex blocks;
-    final java.util.ArrayList<Integer> ttsWordPositions;
-    final java.util.ArrayList<SentenceChunks.Chunk> speechSegments;
-    final SentenceIndex sentenceIndex;
+    private volatile SpeechIndexes speech;
+    private static final class SpeechIndexes {
+        final java.util.ArrayList<Integer> positions;
+        final java.util.ArrayList<SentenceChunks.Chunk> segments;
+        final SentenceIndex sentences;
+        SpeechIndexes(BookLoader.Book book,ReadingWordMap words){
+            positions=new java.util.ArrayList<>(words.starts.length);
+            for(int value:words.starts)positions.add(value);
+            segments=EdgeSentenceBoundary.splitIndexed(book.text,positions);
+            sentences=SentenceIndex.fromSourceChunks(segments,positions);
+        }
+    }
+    synchronized void prepareSpeech(){if(speech==null)speech=new SpeechIndexes(book,words);}
+    boolean speechReady(){return speech!=null;}
+    java.util.ArrayList<Integer> ttsWordPositions(){prepareSpeech();return speech.positions;}
+    java.util.ArrayList<SentenceChunks.Chunk> speechSegments(){prepareSpeech();return speech.segments;}
+    SentenceIndex sentenceIndex(){prepareSpeech();return speech.sentences;}
     private volatile ReaderTextReanchor openingMigration;
     int translateOpeningWord(int old){ReaderTextReanchor m=openingMigration;return m==null?old:m.word(old); }
     void finishOpeningMigration(){openingMigration=null;}
@@ -35,26 +49,22 @@ final class UnifiedBookSession {
         if(edgeGroups==null||!revision.equals(edgeGroupsRevision)){
             edgeGroups=EdgeSpeechSegments.splitIndexed(book.text,book.chapters,
                 text->options==null?EdgeSpeechSize.fits(text):options.fitsSpeech(text),layout,
-                speechSegments,ttsWordPositions);
+                speechSegments(),ttsWordPositions());
             edgeGroupsRevision=revision;
         }
         return edgeGroups;
     }
     java.util.ArrayList<SentenceChunks.Chunk> startupEdgeGroups(EdgeSpeechTextTransform.Options options,
             EdgeSpeechLayout layout,int word){
-        int at=sentenceIndex.atWord(word);
+        int at=sentenceIndex().atWord(word);
         // Avoid duplicating a potentially huge prefix on a late-book seek.
         if(at<0||at>512)return new java.util.ArrayList<>();
         return EdgeSpeechSegments.startupPrefix(book.text,book.chapters,
             text->options==null?EdgeSpeechSize.fits(text):options.fitsSpeech(text),layout,
-            speechSegments,ttsWordPositions,at);
+            speechSegments(),ttsWordPositions(),at);
     }
     private UnifiedBookSession(String u,String rev,BookLoader.Book b,ReadingWordMap w){
         uri=u;revision=rev;book=b;words=w;blocks=new BookChunkIndex(b.text,w,560);
-        ttsWordPositions=new java.util.ArrayList<>(w.starts.length);
-        for(int value:w.starts)ttsWordPositions.add(value);
-        speechSegments=EdgeSentenceBoundary.splitIndexed(b.text,ttsWordPositions);
-        sentenceIndex=SentenceIndex.fromSourceChunks(speechSegments,ttsWordPositions);
     }
     static UnifiedBookSession current(String uri){
         UnifiedBookSession s=active;
@@ -65,7 +75,7 @@ final class UnifiedBookSession {
     }
     static UnifiedBookSession open(Context context,Uri source)throws Exception {
         UnifiedBookSession ready=current(source.toString());
-        if(ready!=null)return ready;
+        if(ready!=null&&(!"file".equalsIgnoreCase(source.getScheme())||ready.revision.equals(ReaderBookCache.revision(context,source))))return ready;
         return openUncached(context,source);
     }
     private static synchronized UnifiedBookSession openUncached(Context context,Uri source)throws Exception {
@@ -73,7 +83,7 @@ final class UnifiedBookSession {
         // The previously opened immutable book is already ready for all reading modes.
         // Never traverse HTML chapter trees or hash the source while returning to the reader.
         UnifiedBookSession s=current(uri);
-        if(s!=null)return s;
+        if(s!=null&&(!"file".equalsIgnoreCase(source.getScheme())||s.revision.equals(ReaderBookCache.revision(context,source))))return s;
         // New downloads/imports explicitly invalidate this session after publishing.
         String fingerprint=ReaderBookCache.revision(context,source);
         // RBI5 carries parsed text, word offsets, a structural TOC and revision.

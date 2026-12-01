@@ -103,7 +103,7 @@ final class EdgeChapterArchive {
                         result.dictionaryRevisions.put(number,row.optInt("dictionaryRevision",-1));
                     }
                 }
-            }catch(Exception error){Log.w(TAG,"SAF chapter snapshot error",error);}
+            }catch(Exception error){{if(ReaderDiagnosticLog.enabled()) Log.w(TAG,"SAF chapter snapshot error",error);}}
             synchronized(EdgeChapterArchive.class){
                 // A successful publish/rename can invalidate the cache while SAF is read.
                 // Never publish a stale snapshot from an earlier index generation.
@@ -282,7 +282,7 @@ final class EdgeChapterArchive {
             else if(backup!=null){
                 try(OutputStream restore=ctx.getContentResolver().openOutputStream(manifest.getUri(),"wt")){
                     if(restore!=null){restore.write(backup);restore.flush();}
-                }catch(Exception rollback){Log.e(TAG,"Manifest restore failed",rollback);}
+                }catch(Exception rollback){{if(ReaderDiagnosticLog.enabled()) Log.e(TAG,"Manifest restore failed",rollback);}}
             }
             throw error;
         }
@@ -295,7 +295,7 @@ final class EdgeChapterArchive {
                 DocumentFile old=folder.findFile(oldName);
                 if(old!=null&&!old.getUri().equals(audio.getUri())&&
                     !old.getUri().equals(words.getUri()))old.delete();
-            }catch(Exception ignored){Log.w(TAG,"Old generation cleanup deferred");}
+            }catch(Exception ignored){{if(ReaderDiagnosticLog.enabled()) Log.w(TAG,"Old generation cleanup deferred");}}
         }
     }
     private static DocumentFile book(Context c,String uri,String title,boolean create)throws Exception {
@@ -394,8 +394,8 @@ final class EdgeChapterArchive {
         String detail=cause.getMessage();
         if(detail==null||detail.trim().isEmpty())detail=cause.getClass().getSimpleName();
         lastPublishError=currentPublishStage+": "+detail;
-        ReaderDiagnosticLog.event("EDGE_EXPORT","failed stage="+currentPublishStage+" type="+
-            cause.getClass().getSimpleName());
+        {if(ReaderDiagnosticLog.enabled()) ReaderDiagnosticLog.event("EDGE_EXPORT","failed stage="+currentPublishStage+" type="+
+            cause.getClass().getSimpleName());}
     }
     static synchronized int publish(Context ctx,String uri,String title,File localMp3,
         JSONArray queue,BookChapterIndex chapters,ArrayList<Integer> wordStarts){
@@ -512,7 +512,7 @@ final class EdgeChapterArchive {
             }
             if(published>0){invalidate();DownloadChangeBus.publish("edge:"+uri);}
             return published;
-        }catch(Exception ex){publishFailure(ex);Log.w(TAG,"Could not publish chapter",ex);return 0;}
+        }catch(Exception ex){publishFailure(ex);{if(ReaderDiagnosticLog.enabled()) Log.w(TAG,"Could not publish chapter",ex);}return 0;}
     }
     /** Publish just the requested chapter; a broken neighbouring chapter cannot
      * invalidate a successfully generated chapter. No SAF lookup is needed here.
@@ -642,7 +642,7 @@ final class EdgeChapterArchive {
                 }
             }
             return restored;
-        }catch(Exception ex){Log.w(TAG,"Could not restore SAF audio",ex);return 0;}
+        }catch(Exception ex){{if(ReaderDiagnosticLog.enabled()) Log.w(TAG,"Could not restore SAF audio",ex);}return 0;}
     }
     /** Load one chapter's manifest and document map once for the nearby clip window.
      * Immutable indices are invalidated on publish/delete/folder change, not by timer.
@@ -745,7 +745,7 @@ final class EdgeChapterArchive {
                 }
             }
             return audio.isFile()&&audio.length()>1500&&words.isFile();
-        }catch(Exception problem){Log.w(TAG,"Lazy restore failed, chapter="+chapterNumber,problem);}
+        }catch(Exception problem){{if(ReaderDiagnosticLog.enabled()) Log.w(TAG,"Lazy restore failed, chapter="+chapterNumber,problem);}}
         return false;
     }
     /** Publish all complete chapter fragments without auto-merging. SAF is authoritative. */
@@ -787,7 +787,7 @@ final class EdgeChapterArchive {
                 if(!complete){
                     lastPublishError="Глава "+(chapter+1)+": нет MP3="+missingAudio+
                         ", нет разметки="+missingTiming+", первый ключ="+firstMissing;
-                    Log.w(TAG,"Публикация отложена: "+lastPublishError);
+                    {if(ReaderDiagnosticLog.enabled()) Log.w(TAG,"Публикация отложена: "+lastPublishError);}
                     continue;
                 }
                 String name=toc!=null&&chapter<toc.size()?toc.get(chapter).title:"Глава";
@@ -849,7 +849,7 @@ final class EdgeChapterArchive {
                             for(String staleName:new String[]{part.optString("audioFile",prefix+".mp3"),
                                     part.optString("wordsFile",prefix+".words.json")}){
                                 try{DocumentFile stale=clips.findFile(staleName);if(stale!=null)stale.delete();}
-                                catch(Exception ignored){Log.w(TAG,"Old fragment cleanup deferred");}
+                                catch(Exception ignored){{if(ReaderDiagnosticLog.enabled()) Log.w(TAG,"Old fragment cleanup deferred");}}
                             }
                         }
                     }
@@ -859,7 +859,7 @@ final class EdgeChapterArchive {
                 }
             }
             if(count>0){invalidate();DownloadChangeBus.publish("edge:"+uri);}return count;
-        }catch(Exception e){publishFailure(e);Log.w(TAG,"Failed to publish fragments",e);return 0;}
+        }catch(Exception e){publishFailure(e);{if(ReaderDiagnosticLog.enabled()) Log.w(TAG,"Failed to publish fragments",e);}return 0;}
     }
     /** Update only one already indexed v2 SAF fragment. Never rebuild a merged
      * chapter or replace an exported audio book. New documents are verified
@@ -945,7 +945,7 @@ final class EdgeChapterArchive {
                 }
                 break;
             }
-        }catch(Exception e){Log.w(TAG,"Cannot load SAF chapter queue",e);}
+        }catch(Exception e){{if(ReaderDiagnosticLog.enabled()) Log.w(TAG,"Cannot load SAF chapter queue",e);}}
         return result;
     }
     /** Manually merge an already persisted chapter: restore its pieces, merge and verify. */
@@ -974,7 +974,7 @@ final class EdgeChapterArchive {
                 }
             }
             invalidate();DownloadChangeBus.publish("edge:"+uri);return true;
-        }catch(Exception e){Log.w(TAG,"Manual merge failed",e);return false;}
+        }catch(Exception e){{if(ReaderDiagnosticLog.enabled()) Log.w(TAG,"Manual merge failed",e);}return false;}
     }
     /** Delete only the selected chapter and its SAF assets, never the rest of the book. */
     static synchronized boolean deleteChapter(Context ctx,String uri,String title,int chapter){
@@ -990,7 +990,7 @@ final class EdgeChapterArchive {
                 if(!dir.delete())return false;
             }
             invalidate();DownloadChangeBus.publish("edge:"+uri);return true;
-        }catch(Exception e){Log.w(TAG,"Delete chapter failed",e);return false;}
+        }catch(Exception e){{if(ReaderDiagnosticLog.enabled()) Log.w(TAG,"Delete chapter failed",e);}return false;}
     }
     static final class SavedBook {
         final String uri,title;final int chapters;
@@ -1018,7 +1018,7 @@ final class EdgeChapterArchive {
                     }
                 if(count>0)result.add(new SavedBook(BookUriMigration.current(ctx,uri),title,count));
             }
-        }catch(Exception ex){Log.w(TAG,"Cannot list chapter folders",ex);}
+        }catch(Exception ex){{if(ReaderDiagnosticLog.enabled()) Log.w(TAG,"Cannot list chapter folders",ex);}}
         bookCache=new ArrayList<>(result);bookCacheAt=now;
         return result;
     }
@@ -1111,7 +1111,7 @@ final class EdgeChapterArchive {
             JSONObject index;
             try{index=new JSONObject(text(ctx,manifest,16*1024*1024));}
             catch(Exception damaged){
-                Log.w(TAG,"Skipping unreadable chapter manifest during audio-library export",damaged);
+                {if(ReaderDiagnosticLog.enabled()) Log.w(TAG,"Skipping unreadable chapter manifest during audio-library export",damaged);}
                 continue; // Another completed chapter must still be exportable.
             }
             if(!hash(BookUriMigration.legacy(ctx,uri)).equals(index.optString("bookId")))continue;
@@ -1247,7 +1247,7 @@ final class EdgeChapterArchive {
             if(marker!=null&&folder.listFiles().length==1)marker.delete();
             if(folder.listFiles().length==0)folder.delete();
             invalidate();DownloadChangeBus.publish("edge:"+uri);return true;
-        }catch(Exception ex){Log.w(TAG,"Cannot delete saved chapter",ex);return false;}
+        }catch(Exception ex){{if(ReaderDiagnosticLog.enabled()) Log.w(TAG,"Cannot delete saved chapter",ex);}return false;}
     }
 
 }

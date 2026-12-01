@@ -117,7 +117,7 @@ public final class EdgeFullBookService extends Service {
             index.put(row);
         }
         PreparedJob ready=new PreparedJob(key,now,book,index,
-            new ArrayList<>(session.ttsWordPositions),speech);
+            new ArrayList<>(session.ttsWordPositions()),speech);
         lastPrepared=ready;return ready;
     }
 
@@ -138,12 +138,12 @@ public final class EdgeFullBookService extends Service {
         if(!processing && (ADD.equals(request.getAction())||RESUME.equals(request.getAction()))) {
             // ForegroundService must be acknowledged before slower SAF/JSON work.
             try{startForeground(NOTIFICATION_ID,notification("Подготовка очереди",0,0));}
-            catch(Exception error){Log.w("EdgeFullBook","Foreground rejected",error);}
+            catch(Exception error){{if(ReaderDiagnosticLog.enabled()) Log.w("EdgeFullBook","Foreground rejected",error);}}
         }
         commandLane.execute(()->{
             try{
                 applyCommand(request);
-            }catch(Exception error){Log.e("EdgeFullBook","Не удалось выполнить команду",error);}
+            }catch(Exception error){{if(ReaderDiagnosticLog.enabled()) Log.e("EdgeFullBook","Не удалось выполнить команду",error);}}
             finally{
                 pendingCommands.decrementAndGet();
                 scheduleDrain();
@@ -315,7 +315,7 @@ public final class EdgeFullBookService extends Service {
                 if(EdgeDictionaryStore.get(this).revisionNumber()!=speechOptions.revision){
                     lastPrepared=null;
                     EdgeFullBookStore.status(job,EdgeFullBookStore.QUEUED);
-                    ReaderDiagnosticLog.event("REFRESH_CANCELLED","download chapter dictionary revision changed");
+                    {if(ReaderDiagnosticLog.enabled()) ReaderDiagnosticLog.event("REFRESH_CANCELLED","download chapter dictionary revision changed");}
                     return;
                 }
                 JSONObject o=index.getJSONObject(i);String key=o.getString("key");
@@ -395,8 +395,8 @@ public final class EdgeFullBookService extends Service {
                                 System.currentTimeMillis()+EdgeSpeechQueue.remainingMs()).apply();
                             // Do not keep retrying a service that explicitly
                             // asked us to reduce the request rate.
-                            Log.w("EdgeFullBook","HTTP 429; Retry-After="+
-                                EdgeSpeechQueue.remainingMs()+"ms");
+                            {if(ReaderDiagnosticLog.enabled()) Log.w("EdgeFullBook","HTTP 429; Retry-After="+
+                                EdgeSpeechQueue.remainingMs()+"ms");}
                             EdgeFullBookStore.progress(job,readyInRange(job,index,book.chapters,wordOffsets,job.chapter),eligible,
                                 "HTTP 429 · повторите после паузы");
                             EdgeFullBookStore.pauseAll(job); // avoid hammering 429 across queued chapters
@@ -429,7 +429,7 @@ public final class EdgeFullBookService extends Service {
             EdgeFullBookStore.status(job,EdgeFullBookStore.SAVING);
             int exported=EdgeChapterArchive.publishFragmentsOne(this,job.uri,job.title,job.mp3Folder(),
                 index,book.chapters,wordOffsets,job.chapter);
-            Log.i("EdgeFullBook","Committed SAF chapters: "+exported);
+            {if(ReaderDiagnosticLog.enabled()) Log.i("EdgeFullBook","Committed SAF chapters: "+exported);}
             if(exported>0&&job.chapter>=0)DownloadChangeBus.progress(this,"edge:"+job.uri,
                 "edge:"+job.chapter,100,100,true);
             if(exported==0){
@@ -462,7 +462,7 @@ public final class EdgeFullBookService extends Service {
                     current==null?0:current.total,"Ошибка: "+e.getMessage());
                 EdgeFullBookStore.status(job,EdgeFullBookStore.FAILED);
             }
-            Log.w("EdgeFullBook","Cannot prepare book",e);
+            {if(ReaderDiagnosticLog.enabled()) Log.w("EdgeFullBook","Cannot prepare book",e);}
         }finally{cancelBulkTurns();synthesizingUri="";synthesizingChapter=EdgeFullBookStore.PLAN;}
     }
     /** A published Edge fragment needs both audio and WordBoundary sidecar. */
@@ -528,7 +528,7 @@ public final class EdgeFullBookService extends Service {
                         result.boundaries=boundaries;finished(mp3,chunks,error);
                     }
                 });
-            ReaderDiagnosticLog.event("BULK","WINDOW pending="+bulkTurns.size());
+            {if(ReaderDiagnosticLog.enabled()) ReaderDiagnosticLog.event("BULK","WINDOW pending="+bulkTurns.size());}
             return turn;
         }
     }

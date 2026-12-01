@@ -67,14 +67,14 @@ final class DownloadArchiveStore {
         e.archivedAt=System.currentTimeMillis();e.ready=item.ready;all.add(e);
         Set<String> discarded=new HashSet<>(pref(c).getStringSet(DISMISSED,java.util.Collections.emptySet()));
         discarded.remove(e.id);boolean saved=persist(c,all,discarded);
-        ReaderDiagnosticLog.event("ARCHIVE",(saved?"COMPLETE":"ERROR")+" work="+DownloadOperationCoordinator.token(e.id));if(saved)DownloadChangeBus.publish(e.id);return saved;
+        {if(ReaderDiagnosticLog.enabled()) ReaderDiagnosticLog.event("ARCHIVE",(saved?"COMPLETE":"ERROR")+" work="+DownloadOperationCoordinator.token(e.id));}if(saved)DownloadChangeBus.publish(e.id);return saved;
     }
     static synchronized boolean restore(Context c,String id){
         ArrayList<Entry> all=entries(c);boolean exists=all.removeIf(e->id.equals(e.id));
         if(!exists)return false;
         Set<String> discarded=new HashSet<>(pref(c).getStringSet(DISMISSED,java.util.Collections.emptySet()));
         discarded.remove(id);boolean saved=persist(c,all,discarded);
-        ReaderDiagnosticLog.event("ARCHIVE",(saved?"RESTORE_COMPLETE":"RESTORE_ERROR")+" work="+DownloadOperationCoordinator.token(id));if(saved)DownloadChangeBus.publish(id);return saved;
+        {if(ReaderDiagnosticLog.enabled()) ReaderDiagnosticLog.event("ARCHIVE",(saved?"RESTORE_COMPLETE":"RESTORE_ERROR")+" work="+DownloadOperationCoordinator.token(id));}if(saved)DownloadChangeBus.publish(id);return saved;
     }
     /** A successful physical deletion removes the archive record and hides any stale scanner projection. */
     static synchronized boolean removedFiles(Context c,String id){

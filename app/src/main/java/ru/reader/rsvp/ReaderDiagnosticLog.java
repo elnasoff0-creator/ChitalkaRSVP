@@ -33,9 +33,14 @@ final class ReaderDiagnosticLog {
     private static final int FILE_COUNT=5;
     private static final int MAX_VIEW_CHARS=420_000;
     private static volatile File folder;
-    private static volatile boolean detailedTts;
-    static boolean detailedTts(){return detailedTts;}
+    private static volatile boolean detailedTts, enabled;
+    private static volatile long epoch;
+    static boolean enabled(){return enabled;}
+    static long generation(){return epoch;}
+    static long diagnosticTime(){return enabled?android.os.SystemClock.elapsedRealtime():0L;}
+    static boolean detailedTts(){return enabled&&detailedTts;}
     static void setDetailedTts(Context context,boolean enabled){
+        if(!ReaderDiagnosticLog.enabled())return;
         context.getSharedPreferences("reader",0).edit().putBoolean("diagnostic_tts_detail",enabled).apply();
         detailedTts=enabled;event("TTS_DIAGNOSTICS","DETAIL_ENABLED value="+enabled);
     }
@@ -50,26 +55,41 @@ final class ReaderDiagnosticLog {
             if(folder==null)folder=new File(context.getApplicationContext().getFilesDir(),"diagnostics");
         }}
         detailedTts=context.getSharedPreferences("reader",0).getBoolean("diagnostic_tts_detail",false);
-        event("APP","started build=PARALLEL_TTS");
+        setEnabled(context.getSharedPreferences("chteico_v1",0).getBoolean("developer_unlocked",false));
+        if(enabled)event("APP","started build=PERFORMANCE");
     }
-    private static final Object BATCH_LOCK=new Object();
+    private static final Object BATCH_LOCK=new Object(), WRITE_LOCK=new Object();
     private static final int BATCH_SIZE=128;
     private static final long FLUSH_MS=200L;
     private static final ArrayList<LogEvent> pending=new ArrayList<>(BATCH_SIZE);
+    private static java.util.concurrent.ScheduledFuture<?> flushTask;
     private static boolean flushScheduled;
+    static void setEnabled(boolean value){
+        synchronized(BATCH_LOCK){
+            if(enabled==value)return;
+            enabled=value;epoch++;pending.clear();
+            if(flushTask!=null)flushTask.cancel(false);
+            flushTask=null;flushScheduled=false;
+        }
+        if(!value)synchronized(WRITE_LOCK){}
+        EdgeTtsDiagnostics.reset();EdgeStartupTrace.reset();
+    }
     private static final class LogEvent {
         final long time; final String component,description;
         LogEvent(long time,String component,String description){this.time=time;this.component=component;this.description=description;}
     }
     static void event(String component,String description){
+        if(!enabled)return;
         if(("TTS_DETAIL".equals(component)||(("TTS_SCROLL".equals(component)||"CURSOR_SCROLL".equals(component))&&description.startsWith("FOLLOW_TARGET")))&&!detailedTts)return;
         if(folder==null)return;
         synchronized(BATCH_LOCK){
+            if(!enabled)return;
             pending.add(new LogEvent(System.currentTimeMillis(),component,description));
             if(pending.size()>=BATCH_SIZE)sealBatchLocked();
             else if(!flushScheduled){
                 flushScheduled=true;
-                IO.schedule(()->{synchronized(BATCH_LOCK){flushScheduled=false;sealBatchLocked();}},FLUSH_MS,TimeUnit.MILLISECONDS);
+                long scheduledEpoch=epoch;
+                flushTask=IO.schedule(()->{synchronized(BATCH_LOCK){if(scheduledEpoch!=epoch)return;flushScheduled=false;sealBatchLocked();}},FLUSH_MS,TimeUnit.MILLISECONDS);
             }
         }
     }
@@ -79,13 +99,14 @@ final class ReaderDiagnosticLog {
         if(pending.isEmpty())return;
         ArrayList<LogEvent> batch=new ArrayList<>(pending);pending.clear();
         File target=folder;
-        IO.execute(()->writeBatch(target,batch));
+        long batchEpoch=epoch;
+        IO.execute(()->{synchronized(WRITE_LOCK){if(enabled&&batchEpoch==epoch)writeBatch(target,batch,batchEpoch);}});
     }
     private static void afterPending(Runnable task){
-        synchronized(BATCH_LOCK){sealBatchLocked();IO.execute(task);}
+        synchronized(BATCH_LOCK){if(!enabled)return;sealBatchLocked();long marker=epoch;IO.execute(()->{synchronized(WRITE_LOCK){if(enabled&&marker==epoch)task.run();}}); }
     }
-    private static void writeBatch(File target,ArrayList<LogEvent> batch){
-        if(target==null)return;
+    private static void writeBatch(File target,ArrayList<LogEvent> batch,long batchEpoch){
+        if(target==null||!enabled||batchEpoch!=epoch)return;
         BufferedWriter writer=null;
         try{
             if(!target.exists()&&!target.mkdirs())return;
@@ -93,6 +114,7 @@ final class ReaderDiagnosticLog {
             long bytes=now.length();
             SimpleDateFormat format=new SimpleDateFormat("yyyy-MM-dd HH:mm:ss.SSS",Locale.US);
             for(LogEvent event:batch){
+                if(!enabled||batchEpoch!=epoch)break;
                 String c=clean(event.component,40),d=clean(event.description,480);
                 String line=format.format(new Date(event.time))+" | "+level(d)+" | "+c+" | "+d+"\n";
                 int size=line.getBytes(StandardCharsets.UTF_8).length;
@@ -104,7 +126,7 @@ final class ReaderDiagnosticLog {
                 if(writer==null)writer=new BufferedWriter(new OutputStreamWriter(new FileOutputStream(now,true),StandardCharsets.UTF_8));
                 writer.write(line);bytes+=size;
             }
-        }catch(Exception e){Log.w("ReaderDiagnosticLog","Log I/O failed ("+e.getClass().getSimpleName()+")");}
+        }catch(Exception e){if(enabled)Log.w("ReaderDiagnosticLog","Log I/O failed ("+e.getClass().getSimpleName()+")");}
         finally{if(writer!=null)try{writer.close();}catch(IOException ignored){}}
     }
     private static File segment(File folder,int i){return new File(folder,"prochitalka_log_"+i+".txt");}
@@ -122,6 +144,7 @@ final class ReaderDiagnosticLog {
         return s.length()>max?s.substring(0,max):s;
     }
     static void snapshot(Consumer<String> callback){
+        if(!enabled){MAIN.post(()->callback.accept("Журнал доступен в режиме разработчика."));return;}
         afterPending(()->{
             String content;
             try{content=readAll(MAX_VIEW_CHARS);}catch(Exception e){content="Ошибка чтения журнала: "+e.getClass().getSimpleName();}
@@ -130,6 +153,7 @@ final class ReaderDiagnosticLog {
         });
     }
     static void clear(Runnable complete){
+        if(!enabled){MAIN.post(complete);return;}
         afterPending(()->{
             if(folder!=null){for(int i=0;i<FILE_COUNT;i++)segment(folder,i).delete();
                 File[] exports=folder.listFiles(f->f.getName().startsWith("PROChitalka-v")||f.getName().equals("prochitalka_log_export.txt"));if(exports!=null)for(File f:exports)f.delete();}
@@ -137,18 +161,19 @@ final class ReaderDiagnosticLog {
         });
     }
     static void prepareExport(Consumer<File> callback){
+        if(!enabled){MAIN.post(()->callback.accept(null));return;}
         afterPending(()->{
             File output=null;
             try{
                 if(folder!=null && (folder.exists()||folder.mkdirs())){
                     String stamp=new SimpleDateFormat("yyyy-MM-dd_HH-mm-ss-SSS",Locale.US).format(new Date());
-                    output=new File(folder,"PROChitalka-v1.11.210-log-"+stamp+".txt");
+                    output=new File(folder,"PROChitalka-v1.11.211-log-"+stamp+".txt");
                     File[] prior=folder.listFiles(f->f.getName().startsWith("PROChitalka-v"));if(prior!=null){java.util.Arrays.sort(prior,(a,b)->Long.compare(b.lastModified(),a.lastModified()));for(int i=4;i<prior.length;i++)prior[i].delete();}
                     try(BufferedWriter w=new BufferedWriter(new OutputStreamWriter(
                         new FileOutputStream(output,false),StandardCharsets.UTF_8))){
                         w.write("ПРОЧиталка · диагностический журнал (локальные события)\n");
                         w.write("Без исходного текста книг и учётных данных.\n\n");
-                        w.write("Версия: 1.11.210-beta\nСборка: COMIC CHAPTER TRANSITIONS & ICONS\nДата экспорта: "+new SimpleDateFormat("yyyy-MM-dd HH:mm:ss.SSS Z",Locale.US).format(new Date())+"\nПоследние события сверху.\n\n");
+                        w.write("Версия: 1.11.211-beta\nСборка: PERFORMANCE & STABLE UI\nДата экспорта: "+new SimpleDateFormat("yyyy-MM-dd HH:mm:ss.SSS Z",Locale.US).format(new Date())+"\nПоследние события сверху.\n\n");
                         w.write(readAll(MAX_BYTES*FILE_COUNT+4096));
                     }
                 }

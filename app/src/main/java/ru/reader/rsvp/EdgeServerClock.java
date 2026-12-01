@@ -42,7 +42,7 @@ final class EdgeServerClock {
         if(savedAt>0 && now>=savedAt && now-savedAt<=MAX_SAMPLE_AGE_MS &&
                 Math.abs(savedSkew)<=MAX_ABS_SKEW_MS) {
             skewMillis=savedSkew;
-            ReaderDiagnosticLog.event("CLOCK","saved offset loaded skew_ms="+savedSkew);
+            {if(ReaderDiagnosticLog.enabled()) ReaderDiagnosticLog.event("CLOCK","saved offset loaded skew_ms="+savedSkew);}
         }else skewMillis=0;
         persistence=store;
     }
@@ -105,8 +105,8 @@ final class EdgeServerClock {
             // The adapter uses SharedPreferences.apply(), never synchronous commit().
             store.save(candidate,sampleWall);
         }
-        ReaderDiagnosticLog.event("CLOCK","server date synchronized via="+source+
-            " offset_ms="+candidate);
+        {if(ReaderDiagnosticLog.enabled()) ReaderDiagnosticLog.event("CLOCK","server date synchronized via="+source+
+            " offset_ms="+candidate);}
         return true;
     }
 }

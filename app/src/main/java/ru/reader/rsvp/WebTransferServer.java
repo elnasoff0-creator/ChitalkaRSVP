@@ -225,7 +225,7 @@ final class WebTransferServer {
                 if(!DownloadFolderPicker.available(app,type))throw new IOException("Выберите папку "+DownloadFolderPicker.label(type)+" в настройках приложения");
                 File dir=new File(app.getCacheDir(),"webtransfer_staging");if(!dir.isDirectory()&&!dir.mkdirs())throw new IOException("Нет места для временных файлов");
                 if(dir.getUsableSpace()<length+16L*1024*1024)throw new IOException("Недостаточно свободного места");
-                temp=File.createTempFile("incoming_",".part",dir);ReaderDiagnosticLog.event("FILE","WIFI_STAGE_OPEN bytes="+length);
+                temp=File.createTempFile("incoming_",".part",dir);{if(ReaderDiagnosticLog.enabled()) ReaderDiagnosticLog.event("FILE","WIFI_STAGE_OPEN bytes="+length);}
                 try(FileOutputStream file=new FileOutputStream(temp)){
                     byte[] buffer=new byte[65536];long left=length;
                     while(left>0){
@@ -243,13 +243,13 @@ final class WebTransferServer {
                 WebTransferDownloadStore.importing(app,transferId);
                 latest=fileName+" · сохранение через SAF…";
                 WebTransferUploadManager.Outcome result=WebTransferUploadManager.commit(app,temp,fileName,headers.get("x-wt-collision"));
-                WebTransferDownloadStore.finish(app,transferId,WebTransferDownloadStore.DONE,"",result.uri,length);ReaderDiagnosticLog.event("FILE_COPY","WIFI_COMPLETE bytes="+length);
+                WebTransferDownloadStore.finish(app,transferId,WebTransferDownloadStore.DONE,"",result.uri,length);{if(ReaderDiagnosticLog.enabled()) ReaderDiagnosticLog.event("FILE_COPY","WIFI_COMPLETE bytes="+length);}
                 WebTransferService.notifyCompleted(app,result.name);
                 latest="Добавлено: "+result.name;
                 JSONObject response=new JSONObject();response.put("ok",true);response.put("name",result.name);response.put("bytes",result.bytes);
                 respond(out,200,"application/json",response.toString().getBytes(StandardCharsets.UTF_8),null);
             }catch(Exception error){
-                ReaderDiagnosticLog.event("DOWNLOAD","WIFI_ERROR type="+error.getClass().getSimpleName());
+                {if(ReaderDiagnosticLog.enabled()) ReaderDiagnosticLog.event("DOWNLOAD","WIFI_ERROR type="+error.getClass().getSimpleName());}
                 String message=error.getMessage()==null?"Ошибка импорта":error.getMessage();
                 latest="Ошибка передачи: "+message;
                 int code=message.startsWith("DUPLICATE:")||message.startsWith("DUPLICATE_SKIP:")?409:400;
@@ -263,7 +263,7 @@ final class WebTransferServer {
                 respond(out,code,"application/json",errorPayload,marker);
             }finally{
                 if(registered)transfers.remove(transferId,client);
-                if(temp!=null)ReaderDiagnosticLog.event("FILE_DELETE","WIFI_STAGE removed="+temp.delete());inflight.decrementAndGet();lastActivity=SystemClock.elapsedRealtime();
+                if(temp!=null){boolean deleted=temp.delete();{if(ReaderDiagnosticLog.enabled()) ReaderDiagnosticLog.event("FILE_DELETE","WIFI_STAGE removed="+deleted);}}inflight.decrementAndGet();lastActivity=SystemClock.elapsedRealtime();
             }
         }catch(Exception ignored){}finally{sockets.remove(socket);}
     }

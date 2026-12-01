@@ -128,7 +128,7 @@ s=(root/'EdgeStreamingService.java').read_text()
 p=(root/'EdgePlaybackService.java').read_text()
 selection=a[a.index('private void selectTtsWord(int at)'):a.index('private void syncExternalTtsSelection()')]
 assert selection.index('refreshHighlight(previousWord);') < selection.index('ttsStreamer.setAnchor(index,true)')
-assert 'index=ttsSentenceIndex.beginning(index);' in selection
+assert 'index=sentences().beginning(index);' in selection
 assert 'word=sentenceIndex.beginning(Math.max(0,word));' in s
 assert s.count('EdgeSentenceSeek.at(relative,') == 3
 assert 'current.start!=selectedSeekWord' in s and 'SEEK_REFUSED missing_first_word' in s

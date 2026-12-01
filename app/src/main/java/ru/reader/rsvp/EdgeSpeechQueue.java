@@ -52,7 +52,7 @@ final class EdgeSpeechQueue {
     static Ticket submit(int priority,Runnable run){return submit(priority,run,null);}
     static synchronized Ticket submit(int priority,Runnable run,Runnable onPreempt){
         Ticket t=new Ticket(priority,++order,run,onPreempt);pending.add(t);
-        ReaderDiagnosticLog.event("QUEUE","enqueue priority="+priority+" pending="+pending.size()+" active="+active.size());
+        {if(ReaderDiagnosticLog.enabled()) ReaderDiagnosticLog.event("QUEUE","enqueue priority="+priority+" pending="+pending.size()+" active="+active.size());}
         schedule();return t;
     }
     static synchronized void promote(Ticket ticket){
@@ -76,7 +76,7 @@ final class EdgeSpeechQueue {
             if(victim==null)break;
             if(needed<=0&&victim.priority!=REPAIR)break;
             victim.preempting=true;needed--;
-            ReaderDiagnosticLog.event("QUEUE","READER_PREEMPT priority="+victim.priority);
+            {if(ReaderDiagnosticLog.enabled()) ReaderDiagnosticLog.event("QUEUE","READER_PREEMPT priority="+victim.priority);}
             TIMER.execute(()->{
                 synchronized(EdgeSpeechQueue.class){
                     if(!active.contains(victim)||victim.canceled)return;
@@ -90,7 +90,7 @@ final class EdgeSpeechQueue {
     static synchronized void release(Ticket ticket){
         if(ticket==null||ticket.canceled)return;
         ticket.canceled=true;pending.remove(ticket);active.remove(ticket);
-        ReaderDiagnosticLog.event("QUEUE","release priority="+ticket.priority+" active="+active.size());
+        {if(ReaderDiagnosticLog.enabled()) ReaderDiagnosticLog.event("QUEUE","release priority="+ticket.priority+" active="+active.size());}
         schedule();
     }
     static synchronized void restoreCooldown(long wallClockDeadlineMs){
@@ -108,8 +108,8 @@ final class EdgeSpeechQueue {
         long delay=retryAfterMs(response==null?null:response.header("Retry-After"),System.currentTimeMillis());
         blockedUntil=Math.max(blockedUntil,lastLimitedAt+delay);
         limitedUntil=Math.max(limitedUntil,blockedUntil+60000L);
-        ReaderDiagnosticLog.event("QUEUE","HTTP 429 cooldown_ms="+delay);
-        Log.w("EdgeSpeechQueue","429 cooldown_ms="+delay);
+        {if(ReaderDiagnosticLog.enabled()) ReaderDiagnosticLog.event("QUEUE","HTTP 429 cooldown_ms="+delay);}
+        {if(ReaderDiagnosticLog.enabled()) Log.w("EdgeSpeechQueue","429 cooldown_ms="+delay);}
         schedule();
     }
     static long retryAfterMs(String header,long now){
@@ -167,12 +167,12 @@ final class EdgeSpeechQueue {
                 schedule();return;
             }
             pending.remove(next);active.add(next);
-            ReaderDiagnosticLog.event("QUEUE","dispatch priority="+next.priority+" active="+active.size()+" pending="+pending.size());
+            {if(ReaderDiagnosticLog.enabled()) ReaderDiagnosticLog.event("QUEUE","dispatch priority="+next.priority+" active="+active.size()+" pending="+pending.size());}
             if(next.priority!=PLAY)lastBackgroundAt=now;
             schedule(); // Fill other free slots while reserving Play priority.
         }
         try{if(!next.canceled)next.run.run();else release(next);}
-        catch(Throwable e){Log.e("EdgeSpeechQueue","Cannot start speech",e);release(next);}
+        catch(Throwable e){{if(ReaderDiagnosticLog.enabled()) Log.e("EdgeSpeechQueue","Cannot start speech",e);}release(next);}
     }
     static synchronized int activeCountForTest(){return active.size();}
 }

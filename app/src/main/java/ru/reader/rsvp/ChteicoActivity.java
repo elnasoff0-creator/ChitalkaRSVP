@@ -180,7 +180,7 @@ public final class ChteicoActivity extends NavigationActivity {
                 }
             }
         }catch(Exception error){
-            ReaderDiagnosticLog.event("QUOTES","pet_quote_read_failed type="+error.getClass().getSimpleName());
+            {if(ReaderDiagnosticLog.enabled()) ReaderDiagnosticLog.event("QUOTES","pet_quote_read_failed type="+error.getClass().getSimpleName());}
         }
         if(ChteicoStore.mood(this)==ChteicoLifeCycle.Mood.SAD)return ChteicoPhrases.HUNGRY[phraseRandom.nextInt(ChteicoPhrases.HUNGRY.length)];
         long lastActive=petPrefs.getLong("last_active",0);
@@ -264,7 +264,7 @@ public final class ChteicoActivity extends NavigationActivity {
         try {
             game=new ChteicoFishingView(this,()->closeMiniGame(),petCardColor());
         } catch (RuntimeException error) {
-            android.util.Log.e("ChteicoFishing", "Could not initialize fishing UI", error);
+            {if(ReaderDiagnosticLog.enabled()) android.util.Log.e("ChteicoFishing", "Could not initialize fishing UI", error);}
             android.widget.Toast.makeText(this,
                 "Не удалось открыть Рыбалку. Ошибка записана в Logcat.",
                 android.widget.Toast.LENGTH_LONG).show();

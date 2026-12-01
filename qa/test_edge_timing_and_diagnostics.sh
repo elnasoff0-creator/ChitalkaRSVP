@@ -86,7 +86,7 @@ public class TestEdgeTimingDiagnostics {
 JAVA
 cat > "$TMP/src/ru/reader/rsvp/ReaderDiagnosticLog.java" <<'JAVA'
 package ru.reader.rsvp;
-final class ReaderDiagnosticLog { static void event(String component,String detail){} }
+final class ReaderDiagnosticLog {static boolean enabled(){return true;} static long generation(){return 1L;} static long diagnosticTime(){return System.nanoTime()/1000000L;} static void event(String component,String detail){} }
 JAVA
 javac -encoding UTF-8 -d "$TMP/classes" \
  "$TMP/src/ru/reader/rsvp/ReaderDiagnosticLog.java" "$TMP/src/org/json/JSONArray.java" "$TMP/src/org/json/JSONObject.java" \

@@ -47,7 +47,7 @@ final class EdgeStreamCache {
                 try{
                     if(output==null)output=new FileOutputStream(partial,true);
                     output.write(data);
-                }catch(Exception e){Log.e(TAG,"Caching packet failed",e);stopped=true;}
+                }catch(Exception e){{if(ReaderDiagnosticLog.enabled()) Log.e(TAG,"Caching packet failed",e);}stopped=true;}
             });
         }
         void cancel(){
@@ -76,7 +76,7 @@ final class EdgeStreamCache {
                 }catch(Exception e){partial.delete();ready.delete();metadata.delete();callback.onComplete(null,null,e.getMessage());}
             });
         }
-        private void close(){try{if(output!=null){output.flush();output.getFD().sync();output.close();}}catch(Exception e){Log.w(TAG,"Cache close",e);}output=null;}
+        private void close(){try{if(output!=null){output.flush();output.getFD().sync();output.close();}}catch(Exception e){{if(ReaderDiagnosticLog.enabled()) Log.w(TAG,"Cache close",e);}}output=null;}
     }
     interface OnReady { void onComplete(File complete,File metadata,String error); }
     static Entry create(File directory,String key,String text){return new Entry(directory,key,text);}

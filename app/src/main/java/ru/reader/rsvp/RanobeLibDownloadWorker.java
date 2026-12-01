@@ -48,7 +48,7 @@ public final class RanobeLibDownloadWorker extends Worker {
         if("complete".equals(job.status)&&RanobeLibStorage.stored(ctx,job.file))return Result.success();
         if(verified(RanobeLibStorage.chapterFile(ctx,job))){
             job.file=RanobeLibStorage.chapterFile(ctx,job).getAbsolutePath();job.bytes=new File(job.file).length();save(job,"complete","");
-            try{RanobeLibStorage.rebuildBook(ctx,job.slug);}catch(IOException error){android.util.Log.w("RanobeLibWorker","Recover HTML",error);}
+            try{RanobeLibStorage.rebuildBook(ctx,job.slug);}catch(IOException error){{if(ReaderDiagnosticLog.enabled()) android.util.Log.w("RanobeLibWorker","Recover HTML",error);}}
             return Result.success();
         }
         save(job,"running","");
@@ -85,7 +85,7 @@ public final class RanobeLibDownloadWorker extends Worker {
                     File images=new File(RanobeLibStorage.folder(ctx,job.slug),"images");
                     File[] pictures=images.listFiles();if(pictures!=null)for(File picture:pictures)
                         if(picture.isFile())DownloadFolderPicker.export(ctx,tree,picture,target,"images");
-                }catch(IOException err){android.util.Log.w("RanobeLibWorker","SAF export unavailable",err);}}
+                }catch(IOException err){{if(ReaderDiagnosticLog.enabled()) android.util.Log.w("RanobeLibWorker","SAF export unavailable",err);}}}
             }
             setProgressAsync(new Data.Builder().putInt("complete",done).build());
             try{Thread.sleep(400);}catch(InterruptedException interrupted){Thread.currentThread().interrupt();}

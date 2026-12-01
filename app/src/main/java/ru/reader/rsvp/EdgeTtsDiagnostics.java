@@ -11,6 +11,14 @@ final class EdgeTtsDiagnostics {
     private static final String TAG="EdgeTtsLatency";
     private static final ConcurrentHashMap<String,Trace> TRACES=new ConcurrentHashMap<>();
     private static volatile long lastTrackEndMs;
+    private static long activeEpoch=-1L;
+    private static synchronized boolean collecting(){
+        if(!ReaderDiagnosticLog.enabled())return false;
+        long epoch=ReaderDiagnosticLog.generation();
+        if(activeEpoch!=epoch){TRACES.clear();lastTrackEndMs=0;activeEpoch=epoch;}
+        return true;
+    }
+    static synchronized void reset(){TRACES.clear();lastTrackEndMs=0;activeEpoch=-1L;}
     static final class Trace {
         final long queued=SystemClock.elapsedRealtime();
         final int chars;
@@ -22,18 +30,18 @@ final class EdgeTtsDiagnostics {
     private static String shortKey(String key){
         return key==null?"unknown":key.substring(0,Math.min(12,key.length()));
     }
-    static void requested(String key,int chars,boolean warmup){
+    static synchronized void requested(String key,int chars,boolean warmup){if(!collecting())return;
         if(TRACES.size()>64)TRACES.clear(); // bound diagnostics memory
         TRACES.put(key,new Trace(chars,warmup));
         Log.i(TAG,"request="+shortKey(key)+" chars="+chars+" warmup="+warmup);
     }
-    static void connected(String key){
+    static synchronized void connected(String key){if(!collecting())return;
         Trace t=TRACES.get(key);if(t==null||t.opened>=0)return;
         t.opened=SystemClock.elapsedRealtime();
         Log.i(TAG,"socket-open="+shortKey(key)+" queue+handshake="+(t.opened-t.queued)+"ms");
         ReaderDiagnosticLog.event("LATENCY","socket_ready_ms="+(t.opened-t.queued));
     }
-    static void firstMp3(String key,int bytes){
+    static synchronized void firstMp3(String key,int bytes){if(!collecting())return;
         Trace t=TRACES.get(key);if(t==null||t.firstMp3>=0)return;
         t.firstMp3=SystemClock.elapsedRealtime();
         ReaderDiagnosticLog.event("LATENCY","first_mp3_ms="+(t.firstMp3-t.queued)+
@@ -41,7 +49,7 @@ final class EdgeTtsDiagnostics {
         Log.i(TAG,"first-mp3="+shortKey(key)+" request-to-bytes="+(t.firstMp3-t.queued)+
             "ms connected-to-bytes="+(t.opened<0?-1:t.firstMp3-t.opened)+"ms packet="+bytes);
     }
-    static void decoderRead(String key,int bytes){
+    static synchronized void decoderRead(String key,int bytes){if(!collecting())return;
         Trace t=TRACES.get(key);if(t==null||t.firstRead>=0)return;
         t.firstRead=SystemClock.elapsedRealtime();
         ReaderDiagnosticLog.event("LATENCY","decoder_first_read_from_mp3_ms="+
@@ -49,7 +57,7 @@ final class EdgeTtsDiagnostics {
         Log.i(TAG,"decoder-first-read="+shortKey(key)+" from-first-mp3="+
             (t.firstMp3<0?-1:t.firstRead-t.firstMp3)+"ms bytes="+bytes);
     }
-    static void firstSound(String key){
+    static synchronized void firstSound(String key){if(!collecting())return;
         Trace t=TRACES.remove(key);if(t==null)return;
         long now=SystemClock.elapsedRealtime();
         long gap=lastTrackEndMs;
@@ -62,7 +70,7 @@ final class EdgeTtsDiagnostics {
             "ms read-to-player="+(t.firstRead<0?-1:now-t.firstRead)+
             "ms callback-gap="+(gap>0 && now-gap<30000?now-gap:-1)+"ms");
     }
-    static void finished(String key,String error,int aligned){
+    static synchronized void finished(String key,String error,int aligned){if(!collecting())return;
         Trace t=TRACES.get(key);if(t==null)return;
         ReaderDiagnosticLog.event("LATENCY","network_end_ms="+
             (SystemClock.elapsedRealtime()-t.queued)+" boundaries="+aligned+" result="+
@@ -72,9 +80,9 @@ final class EdgeTtsDiagnostics {
             " status="+(error==null?"ok":"failed"));
         if(error!=null)TRACES.remove(key);
     }
-    static void trackEnded(String key){
+    static synchronized void trackEnded(String key){if(!collecting())return;
         lastTrackEndMs=SystemClock.elapsedRealtime();
         Log.i(TAG,"track-ended="+shortKey(key));
     }
-    static void abandon(String key){TRACES.remove(key);}
+    static synchronized void abandon(String key){if(!collecting())return;TRACES.remove(key);}
 }

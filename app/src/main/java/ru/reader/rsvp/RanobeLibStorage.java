@@ -151,12 +151,12 @@ final class RanobeLibStorage {
             if("complete".equals(job.status))DownloadChangeBus.progress(c,"ranobe:"+job.slug,
                 "ranobe:"+job.id(),100,100,true);
         }}
-    private static void saveJobs(Context c,List<Job> jobs){JSONArray a=new JSONArray();for(Job j:jobs)a.put(j.json());try{writeAtomic(jobsFile(c),a.toString());}catch(IOException ex){android.util.Log.e("RanobeLibStorage","Jobs not saved",ex);throw new IllegalStateException("Не удалось сохранить очередь RanobeLIB",ex);}}
+    private static void saveJobs(Context c,List<Job> jobs){JSONArray a=new JSONArray();for(Job j:jobs)a.put(j.json());try{writeAtomic(jobsFile(c),a.toString());}catch(IOException ex){{if(ReaderDiagnosticLog.enabled()) android.util.Log.e("RanobeLibStorage","Jobs not saved",ex);}throw new IllegalStateException("Не удалось сохранить очередь RanobeLIB",ex);}}
     static void rememberTitle(Context c,RanobeLibApi.Title title){try{
         File local=new File(folder(c,title.slug),"book.json");
         writeAtomic(local,title.json().toString(2));
         if(externalDir(c,title.slug)!=null){publish(c,title.slug,local,"book.json");local.delete();}
-    }catch(Exception error){android.util.Log.w("RanobeLibStorage","Metadata",error);}}
+    }catch(Exception error){{if(ReaderDiagnosticLog.enabled()) android.util.Log.w("RanobeLibStorage","Metadata",error);}}}
     static RanobeLibApi.Title savedTitle(Context c,String slug){
         try{
             File local=new File(folder(c,slug),"book.json");
@@ -200,7 +200,7 @@ final class RanobeLibStorage {
                 if(t.title.isEmpty()||t.title.equals(t.slug))t.title=remote.title;
                 if(t.author.isEmpty())t.author=remote.author;
                 if(t.description.isEmpty())t.description=remote.description;
-            }catch(Exception error){android.util.Log.d("RanobeLibStorage","Cover metadata unavailable: "+error.getMessage());}
+            }catch(Exception error){{if(ReaderDiagnosticLog.enabled()) android.util.Log.d("RanobeLibStorage","Cover metadata unavailable: "+error.getMessage());}}
         }
         // The current website renders the actual image as img.cover__img on the title page.
         // Try the page whenever the metadata URL fails, without relying on a hard-coded book.
@@ -235,17 +235,17 @@ final class RanobeLibStorage {
                     prefs.edit().remove(key).apply();
                     // Covers saved after the original HTML book must also appear inside it.
                     if(book(c,t.slug).isFile())try{rebuildBook(c,t.slug);}catch(IOException ex){
-                        android.util.Log.w("RanobeLibStorage","Cover saved; HTML refresh deferred",ex);
+                        {if(ReaderDiagnosticLog.enabled()) android.util.Log.w("RanobeLibStorage","Cover saved; HTML refresh deferred",ex);}
                     }
                     return true;
-                }catch(Exception error){android.util.Log.w("RanobeLibStorage","Cover URL failed: "+url,error);}
+                }catch(Exception error){{if(ReaderDiagnosticLog.enabled()) android.util.Log.w("RanobeLibStorage","Cover URL failed: "+url,error);}}
             }
             if(!refreshedMetadata){
                 refreshedMetadata=true;
                 try{
                     RanobeLibApi.Title remote=api.title(t.slug);
                     candidates.addAll(RanobeLibCoverUrls.candidateUrls(remote.cover));
-                }catch(Exception error){android.util.Log.w("RanobeLibStorage","Cover metadata refresh",error);}
+                }catch(Exception error){{if(ReaderDiagnosticLog.enabled()) android.util.Log.w("RanobeLibStorage","Cover metadata refresh",error);}}
                 continue;
             }
             if(inspectedPage)break;
@@ -253,7 +253,7 @@ final class RanobeLibStorage {
             try{
                 String found=api.coverFromPage(t.slug);
                 candidates.addAll(RanobeLibCoverUrls.candidateUrls(found));
-            }catch(Exception error){android.util.Log.w("RanobeLibStorage","Cover HTML fallback unavailable",error);}
+            }catch(Exception error){{if(ReaderDiagnosticLog.enabled()) android.util.Log.w("RanobeLibStorage","Cover HTML fallback unavailable",error);}}
         }
         return false;
     }
@@ -279,7 +279,7 @@ final class RanobeLibStorage {
             String slug=slugForBookUri(c,uri);if(slug.isEmpty())return false;
             if(hasCover(c,slug))return true;
             return ensureCover(c,savedTitle(c,slug),new RanobeLibApi());
-        }catch(Exception error){android.util.Log.w("RanobeLibStorage","Cover repair",error);return false;}
+        }catch(Exception error){{if(ReaderDiagnosticLog.enabled()) android.util.Log.w("RanobeLibStorage","Cover repair",error);}return false;}
     }
     static byte[] localCover(Context c,String uri){
         try{
@@ -380,7 +380,7 @@ final class RanobeLibStorage {
         String published=bookUri(c,slug);
         if(!previousUri.equals(published)&&published.startsWith("content://")){
             try{BookUriMigration.text(c,previousUri,published);}
-            catch(IOException error){android.util.Log.i("RanobeLibStorage","Previous local book not yet registered",error);}
+            catch(IOException error){{if(ReaderDiagnosticLog.enabled()) android.util.Log.i("RanobeLibStorage","Previous local book not yet registered",error);}}
         }
         // A real new download invalidates the *disk* index so the next cold
         // session sees new chapters. Keep an already open immutable session
@@ -411,7 +411,7 @@ final class RanobeLibStorage {
             throw new IOException("Не удалось проверить скопированную HTML-книгу");
         String before=bookUri(c,slug),after=bookFile.getUri().toString();
         if(!before.equals(after))try{BookUriMigration.text(c,before,after);}
-            catch(IOException notRegisteredYet){android.util.Log.i("RanobeLibStorage","No old library identity",notRegisteredYet);}
+            catch(IOException notRegisteredYet){{if(ReaderDiagnosticLog.enabled()) android.util.Log.i("RanobeLibStorage","No old library identity",notRegisteredYet);}}
         // Commit the folder pointer only after the entire tree was verified.
         setExternalDir(c,slug,targetTree.toString(),name,targetDir.getUri().toString());
         for(Job job:series(c,slug)){
@@ -437,11 +437,11 @@ final class RanobeLibStorage {
             }
             if(!has){MainActivity.BookMeta meta=new MainActivity.BookMeta();meta.uri=uri;meta.title=BookTitleStore.title(c,BookTitleStore.TEXT,uri,title.title);meta.author=title.author;meta.excerpt=title.description;meta.format="HTML";updated.put(meta.toJson());}
             prefs.edit().putString("library",updated.toString()).commit();
-        }catch(Exception error){android.util.Log.e("RanobeLibStorage","Library registration",error);}
+        }catch(Exception error){{if(ReaderDiagnosticLog.enabled()) android.util.Log.e("RanobeLibStorage","Library registration",error);}}
     }
     static synchronized void deleteSeries(Context c,String slug)throws Exception{
         String id=DownloadOperationCoordinator.token(slug);
-        ReaderDiagnosticLog.event("FILE_DELETE","START provider=ranobelib work="+id);
+        {if(ReaderDiagnosticLog.enabled()) ReaderDiagnosticLog.event("FILE_DELETE","START provider=ranobelib work="+id);}
         try{
             String uri=bookUri(c,slug);
             android.content.SharedPreferences ext=c.getSharedPreferences("ranobelib_external_v158",0);
@@ -455,7 +455,7 @@ final class RanobeLibStorage {
             org.json.JSONArray source=new org.json.JSONArray(prefs.getString("library","[]"));org.json.JSONArray next=new org.json.JSONArray();for(int i=0;i<source.length();i++){JSONObject o=source.optJSONObject(i);if(o!=null&&!uri.equals(o.optString("uri")))next.put(o);}
             if(!prefs.edit().putString("library",next.toString()).commit())throw new IOException("Не сохранена библиотека");
             DownloadChangeBus.publish("ranobe:"+slug);
-            ReaderDiagnosticLog.event("FILE_DELETE","COMPLETE provider=ranobelib work="+id);
-        }catch(Exception e){ReaderDiagnosticLog.event("FILE_DELETE","ERROR provider=ranobelib work="+id+" type="+e.getClass().getSimpleName());throw e;}
+            {if(ReaderDiagnosticLog.enabled()) ReaderDiagnosticLog.event("FILE_DELETE","COMPLETE provider=ranobelib work="+id);}
+        }catch(Exception e){{if(ReaderDiagnosticLog.enabled()) ReaderDiagnosticLog.event("FILE_DELETE","ERROR provider=ranobelib work="+id+" type="+e.getClass().getSimpleName());}throw e;}
     }
 }

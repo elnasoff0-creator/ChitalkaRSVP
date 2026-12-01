@@ -26,6 +26,15 @@ cat > "$TMP/src/android/os/Handler.java" <<'JAVA'
 package android.os;
 public class Handler {public Handler(Looper l){}public boolean post(Runnable r){r.run();return true;}}
 JAVA
+cat > "$TMP/src/android/os/SystemClock.java" <<'JAVA'
+package android.os;
+public class SystemClock {public static long elapsedRealtime(){return System.nanoTime()/1000000L;}}
+JAVA
+cat > "$TMP/src/ru/reader/rsvp/TraceStubs.java" <<'JAVA'
+package ru.reader.rsvp;
+class EdgeTtsDiagnostics {static void reset(){}}
+class EdgeStartupTrace {static void reset(){}}
+JAVA
 cat > "$TMP/src/android/util/Log.java" <<'JAVA'
 package android.util;
 public class Log {public static int w(String key,String msg){System.err.println(key+" "+msg);return 0;}}
@@ -47,6 +56,11 @@ public final class TestReaderDiagnosticLog {
  public static void main(String[] args)throws Exception {
    File root=Files.createTempDirectory("prochitalka_log_test").toFile();
    Context context=new Context(root);ReaderDiagnosticLog.init(context);
+   yes(!ReaderDiagnosticLog.enabled(),"default must be off");
+   ReaderDiagnosticLog.event("TEST","DISABLED_MARKER");
+   Thread.sleep(250);
+   yes(!new File(root,"diagnostics").exists(),"disabled log created directory");
+   ReaderDiagnosticLog.setEnabled(true);
    ReaderDiagnosticLog.event("TTS_DETAIL","DETAIL_OFF_TEST");
    yes(!snapshot().contains("DETAIL_OFF_TEST"),"detail must be opt-in");
    ReaderDiagnosticLog.setDetailedTts(context,true);
@@ -82,7 +96,7 @@ public final class TestReaderDiagnosticLog {
    yes(output.contains("index=9999"),"export missing final events");
    yes(output.indexOf("index=9999")<output.indexOf("index=9998"),"export order");
    yes(end.indexOf("index=9999")<end.indexOf("index=9998"),"snapshot order");
-   yes(exported[0].getName().startsWith("PROChitalka-v1.11.210-log-"),"dated export");
+   yes(exported[0].getName().startsWith("PROChitalka-v1.11.211-log-"),"dated export");
    yes(old.isFile(),"rotation did not happen");
    CountDownLatch cleared=new CountDownLatch(1);
    ReaderDiagnosticLog.clear(cleared::countDown);
@@ -93,13 +107,24 @@ public final class TestReaderDiagnosticLog {
    ReaderDiagnosticLog.event("TEST","after_clear_barrier");
    yes(barrier.await(10,TimeUnit.SECONDS),"clear barrier missing");
    String newer=snapshot();yes(newer.contains("after_clear_barrier")&&!newer.contains("before_clear_barrier"),"batch crossed clear barrier");
+   long size=cur.length();
+   ReaderDiagnosticLog.event("TEST","PENDING_DISABLED_MARKER");
+   ReaderDiagnosticLog.setEnabled(false);
+   ReaderDiagnosticLog.event("TEST","DISABLED_MARKER");
+   Thread.sleep(350);
+   yes(cur.length()==size,"disabled log changed");
+   ReaderDiagnosticLog.setEnabled(true);
+   ReaderDiagnosticLog.event("TEST","REENABLED_MARKER");
+   String reenabled=snapshot();
+   yes(reenabled.contains("REENABLED_MARKER")&&!reenabled.contains("DISABLED_MARKER"),"toggle epoch failed");
+   System.out.println("PASS: developer mode toggle, disabled no directory/write, pending cancelled, existing events retained");
    System.out.println("PASS: local diagnostic log persists, redacts URLs, rotates, exports, clears");
  }
 }
 JAVA
 javac -encoding UTF-8 -d "$TMP/classes" \
  "$TMP/src/android/content/Context.java" "$TMP/src/android/os/Looper.java" \
- "$TMP/src/android/os/Handler.java" "$TMP/src/android/util/Log.java" \
+ "$TMP/src/android/os/Handler.java" "$TMP/src/android/os/SystemClock.java" "$TMP/src/android/util/Log.java" "$TMP/src/ru/reader/rsvp/TraceStubs.java" \
  app/src/main/java/ru/reader/rsvp/ReaderDiagnosticLog.java \
  "$TMP/src/ru/reader/rsvp/TestReaderDiagnosticLog.java"
 java -cp "$TMP/classes" ru.reader.rsvp.TestReaderDiagnosticLog

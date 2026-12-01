@@ -60,7 +60,7 @@ cat > "$tmp/src/ru/reader/rsvp/WebTransferDependencies.java" <<'JAVA'
 package ru.reader.rsvp;
 import android.content.Context;
 import java.io.File;
-final class ReaderDiagnosticLog {static void event(String a,String b){}}
+final class ReaderDiagnosticLog {static boolean enabled(){return true;} static long generation(){return 1L;} static long diagnosticTime(){return System.nanoTime()/1000000L;}static void event(String a,String b){}}
 final class WebTransferDashboard {static byte[] snapshot(Context c)throws Exception{return new byte[0];}static byte[] cover(Context c,String key)throws Exception{return null;}}
 final class WebTransferAuth {static String password(Context c)throws Exception{return "password";}static boolean equal(String a,String b){return true;}static String random(int n){return "token";}static boolean trusted(Context c,String token){return false;}static void remember(Context c,String token)throws Exception{}}
 final class WebTransferMdns {static WebTransferMdns start(Context c,String ip,int port){return new WebTransferMdns();}boolean available(){return false;}void close(){}}

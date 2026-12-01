@@ -45,7 +45,7 @@ final class DownloadProgressStore {
                 FileOutputStream out=null;
                 try{out=target.startWrite();out.write(o.toString().getBytes(StandardCharsets.UTF_8));target.finishWrite(out);}
                 catch(Exception error){if(out!=null)target.failWrite(out);throw error;}
-            }catch(Exception problem){android.util.Log.w("DownloadProgress","Checkpoint unavailable",problem);}
+            }catch(Exception problem){{if(ReaderDiagnosticLog.enabled()) android.util.Log.w("DownloadProgress","Checkpoint unavailable",problem);}}
         }
     }
     static JSONObject read(Context c,String id){

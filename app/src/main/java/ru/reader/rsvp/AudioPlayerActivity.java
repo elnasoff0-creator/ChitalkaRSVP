@@ -26,9 +26,12 @@ public class AudioPlayerActivity extends NavigationActivity {
     private String displayedTtsCoverUri = "";
     private int ttsCoverRequest = 0;
     private int audioCoverRequest=0;
+    private java.util.concurrent.Future<?> audioCoverTask;
+    private void cancelAudioCover(){if(audioCoverTask!=null)audioCoverTask.cancel(true);audioCoverTask=null;}
     private String pendingAudioCoverUri="";
     private final java.util.concurrent.ExecutorService coverExecutor=java.util.concurrent.Executors.newSingleThreadExecutor();
-    private final android.util.LruCache<String,android.graphics.Bitmap> audioCoverCache=new android.util.LruCache<>(8);
+    private String displayedAudioCoverKey="";
+    private int coverLayoutChanges;
     int BACKGROUND=0xfff3e7d5, TEXT=0xff30221e; final int ACCENT=0xff94583b;
     BroadcastReceiver receiver=new BroadcastReceiver(){@Override public void onReceive(Context c,Intent i){refresh();}};
     Runnable updater=new Runnable(){public void run(){refresh();handler.postDelayed(this,1000);}};
@@ -97,7 +100,7 @@ public class AudioPlayerActivity extends NavigationActivity {
         startService(intent);handler.postDelayed(this::refresh,150);
     }
     @Override public void onCreate(Bundle b){super.onCreate(b);
-        android.util.Log.d("AudioPlayerTiming","onCreate started "+android.os.SystemClock.elapsedRealtime());bookUri=getIntent().getStringExtra("book_uri");if(bookUri==null||bookUri.isEmpty())bookUri=getSharedPreferences("reader",0).getString("uri","");String id=getIntent().getStringExtra("audio_book_id");if(id!=null)for(AudioLibrary.Book item:AudioLibrary.load(this))if(id.equals(item.id)){selected=item;break;}if(getIntent().getBooleanExtra("count_usage",false)&&selected!=null)bumpAudioUsage(selected.id);
+        {if(ReaderDiagnosticLog.enabled()) android.util.Log.d("AudioPlayerTiming","onCreate started "+android.os.SystemClock.elapsedRealtime());}bookUri=getIntent().getStringExtra("book_uri");if(bookUri==null||bookUri.isEmpty())bookUri=getSharedPreferences("reader",0).getString("uri","");String id=getIntent().getStringExtra("audio_book_id");AudioPlaybackService initial=AudioPlaybackService.instance;if(id==null&&initial!=null&&!initial.isTtsMode())id=initial.getBookId();if(id!=null)selected=AudioLibrary.find(this,id);if(getIntent().getBooleanExtra("count_usage",false)&&selected!=null)bumpAudioUsage(selected.id);
         if(getIntent().getBooleanExtra("start_tts",false)&&!bookUri.isEmpty()){
             startActivity(new Intent(this,ReaderActivity.class).putExtra("reading_mode_override",3)
                 .putExtra("book_uri",bookUri)
@@ -112,18 +115,20 @@ public class AudioPlayerActivity extends NavigationActivity {
     void readPalette(){android.content.SharedPreferences p=getSharedPreferences("reader",0);BACKGROUND=p.getInt("bg",0xfff3e7d5);TEXT=p.getInt("fg",0xff30221e);}
     @Override protected void onResume(){super.onResume();
         int oldBg=drawnBackground,oldText=drawnText;readPalette();
-        if(oldBg!=BACKGROUND||oldText!=TEXT||drawnAccent!=primaryColor()){draw();}
+        if(oldBg!=BACKGROUND||oldText!=TEXT||drawnAccent!=primaryColor()){draw();}else updateCover();
         if(Build.VERSION.SDK_INT>=33 && checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)!=android.content.pm.PackageManager.PERMISSION_GRANTED)
             requestPermissions(new String[]{android.Manifest.permission.POST_NOTIFICATIONS},427);
 if(Build.VERSION.SDK_INT>=33)registerReceiver(receiver,new IntentFilter(AudioPlaybackService.ACTION_STATE),Context.RECEIVER_NOT_EXPORTED);else registerReceiver(receiver,new IntentFilter(AudioPlaybackService.ACTION_STATE));handler.post(updater);}
-    @Override protected void onDestroy(){coverExecutor.shutdownNow();super.onDestroy();}
+    @Override protected void onDestroy(){cancelAudioCover();audioCoverRequest++;ttsCoverRequest++;handler.removeCallbacksAndMessages(null);coverExecutor.shutdownNow();super.onDestroy();}
     @Override protected void onPause(){handler.removeCallbacks(updater);try{unregisterReceiver(receiver);}catch(Exception ignored){}super.onPause();}
     void draw(){
         lastPlayImage=0;lastSpokenText="";lastSpokenFrom=-2;lastSpokenTo=-2;
-        final long renderStart=android.os.SystemClock.elapsedRealtime();
+        final long renderStart=ReaderDiagnosticLog.diagnosticTime();
+        final AudioPlaybackService initial=AudioPlaybackService.instance;
+        final boolean initialTts=selected==null&&initial!=null&&initial.isTtsMode();
         readPalette();drawnBackground=BACKGROUND;drawnText=TEXT;drawnAccent=primaryColor();
         root=new LinearLayout(this);root.setOrientation(1);root.setBackgroundColor(BACKGROUND);
-        root.setPadding(dp(12),dp(29),dp(12),dp(10));setContentView(root);SafeSystemBars.matchBackground(this,BACKGROUND);
+        root.setPadding(dp(12),dp(29),dp(12),dp(10));
         LinearLayout top=new LinearLayout(this);top.setGravity(Gravity.CENTER_VERTICAL);
         root.addView(top,new LinearLayout.LayoutParams(-1,dp(54)));
         top.addView(topAction(R.drawable.ic_menu_lines,"Главное меню",v->UniversalDrawer.show(this)),new LinearLayout.LayoutParams(dp(44),dp(44)));
@@ -157,8 +162,8 @@ if(Build.VERSION.SDK_INT>=33)registerReceiver(receiver,new IntentFilter(AudioPla
         top.addView(timerGroup,timerLp);
         LinearLayout titleRow=new LinearLayout(this);titleRow.setGravity(Gravity.CENTER_VERTICAL);
         LinearLayout.LayoutParams tl=new LinearLayout.LayoutParams(-1,-2);tl.topMargin=dp(10);root.addView(titleRow,tl);
-        title=label("Аудиокнига",21);title.setGravity(Gravity.CENTER);title.setTypeface(android.graphics.Typeface.SERIF,1);
-        title.setMaxLines(2);title.setOnClickListener(v->selectBook());
+        title=label(selected!=null?selected.name:initial!=null?initial.getTitle():"Аудиокнига",21);title.setGravity(Gravity.CENTER);title.setTypeface(android.graphics.Typeface.SERIF,1);
+        title.setLines(2);title.setEllipsize(android.text.TextUtils.TruncateAt.END);title.setOnClickListener(v->selectBook());
         titleRow.addView(title,new LinearLayout.LayoutParams(0,-2,1));
         titleRow.addView(topAction(R.drawable.ic_edit_name,"Переименовать аудиокнигу",v->renameAudioBook()),new LinearLayout.LayoutParams(dp(43),dp(43)));
         info=label("",14);info.setGravity(Gravity.CENTER);info.setVisibility(View.GONE);root.addView(info);
@@ -188,11 +193,11 @@ if(Build.VERSION.SDK_INT>=33)registerReceiver(receiver,new IntentFilter(AudioPla
             }
         });
         overallTimes=new LinearLayout(this);
-        overallTimes.setGravity(Gravity.CENTER_VERTICAL);root.addView(overallTimes);
-        overallTime=label("— / —",12);overallTimes.addView(overallTime,new LinearLayout.LayoutParams(0,-2,1));
-        overallPercent=label("—",12);overallPercent.setGravity(Gravity.CENTER);
+        overallTimes.setGravity(Gravity.CENTER_VERTICAL);root.addView(overallTimes,new LinearLayout.LayoutParams(-1,-2));
+        overallTime=label("— / —",12);overallTime.setLines(2);overallTime.setEllipsize(android.text.TextUtils.TruncateAt.END);overallTimes.addView(overallTime,new LinearLayout.LayoutParams(0,-2,1));
+        overallPercent=label("—",12);overallPercent.setLines(2);overallPercent.setGravity(Gravity.CENTER);
         overallTimes.addView(overallPercent,new LinearLayout.LayoutParams(dp(55),-2));
-        overallRemaining=label("—",12);overallRemaining.setGravity(Gravity.RIGHT);
+        overallRemaining=label("—",12);overallRemaining.setLines(2);overallRemaining.setEllipsize(android.text.TextUtils.TruncateAt.END);overallRemaining.setGravity(Gravity.RIGHT);
         overallTimes.addView(overallRemaining,new LinearLayout.LayoutParams(0,-2,1));
         coverArea=new android.widget.FrameLayout(this);
         coverArea.setBackground(bg(neutralColor(),26));
@@ -208,8 +213,8 @@ if(Build.VERSION.SDK_INT>=33)registerReceiver(receiver,new IntentFilter(AudioPla
         coverArea.addView(coverPlaceholder,new android.widget.FrameLayout.LayoutParams(-1,-1));
         coverImage=new ImageView(this);coverImage.setScaleType(ImageView.ScaleType.FIT_CENTER);
         coverArea.addView(coverImage,new android.widget.FrameLayout.LayoutParams(-1,-1));
-        showingTtsCover=false;displayedTtsCoverUri="";ttsCoverRequest++;
-        updateCover();
+        showingTtsCover=false;displayedTtsCoverUri="";ttsCoverRequest++;cancelAudioCover();audioCoverRequest++;pendingAudioCoverUri="";displayedAudioCoverKey="";
+        if(!initialTts)updateCover();
         wholeProgress=label("Текущая глава · 0%",15);wholeProgress.setGravity(Gravity.CENTER);
         wholeProgress.setSingleLine(true);
         wholeProgress.setEllipsize(android.text.TextUtils.TruncateAt.END);
@@ -225,15 +230,29 @@ if(Build.VERSION.SDK_INT>=33)registerReceiver(receiver,new IntentFilter(AudioPla
         });
         LinearLayout times=new LinearLayout(this);times.setGravity(Gravity.CENTER_VERTICAL);
         LinearLayout.LayoutParams timesLp=new LinearLayout.LayoutParams(-1,-2);timesLp.topMargin=dp(4);root.addView(times,timesLp);
-        chapterElapsed=label("00:00:00",13);times.addView(chapterElapsed,new LinearLayout.LayoutParams(0,-2,1));
-        chapterDuration=label("-0:00:00",13);chapterDuration.setGravity(Gravity.RIGHT);times.addView(chapterDuration,new LinearLayout.LayoutParams(0,-2,1));
+        chapterElapsed=label("00:00:00",13);chapterElapsed.setSingleLine(true);times.addView(chapterElapsed,new LinearLayout.LayoutParams(0,-2,1));
+        chapterDuration=label("-0:00:00",13);chapterDuration.setSingleLine(true);chapterDuration.setGravity(Gravity.RIGHT);times.addView(chapterDuration,new LinearLayout.LayoutParams(0,-2,1));
         elapsed=chapterElapsed;duration=chapterDuration;
         playRow=new LinearLayout(this);playRow.setGravity(Gravity.CENTER);
         playRow.setClipChildren(false);playRow.setClipToPadding(false);
         LinearLayout.LayoutParams pl=new LinearLayout.LayoutParams(-1,dp(90));pl.topMargin=dp(10);root.addView(playRow,pl);
-        buildPlaybackButtons(false);
+        if(initialTts){shownTtsMode=true;updateTtsLayout(true);}else buildPlaybackButtons(false);
         refresh();
-        android.util.Log.d("AudioPlayerTiming","draw ms="+(android.os.SystemClock.elapsedRealtime()-renderStart));
+        if(ReaderDiagnosticLog.enabled()){
+            coverLayoutChanges=0;
+            coverArea.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob)->{
+                if(ReaderDiagnosticLog.enabled()&&(or-ol>0||ob-ot>0)&&(r-l!=or-ol||b-t!=ob-ot)){
+                    coverLayoutChanges++;{if(ReaderDiagnosticLog.enabled()) ReaderDiagnosticLog.event("AUDIO_UI","COVER_RESIZE count="+coverLayoutChanges+" w="+(r-l)+" h="+(b-t));}
+                }
+            });
+            final View renderedRoot=root;
+            renderedRoot.getViewTreeObserver().addOnPreDrawListener(new ViewTreeObserver.OnPreDrawListener(){
+                public boolean onPreDraw(){if(renderedRoot.getViewTreeObserver().isAlive())renderedRoot.getViewTreeObserver().removeOnPreDrawListener(this);
+                    if(ReaderDiagnosticLog.enabled()){if(ReaderDiagnosticLog.enabled()) ReaderDiagnosticLog.event("AUDIO_UI","FIRST_PREDRAW ms="+(android.os.SystemClock.elapsedRealtime()-renderStart));}return true;}
+            });
+        }
+        setContentView(root);SafeSystemBars.matchBackground(this,BACKGROUND);
+        {if(ReaderDiagnosticLog.enabled()) android.util.Log.d("AudioPlayerTiming","draw ms="+(android.os.SystemClock.elapsedRealtime()-renderStart));}
     }
     void buildPlaybackButtons(boolean isTts){
         playRow.removeAllViews();
@@ -297,7 +316,7 @@ if(Build.VERSION.SDK_INT>=33)registerReceiver(receiver,new IntentFilter(AudioPla
             coverLp.topMargin=dp(12);coverLp.bottomMargin=dp(12);
             root.addView(coverArea,root.indexOfChild(overallTimes)+1,coverLp);
         }
-        overallLabel.setVisibility(inTts?View.GONE:View.VISIBLE);
+        overallLabel.setVisibility(View.GONE);
         totalProgress.setVisibility(inTts?View.GONE:View.VISIBLE);
         overallTimes.setVisibility(inTts?View.GONE:View.VISIBLE);
         ttsTextFrame.setVisibility(inTts?View.VISIBLE:View.GONE);
@@ -318,53 +337,30 @@ if(Build.VERSION.SDK_INT>=33)registerReceiver(receiver,new IntentFilter(AudioPla
                 final String uri=choices.get(j);ImageView image=new ImageView(this);image.setScaleType(ImageView.ScaleType.CENTER_CROP);
                 try{image.setImageURI(Uri.parse(uri));}catch(Exception ignored){}
                 LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,dp(110),1);lp.setMargins(dp(3),dp(3),dp(3),dp(3));row.addView(image,lp);
-                image.setOnClickListener(v->{getSharedPreferences("reader",0).edit().putString("audio_cover:"+selected.id,uri).apply();updateCover();dialog.dismiss();});
+                image.setOnClickListener(v->{getSharedPreferences("reader",0).edit().putString("audio_cover:"+selected.id,uri).apply();AudioArtworkCache.invalidate(uri);refreshAudioCover();dialog.dismiss();});
             }
         }
         TextView add=control("＋  Добавить из файла",v->{dialog.dismiss();Intent i=new Intent(Intent.ACTION_OPEN_DOCUMENT).setType("image/*").addCategory(Intent.CATEGORY_OPENABLE);i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION|Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);startActivityForResult(i,COVER_PICK);});
         holder.addView(add);dialog.show();
     }
     void updateCover(){
-        android.util.Log.d("AudioPlayerTiming","updateCover start");
-        if(coverImage==null||showingTtsCover)return;
-        String id=selected==null?"":selected.id;
-        String uri=getSharedPreferences("reader",0).getString("audio_cover:"+id,"");
-        if(uri.isEmpty()&&selected!=null)uri=selected.coverUri;
-        if(uri.isEmpty())uri=AudiobookCoverStore.localUri(this,id);
-        boolean hasCover=!uri.isEmpty();
-        if(!hasCover){
-            coverImage.setImageDrawable(null);coverImage.setVisibility(View.INVISIBLE);
-            if(coverPlaceholderIcon!=null)coverPlaceholderIcon.setVisibility(View.VISIBLE);
-            if(coverPlaceholderText!=null){coverPlaceholderText.setText("Выбрать обложку");coverPlaceholderText.setVisibility(View.VISIBLE);}
-            return;
-        }
-        final String target=uri;
-        android.graphics.Bitmap cached=audioCoverCache.get(target);
-        if(cached==null&&target.equals(pendingAudioCoverUri))return;
-        final int request=++audioCoverRequest;
-        if(cached!=null){applyAudioCover(cached);return;}
-        // Keep the old cover visible until the new bitmap is decoded.
-        if(coverImage.getDrawable()==null&&coverPlaceholderText!=null){
-            coverPlaceholderText.setText("Загрузка обложки…");coverPlaceholderText.setVisibility(View.VISIBLE);
-        }
-        pendingAudioCoverUri=target;
-        coverExecutor.execute(()->{
-            android.graphics.Bitmap bitmap=null;
-            try{
-                android.graphics.BitmapFactory.Options bounds=new android.graphics.BitmapFactory.Options();bounds.inJustDecodeBounds=true;
-                try(java.io.InputStream in=getContentResolver().openInputStream(Uri.parse(target))){if(in!=null)android.graphics.BitmapFactory.decodeStream(in,null,bounds);}
-                android.graphics.BitmapFactory.Options options=new android.graphics.BitmapFactory.Options();int sample=1;
-                while(bounds.outWidth/sample>640||bounds.outHeight/sample>640)sample*=2;
-                options.inSampleSize=sample;
-                try(java.io.InputStream in=getContentResolver().openInputStream(Uri.parse(target))){if(in!=null)bitmap=android.graphics.BitmapFactory.decodeStream(in,null,options);}
-                if(bitmap!=null)audioCoverCache.put(target,bitmap);
-            }catch(Exception ex){android.util.Log.w("AudioPlayerActivity","Cover decode failed",ex);}
-            final android.graphics.Bitmap result=bitmap;
-            runOnUiThread(()->{
-                if(request==audioCoverRequest){pendingAudioCoverUri="";if(!isFinishing()&&!showingTtsCover)applyAudioCover(result);}
-            });
+        if(coverImage==null||showingTtsCover||isFinishing()||isDestroyed())return;
+        final String id=selected==null?"":selected.id;
+        final String override=getSharedPreferences("reader",0).getString("audio_cover:"+id,"");
+        final String fallback=selected==null?"":selected.coverUri;
+        final String key=id+"|"+override+"|"+fallback;
+        if(key.equals(pendingAudioCoverUri)||key.equals(displayedAudioCoverKey))return;
+        cancelAudioCover();final int request=++audioCoverRequest;
+        pendingAudioCoverUri=key;
+        if(coverPlaceholderText!=null&&coverImage.getDrawable()==null){coverPlaceholderText.setText("Загрузка обложки…");coverPlaceholderText.setVisibility(View.VISIBLE);}
+        final long started=ReaderDiagnosticLog.diagnosticTime();
+        audioCoverTask=AudioArtworkCache.request(this,id,fallback,result->{
+            if(request!=audioCoverRequest||isFinishing()||isDestroyed()||showingTtsCover)return;
+            pendingAudioCoverUri="";displayedAudioCoverKey=key;applyAudioCover(result);
+            if(ReaderDiagnosticLog.enabled()){if(ReaderDiagnosticLog.enabled()) ReaderDiagnosticLog.event("AUDIO_UI","COVER_READY ms="+(android.os.SystemClock.elapsedRealtime()-started)+" present="+(result!=null));}
         });
     }
+    private void refreshAudioCover(){displayedAudioCoverKey="";pendingAudioCoverUri="";audioCoverRequest++;updateCover();}
     private void applyAudioCover(android.graphics.Bitmap bitmap){
         if(coverImage==null)return;
         coverImage.setImageBitmap(bitmap);coverImage.setVisibility(bitmap==null?View.INVISIBLE:View.VISIBLE);
@@ -375,13 +371,13 @@ if(Build.VERSION.SDK_INT>=33)registerReceiver(receiver,new IntentFilter(AudioPla
     void showTtsCover(String uri){
         if(uri==null||uri.isEmpty()||coverImage==null)return;
         if(showingTtsCover&&uri.equals(displayedTtsCoverUri))return;
-        showingTtsCover=true;displayedTtsCoverUri=uri;
+        showingTtsCover=true;displayedTtsCoverUri=uri;cancelAudioCover();audioCoverRequest++;pendingAudioCoverUri="";displayedAudioCoverKey="";
         final int request=++ttsCoverRequest;
         // Never blank a valid cover during an asynchronous TTS-cover request.
         if(coverImage.getDrawable()==null){coverImage.setVisibility(View.INVISIBLE);
             if(coverPlaceholderIcon!=null){coverPlaceholderIcon.setImageResource(R.drawable.ic_book);coverPlaceholderIcon.setVisibility(View.VISIBLE);}}
         if(coverPlaceholderText!=null){coverPlaceholderText.setText("Загрузка обложки…");coverPlaceholderText.setVisibility(View.VISIBLE);}
-        new Thread(()->{
+        coverExecutor.execute(()->{
             android.graphics.Bitmap bitmap=null;
             try{
                 byte[] bytes=CoverLoader.get(getApplicationContext(),uri);
@@ -396,7 +392,7 @@ if(Build.VERSION.SDK_INT>=33)registerReceiver(receiver,new IntentFilter(AudioPla
             }catch(Exception ignored){}
             final android.graphics.Bitmap resolved=bitmap;
             handler.post(()->{
-                if(isFinishing()||request!=ttsCoverRequest||!showingTtsCover||!uri.equals(displayedTtsCoverUri))return;
+                if(isFinishing()||isDestroyed()||request!=ttsCoverRequest||!showingTtsCover||!uri.equals(displayedTtsCoverUri))return;
                 if(resolved!=null){
                     coverImage.setImageBitmap(resolved);coverImage.setVisibility(View.VISIBLE);
                     if(coverPlaceholderIcon!=null)coverPlaceholderIcon.setVisibility(View.GONE);
@@ -406,7 +402,7 @@ if(Build.VERSION.SDK_INT>=33)registerReceiver(receiver,new IntentFilter(AudioPla
                     if(coverPlaceholderText!=null)coverPlaceholderText.setText("Обложка отсутствует");
                 }
             });
-        },"tts-cover-loader").start();
+        });
     }
     void returnToAudioCover(){
         if(!showingTtsCover)return;
@@ -446,7 +442,7 @@ if(Build.VERSION.SDK_INT>=33)registerReceiver(receiver,new IntentFilter(AudioPla
     void importFolder(){new SwipeDialogs.Builder(this).setTitle("Добавление аудиокниг").setItems(new String[]{"Выбранная папка — одна книга","Сканировать вложенные папки как отдельные книги"},(d,n)->{getSharedPreferences("reader",0).edit().putBoolean("audio_recursive",n==1).apply();Intent i=new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE);i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION|Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);startActivityForResult(i,FOLDER_PICK);}).show();}
     void openAudioSettings(){startActivity(new Intent(this,SettingsActivity.class).putExtra("audio_tab",true).putExtra("audio_book_id",selected==null?"":selected.id));}
     void openSelected(AudioLibrary.Book b){openSelected(b,false);}
-    void openSelected(AudioLibrary.Book b,boolean autoPlay){selected=b;AudiobookCoverStore.backfillOne(this,b.id,()->{if(selected!=null&&selected.id.equals(b.id))updateCover();});Intent i=new Intent(this,AudioPlaybackService.class).setAction(AudioPlaybackService.LOAD);i.putExtra("title",b.name);i.putExtra("bookId",b.id);i.putExtra("uris",b.uris.toArray(new String[0]));i.putExtra("chapters",b.chapters.toArray(new String[0]));i.putExtra("autoplay",autoPlay);startService(i);updateCover();}
+    void openSelected(AudioLibrary.Book b,boolean autoPlay){selected=b;AudioArtworkCache.backfill(this,b.id,()->{if(!isFinishing()&&!isDestroyed()&&selected!=null&&selected.id.equals(b.id))refreshAudioCover();});Intent i=new Intent(this,AudioPlaybackService.class).setAction(AudioPlaybackService.LOAD);i.putExtra("title",b.name);i.putExtra("bookId",b.id);i.putExtra("uris",b.uris.toArray(new String[0]));i.putExtra("chapters",b.chapters.toArray(new String[0]));i.putExtra("autoplay",autoPlay);startService(i);updateCover();}
     void jump(int by){AudioPlaybackService s=AudioPlaybackService.instance;if(s==null)return;
         Intent i=new Intent(this,AudioPlaybackService.class).setAction(AudioPlaybackService.SEEK_RELATIVE);
         i.putExtra("delta_ms",by);startService(i);
@@ -456,9 +452,9 @@ if(Build.VERSION.SDK_INT>=33)registerReceiver(receiver,new IntentFilter(AudioPla
         if(req==COVER_PICK&&data.getData()!=null){
             if(selected!=null){try{
                 String stored=AudiobookCoverChoices.importImage(this,selected.id,data.getData());
-                getSharedPreferences("reader",0).edit().putString("audio_cover:"+selected.id,stored).apply();
+                getSharedPreferences("reader",0).edit().putString("audio_cover:"+selected.id,stored).apply();AudioArtworkCache.invalidate(stored);
             }catch(Exception e){Toast.makeText(this,"Не удалось сохранить обложку: "+e.getMessage(),Toast.LENGTH_LONG).show();}}
-            updateCover();return;}
+            refreshAudioCover();return;}
         if(req==FOLDER_PICK&&data.getData()!=null){Uri tree=data.getData();try{getContentResolver().takePersistableUriPermission(tree,Intent.FLAG_GRANT_READ_URI_PERMISSION);}catch(Exception ignored){}final boolean recursive=getSharedPreferences("reader",0).getBoolean("audio_recursive",true);new Thread(()->{try{ArrayList<AudioLibrary.Book> books=AudioLibrary.importTree(this,tree,recursive);AudioLibrary.merge(this,books);runOnUiThread(()->{if(books.isEmpty())Toast.makeText(this,"Аудиофайлы не найдены",Toast.LENGTH_LONG).show();else{bumpAudioUsage(books.get(0).id);openSelected(books.get(0));draw();Toast.makeText(this,"Добавлено книг: "+books.size(),Toast.LENGTH_LONG).show();}});}catch(Exception e){runOnUiThread(()->Toast.makeText(this,"Ошибка папки: "+e.getMessage(),Toast.LENGTH_LONG).show());}}).start();return;}
         if(req!=FILE_PICK)return;ArrayList<String> uris=new ArrayList<>();if(data.getClipData()!=null){for(int j=0;j<data.getClipData().getItemCount();j++)uris.add(data.getClipData().getItemAt(j).getUri().toString());}else if(data.getData()!=null)uris.add(data.getData().toString());for(String u:uris){try{getContentResolver().takePersistableUriPermission(Uri.parse(u),Intent.FLAG_GRANT_READ_URI_PERMISSION);}catch(Exception ignored){}}Collections.sort(uris);JSONArray arr=new JSONArray();for(String u:uris)arr.put(u);getSharedPreferences("reader",0).edit().putString("audio_playlist",arr.toString()).apply();if(!uris.isEmpty()){Intent i=new Intent(this,AudioPlaybackService.class).setAction(AudioPlaybackService.LOAD);i.putExtra("uris",uris.toArray(new String[0]));i.putExtra("title","Аудиокнига");startService(i);}}
     void loadTts(String u,int index){
@@ -583,7 +579,7 @@ if(Build.VERSION.SDK_INT>=33)registerReceiver(receiver,new IntentFilter(AudioPla
             showTtsCover(source.isEmpty()?bookUri:source);
         }else{
             returnToAudioCover();
-            if(selected==null && !service.getBookId().isEmpty())for(AudioLibrary.Book item:AudioLibrary.load(this))if(item.id.equals(service.getBookId())){selected=item;updateCover();break;}
+            if(selected==null && !service.getBookId().isEmpty()){selected=AudioLibrary.find(this,service.getBookId());if(selected!=null)updateCover();}
         }
         setTextIfDifferent(title,selected!=null&&!selectedPlaying?selected.name:service.getTitle());
         // Speed is displayed in the toolbar; no redundant book-type/speed subtitle.
@@ -621,10 +617,10 @@ if(Build.VERSION.SDK_INT>=33)registerReceiver(receiver,new IntentFilter(AudioPla
             shownTtsPosition=position;
             String current=service.getCurrentText();
             int[] range=service.currentTtsWordRange();
-            android.text.SpannableString display=new android.text.SpannableString(current);
-            if(range[0]>=0 && range[1]>range[0] && range[1]<=current.length())
-                display.setSpan(new android.text.style.BackgroundColorSpan(0xffa9d5d0),range[0],range[1],android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
             if(!current.equals(lastSpokenText)||range[0]!=lastSpokenFrom||range[1]!=lastSpokenTo){
+                android.text.SpannableString display=new android.text.SpannableString(current);
+                if(range[0]>=0 && range[1]>range[0] && range[1]<=current.length())
+                    display.setSpan(new android.text.style.BackgroundColorSpan(0xffa9d5d0),range[0],range[1],android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
                 spokenText.setText(display);lastSpokenText=current;
                 lastSpokenFrom=range[0];lastSpokenTo=range[1];
             }

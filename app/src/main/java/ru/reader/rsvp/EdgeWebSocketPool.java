@@ -49,9 +49,9 @@ final class EdgeWebSocketPool {
             }
             lease.owner=owner;lease.leased=true;activeLeases++;
         }
-        Log.d("EdgeSocketPool","acquired socketId="+lease.id+" reused="+lease.open);
-        ReaderDiagnosticLog.event("POOL","acquire id="+lease.id+" reused="+lease.open+
-            " active="+activeCount()+" allocated="+allocatedCount()+" idle="+idleCount());
+        {if(ReaderDiagnosticLog.enabled()) Log.d("EdgeSocketPool","acquired socketId="+lease.id+" reused="+lease.open);}
+        {if(ReaderDiagnosticLog.enabled()) ReaderDiagnosticLog.event("POOL","acquire id="+lease.id+" reused="+lease.open+
+            " active="+activeCount()+" allocated="+allocatedCount()+" idle="+idleCount());}
         return lease;
     }
     static void connect(Lease lease,Request request){
@@ -67,7 +67,7 @@ final class EdgeWebSocketPool {
                         lease.socket=w;lease.open=true;owner=lease.owner;
                     }
                     observeDate(lease,response);
-                    ReaderDiagnosticLog.event("WS","open id="+lease.id);
+                    {if(ReaderDiagnosticLog.enabled()) ReaderDiagnosticLog.event("WS","open id="+lease.id);}
                     if(owner!=null)owner.socketReady(lease,false);
                 }
                 @Override public void onMessage(WebSocket w,String message){
@@ -109,7 +109,7 @@ final class EdgeWebSocketPool {
             lease.owner=null;
             if(lease.leased){lease.leased=false;activeLeases=Math.max(0,activeLeases-1);}
             if(lease.open&&!lease.dead){IDLE.addLast(lease);
-                ReaderDiagnosticLog.event("POOL","recycle open id="+lease.id+" idle="+IDLE.size());}
+                {if(ReaderDiagnosticLog.enabled()) ReaderDiagnosticLog.event("POOL","recycle open id="+lease.id+" idle="+IDLE.size());}}
             else retireLocked(lease);
         }
     }
@@ -122,9 +122,9 @@ final class EdgeWebSocketPool {
             if(lease.leased){lease.leased=false;activeLeases=Math.max(0,activeLeases-1);}
             retireLocked(lease);
         }
-        ReaderDiagnosticLog.event("POOL","discard id="+lease.id+" cancel="+cancel+
-            " active="+activeCount()+" allocated="+allocatedCount()+" idle="+idleCount());
-        if(cancel&&ws!=null)try{ws.cancel();}catch(Exception e){Log.w("EdgeSocketPool","Cancel failed: "+e);}
+        {if(ReaderDiagnosticLog.enabled()) ReaderDiagnosticLog.event("POOL","discard id="+lease.id+" cancel="+cancel+
+            " active="+activeCount()+" allocated="+allocatedCount()+" idle="+idleCount());}
+        if(cancel&&ws!=null)try{ws.cancel();}catch(Exception e){{if(ReaderDiagnosticLog.enabled()) Log.w("EdgeSocketPool","Cancel failed: "+e);}}
     }
     private static void retireLocked(Lease lease){
         if(lease.dead)return;

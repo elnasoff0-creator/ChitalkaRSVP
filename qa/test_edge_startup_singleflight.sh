@@ -61,7 +61,7 @@ JAVA
 # App-local diagnostics are asynchronous on Android; network unit tests use a no-op logger.
 cat > "$TMP/ru/reader/rsvp/ReaderDiagnosticLog.java" <<'JAVA'
 package ru.reader.rsvp;
-final class ReaderDiagnosticLog { static void event(String component,String detail){} }
+final class ReaderDiagnosticLog {static boolean enabled(){return true;} static long generation(){return 1L;} static long diagnosticTime(){return System.nanoTime()/1000000L;} static void event(String component,String detail){} }
 JAVA
 javac -encoding UTF-8 -d "$TMP" \
  "$TMP/android/os/SystemClock.java" "$TMP/android/util/Log.java" "$TMP/okhttp3/Response.java" \

@@ -16,7 +16,7 @@ class DownloadsRepository {
  static class Item {String id="a",type=MANGA,source="",bookUri=""; Link link;}
  static class Link {String id="";}
 }
-class ReaderDiagnosticLog {static void event(String a,String b){}}
+class ReaderDiagnosticLog {static boolean enabled(){return true;} static long generation(){return 1L;} static long diagnosticTime(){return System.nanoTime()/1000000L;}static void event(String a,String b){}}
 class MangaLibQueue {static void pause(Context c,String s){}}
 class RanobeLibQueue {static void pause(Context c,String s){}}
 class RanobesQueue {static void pause(Context c,String s){}}

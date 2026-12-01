@@ -55,7 +55,7 @@ final class EdgeSpeechEngine {
     }
     void start(){
         synchronized(this){if(finished||canceled)return;queuedAt=SystemClock.elapsedRealtime();
-            ReaderDiagnosticLog.event("EDGE","request queued priority="+priority+" chars="+text.length());
+            {if(ReaderDiagnosticLog.enabled()) ReaderDiagnosticLog.event("EDGE","request queued priority="+priority+" chars="+text.length());}
             ticket=EdgeSpeechQueue.submit(priority,this::open,this::preempt);}
     }
     void promoteToPlay(){EdgeSpeechQueue.Ticket held;synchronized(this){held=ticket;}
@@ -66,7 +66,7 @@ final class EdgeSpeechEngine {
             if(finished)return;
             finished=true;canceled=true;stopWatchdog();held=lease;lease=null;
         }
-        ReaderDiagnosticLog.event("EDGE","request canceled");
+        {if(ReaderDiagnosticLog.enabled()) ReaderDiagnosticLog.event("EDGE","request canceled");}
         abort(held);
     }
     private void preempt(){finish("Edge TTS: запрос прерван ради активного чтения");}
@@ -96,8 +96,8 @@ final class EdgeSpeechEngine {
             if(closingLease!=resource)return;
             closeFallback=TIMER.schedule(()->{
                 synchronized(EdgeSpeechEngine.this){if(closingLease!=resource)return;}
-                Log.w("EdgeSpeech","cancel unacknowledged at 500ms; local ticket release");
-                ReaderDiagnosticLog.event("WS","cancel close acknowledgement timeout_ms=500");
+                {if(ReaderDiagnosticLog.enabled()) Log.w("EdgeSpeech","cancel unacknowledged at 500ms; local ticket release");}
+                {if(ReaderDiagnosticLog.enabled()) ReaderDiagnosticLog.event("WS","cancel close acknowledgement timeout_ms=500");}
                 socketTerminated(resource);
             },500,TimeUnit.MILLISECONDS);
         }
@@ -105,8 +105,8 @@ final class EdgeSpeechEngine {
     private void socketTerminated(EdgeWebSocketPool.Lease resource){
         boolean match;
         synchronized(this){match=resource!=null&&resource==closingLease;}
-        if(match){Log.d("EdgeSpeech","socket-close-ack="+
-            (SystemClock.elapsedRealtime()-closeStartedAt)+"ms");releaseTicketAfterClose();}
+        if(match){{if(ReaderDiagnosticLog.enabled()) Log.d("EdgeSpeech","socket-close-ack="+
+            (SystemClock.elapsedRealtime()-closeStartedAt)+"ms");}releaseTicketAfterClose();}
     }
     private void finish(String problem){
         EdgeWebSocketPool.Lease resource;
@@ -122,33 +122,33 @@ final class EdgeSpeechEngine {
         }
         if(started>0&&(problem==null||!problem.contains("прерван ради активного чтения")))EdgeAdaptiveBlocks.observe(priority,problem==null,
             firstAudio>0?firstAudio-started:-1,elapsed);
-        ReaderDiagnosticLog.event("EDGE", "turn_complete result="+(problem==null?"ok":
+        {if(ReaderDiagnosticLog.enabled()) ReaderDiagnosticLog.event("EDGE", "turn_complete result="+(problem==null?"ok":
             (problem.contains("429")?"http429":"failed"))+" queue_ms="+
             (started==0?-1:started-queuedAt)+" first_mp3_ms="+
             (firstAudio==0?-1:firstAudio-started)+" total_ms="+elapsed+
-            " frames="+count+" words="+marks.size());
+            " frames="+count+" words="+marks.size());}
         if(problem==null){
             // Critical: turn.end releases the lease WITHOUT closing the OPEN WebSocket.
             EdgeWebSocketPool.recycle(resource);
             releaseTicketAfterClose();
         }else abort(resource);
-        Log.i("EdgeSpeech","queueWait="+(started==0?-1:started-queuedAt)+
+        {if(ReaderDiagnosticLog.enabled()) Log.i("EdgeSpeech","queueWait="+(started==0?-1:started-queuedAt)+
             "ms total="+elapsed+"ms firstAudio="+(firstAudio==0?-1:firstAudio-started)+
-            "ms frames="+frames+(problem==null?"":" error="+problem));
+            "ms frames="+frames+(problem==null?"":" error="+problem));}
         try{callback.finished(bytes,count,problem,marks);}
-        catch(Exception e){Log.e("EdgeSpeech","TTS completion callback failed",e);}
+        catch(Exception e){{if(ReaderDiagnosticLog.enabled()) Log.e("EdgeSpeech","TTS completion callback failed",e);}}
     }
     private void open(){
         synchronized(this){
             if(finished)return;
             started=SystemClock.elapsedRealtime();handshakeStarted=started;lastFrame=started;
-            ReaderDiagnosticLog.event("EDGE","request start priority="+priority+" queue_ms="+(started-queuedAt));
+            {if(ReaderDiagnosticLog.enabled()) ReaderDiagnosticLog.event("EDGE","request start priority="+priority+" queue_ms="+(started-queuedAt));}
         }
         if(text.trim().isEmpty()){finish("Пустой фрагмент");return;}
         if(!EdgeSpeechSize.fits(text)){
             // Never truncate a grammatical sentence or send a partial SSML turn.
-            ReaderDiagnosticLog.event("EDGE","oversized_sentence_or_block escaped_bytes="+
-                EdgeSpeechSize.speechBytes(text));
+            {if(ReaderDiagnosticLog.enabled()) ReaderDiagnosticLog.event("EDGE","oversized_sentence_or_block escaped_bytes="+
+                EdgeSpeechSize.speechBytes(text));}
             finish("Предложение превышает допустимый размер Edge TTS (4096 байт SSML)");return;
         }
         synchronized(this){
@@ -176,7 +176,7 @@ final class EdgeSpeechEngine {
             lease=resource;
         }
         if(resource.open){socketReady(resource,true);return;}
-        ReaderDiagnosticLog.event("WS","handshake start resource="+resource.id+" attempt="+connectionAttempt);
+        {if(ReaderDiagnosticLog.enabled()) ReaderDiagnosticLog.event("WS","handshake start resource="+resource.id+" attempt="+connectionAttempt);}
         String gec=EdgeToken.generate(EdgeServerClock.adjustedEpochSeconds());
         lastGec=gec;
         String query="?Ocp-Apim-Subscription-Key="+EdgeToken.TOKEN+
@@ -192,9 +192,9 @@ final class EdgeSpeechEngine {
     void socketReady(EdgeWebSocketPool.Lease resource,boolean reused){
         synchronized(this){if(finished||resource!=lease)return;}
         reusedTurn=reused;
-        Log.i("EdgeSpeech","resourceId="+resource.id+" socketReused="+reused);
-        ReaderDiagnosticLog.event("WS","socket ready resource="+resource.id+" reused="+reused+" elapsed_ms="+(SystemClock.elapsedRealtime()-handshakeStarted));
-        try{callback.connected();}catch(Exception e){Log.w("EdgeSpeech","Connected callback: "+e);}
+        {if(ReaderDiagnosticLog.enabled()) Log.i("EdgeSpeech","resourceId="+resource.id+" socketReused="+reused);}
+        {if(ReaderDiagnosticLog.enabled()) ReaderDiagnosticLog.event("WS","socket ready resource="+resource.id+" reused="+reused+" elapsed_ms="+(SystemClock.elapsedRealtime()-handshakeStarted));}
+        try{callback.connected();}catch(Exception e){{if(ReaderDiagnosticLog.enabled()) Log.w("EdgeSpeech","Connected callback: "+e);}}
         if(!resource.configured){
             String config="X-Timestamp:"+timestamp()+"\r\nContent-Type:application/json; charset=utf-8\r\n"
                 +"Path:speech.config\r\n\r\n{\"context\":{\"synthesis\":{\"audio\":{\"metadataoptions\":{"
@@ -227,10 +227,10 @@ final class EdgeSpeechEngine {
                     EdgeWordTimings.parseMetadata(body,words);
                     if(!callback.wantsLiveMetadata())return;
                     snapshot=new ArrayList<>(words);}
-                try{callback.metadata(snapshot);}catch(Exception e){Log.w("EdgeSpeech","Metadata callback: "+e);}
+                try{callback.metadata(snapshot);}catch(Exception e){{if(ReaderDiagnosticLog.enabled()) Log.w("EdgeSpeech","Metadata callback: "+e);}}
             }
         }else if("turn.end".equals(path)){
-            ReaderDiagnosticLog.event("EDGE","turn.end resource="+resource.id);
+            {if(ReaderDiagnosticLog.enabled()) ReaderDiagnosticLog.event("EDGE","turn.end resource="+resource.id);}
             finish(null);
         }
     }
@@ -252,14 +252,14 @@ final class EdgeSpeechEngine {
             count=frames;bytes=receivedBytes;
         }
         if(tooLarge){finish("MP3 превысил 12 МБ");return;}
-        if(firstFrame)ReaderDiagnosticLog.event("EDGE","first_mp3_frame elapsed_ms="+(lastFrame-started)+" bytes="+frame.dataLength);
+        if(firstFrame){if(ReaderDiagnosticLog.enabled()) ReaderDiagnosticLog.event("EDGE","first_mp3_frame elapsed_ms="+(lastFrame-started)+" bytes="+frame.dataLength);}
         try{callback.audio(data,frame.dataOffset,frame.dataLength);}catch(Exception e){finish("Ошибка передачи MP3 в плеер: "+e);return;}
         if((count&7)==0)callback.progress(count,bytes);
     }
     void socketFailure(EdgeWebSocketPool.Lease resource,Throwable error,Response response){
         int status=response==null?0:response.code();
-        ReaderDiagnosticLog.event("WS","failure http="+status+" resource="+resource.id+
-            " error_type="+(error==null?"none":error.getClass().getSimpleName()));
+        {if(ReaderDiagnosticLog.enabled()) ReaderDiagnosticLog.event("WS","failure http="+status+" resource="+resource.id+
+            " error_type="+(error==null?"none":error.getClass().getSimpleName()));}
         synchronized(this){
             if(finished||resource!=lease){socketTerminated(resource);return;}
         }
@@ -268,8 +268,8 @@ final class EdgeSpeechEngine {
             if(EdgeServerClock.correctFor403(serverDate,lastGec,System.currentTimeMillis())){
                 retriedAfter403=true;
                 synchronized(this){if(lease==resource)lease=null;}
-                Log.i("EdgeSpeech","HTTP 403: clock corrected, retrying once");
-                ReaderDiagnosticLog.event("EDGE","http403 server clock adjusted; retry once");
+                {if(ReaderDiagnosticLog.enabled()) Log.i("EdgeSpeech","HTTP 403: clock corrected, retrying once");}
+                {if(ReaderDiagnosticLog.enabled()) ReaderDiagnosticLog.event("EDGE","http403 server clock adjusted; retry once");}
                 connect();return;
             }
             // A valid Date can still refresh future tokens even when it does
@@ -278,7 +278,7 @@ final class EdgeSpeechEngine {
                 resource.requestStartedWall,resource.requestStartedElapsed,
                 System.currentTimeMillis(),SystemClock.elapsedRealtime());
         }
-        if(status==429){ReaderDiagnosticLog.event("EDGE","HTTP 429 from synthesis WebSocket handshake");
+        if(status==429){{if(ReaderDiagnosticLog.enabled()) ReaderDiagnosticLog.event("EDGE","HTTP 429 from synthesis WebSocket handshake");}
             EdgeSpeechQueue.limited(response);
             finish("HTTP 429: Edge временно ограничил запросы");socketTerminated(resource);return;}
         boolean retry;
@@ -288,8 +288,8 @@ final class EdgeSpeechEngine {
         }
         if(retry){
             long pause=connectionAttempt==1?100L:200L;
-            Log.w("EdgeSpeech","Transient socket failure; retry="+connectionAttempt+" delay="+pause+"ms");
-            ReaderDiagnosticLog.event("WS","transport retry attempt="+connectionAttempt+" delay_ms="+pause);
+            {if(ReaderDiagnosticLog.enabled()) Log.w("EdgeSpeech","Transient socket failure; retry="+connectionAttempt+" delay="+pause+"ms");}
+            {if(ReaderDiagnosticLog.enabled()) ReaderDiagnosticLog.event("WS","transport retry attempt="+connectionAttempt+" delay_ms="+pause);}
             TIMER.schedule(this::connect,pause,TimeUnit.MILLISECONDS);
             return;
         }
@@ -304,7 +304,7 @@ final class EdgeSpeechEngine {
             if(retry){reusedRestarted=true;lease=null;}
         }
         if(retry){
-            Log.w("EdgeSpeech","Reused socket rejected turn; fresh handshake fallback");
+            {if(ReaderDiagnosticLog.enabled()) Log.w("EdgeSpeech","Reused socket rejected turn; fresh handshake fallback");}
             connect();return;
         }
         finish("Edge закрыл соединение до завершения: "+code);

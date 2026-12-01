@@ -72,7 +72,7 @@ public abstract class SQLiteOpenHelper {
 JAVA
 cat > "$tmp/src/ru/reader/rsvp/ReaderDiagnosticLog.java" <<'JAVA'
 package ru.reader.rsvp;
-final class ReaderDiagnosticLog {static void event(String key,String value){} }
+final class ReaderDiagnosticLog {static boolean enabled(){return true;} static long generation(){return 1L;} static long diagnosticTime(){return System.nanoTime()/1000000L;}static void event(String key,String value){} }
 JAVA
 cat > "$tmp/src/ru/reader/rsvp/EdgeSpeechTextTransform.java" <<'JAVA'
 package ru.reader.rsvp;

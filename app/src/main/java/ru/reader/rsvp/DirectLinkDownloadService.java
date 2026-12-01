@@ -26,7 +26,7 @@ public final class DirectLinkDownloadService extends Service {
     private Thread worker;
     private volatile String activeId="";
     private volatile HttpURLConnection activeConnection;
-    private synchronized void cancelNetwork(String id){if(!id.equals(activeId))return;halt=true;HttpURLConnection conn=activeConnection;if(conn!=null)conn.disconnect();ReaderDiagnosticLog.event("HTTP","CANCEL_REQUESTED work="+DownloadOperationCoordinator.token(id));}
+    private synchronized void cancelNetwork(String id){if(!id.equals(activeId))return;halt=true;HttpURLConnection conn=activeConnection;if(conn!=null)conn.disconnect();{if(ReaderDiagnosticLog.enabled()) ReaderDiagnosticLog.event("HTTP","CANCEL_REQUESTED work="+DownloadOperationCoordinator.token(id));}}
     private static volatile DirectLinkDownloadService current;
     static void pauseForMutation(android.content.Context c,String id)throws Exception{
         DirectLinkDownloadService service=current;
@@ -43,7 +43,7 @@ public final class DirectLinkDownloadService extends Service {
         if(START.equals(action)&&(worker==null||!worker.isAlive()))try{
             // Acknowledge foreground immediately; never parse the batch JSON on main.
             startForeground(NOTIFICATION_ID,note("Подготовка файлов…",0,1));
-        }catch(Exception error){android.util.Log.w("LinkDownloads","Foreground unavailable",error);}
+        }catch(Exception error){{if(ReaderDiagnosticLog.enabled()) android.util.Log.w("LinkDownloads","Foreground unavailable",error);}}
         if(PAUSE.equals(action)||CANCEL.equals(action)){
             if(batchId.equals(activeId)){cancel=CANCEL.equals(action);cancelNetwork(batchId);}
             commands.execute(()->{
@@ -95,7 +95,7 @@ public final class DirectLinkDownloadService extends Service {
         try(InputStream in=new FileInputStream(temp);OutputStream out=getContentResolver().openOutputStream(document.getUri(),"w")){
             if(out==null)throw new Exception("Нет разрешения на запись");byte[] buffer=new byte[65536];int n;while((n=in.read(buffer))>=0){if(halt)throw new InterruptedException("Загрузка остановлена");out.write(buffer,0,n);}out.flush();
         }catch(Exception ex){document.delete();throw ex;}
-        e.savedUri=document.getUri().toString();e.name=filename;e.status="completed";e.bytes=temp.length();boolean removed=temp.delete();ReaderDiagnosticLog.event("FILE_COPY","COMPLETE type="+e.format+" bytes="+e.bytes+" temporary_removed="+removed);
+        e.savedUri=document.getUri().toString();e.name=filename;e.status="completed";e.bytes=temp.length();boolean removed=temp.delete();{if(ReaderDiagnosticLog.enabled()) ReaderDiagnosticLog.event("FILE_COPY","COMPLETE type="+e.format+" bytes="+e.bytes+" temporary_removed="+removed);}
         if("epub".equals(e.format)||"fb2".equals(e.format))
             e.displayTitle=EbookTitleExtractor.extract(this,document.getUri(),e.format);
         if(!"mp3".equals(e.format))LinkDownloadStore.registerTextBook(this,e);
@@ -108,7 +108,7 @@ public final class DirectLinkDownloadService extends Service {
         // Refresh expiring public Yandex share links before each request.
         String address=DirectLinkResolver.refresh(entry);
         File temp=part(b.id,index);long position=temp.exists()?temp.length():0;
-        ReaderDiagnosticLog.event("DOWNLOAD","START work="+DownloadOperationCoordinator.token(b.id)+" part="+index+" offset="+position);
+        {if(ReaderDiagnosticLog.enabled()) ReaderDiagnosticLog.event("DOWNLOAD","START work="+DownloadOperationCoordinator.token(b.id)+" part="+index+" offset="+position);}
         HttpURLConnection conn=DirectLinkResolver.connect(address,position>0?"bytes="+position+"-":null);
         activeConnection=conn;
         try {
@@ -140,7 +140,7 @@ public final class DirectLinkDownloadService extends Service {
             LinkFileTypes.verify(temp,entry.format);
             saveCompleted(b,entry,temp);LinkDownloadStore.put(this,b);
             DownloadChangeBus.progress(this,"link:"+b.id,"link:"+b.id+":"+index,100,100,true);
-        }catch(Exception failure){ReaderDiagnosticLog.event("DOWNLOAD","ERROR work="+DownloadOperationCoordinator.token(b.id)+" type="+failure.getClass().getSimpleName());throw failure;}finally{conn.disconnect();if(activeConnection==conn)activeConnection=null;ReaderDiagnosticLog.event("HTTP","CLOSED work="+DownloadOperationCoordinator.token(b.id));}
+        }catch(Exception failure){{if(ReaderDiagnosticLog.enabled()) ReaderDiagnosticLog.event("DOWNLOAD","ERROR work="+DownloadOperationCoordinator.token(b.id)+" type="+failure.getClass().getSimpleName());}throw failure;}finally{conn.disconnect();if(activeConnection==conn)activeConnection=null;{if(ReaderDiagnosticLog.enabled()) ReaderDiagnosticLog.event("HTTP","CLOSED work="+DownloadOperationCoordinator.token(b.id));}}
     }
     private void drain(){try {
         for(;;){LinkDownloadStore.Batch next=null;

@@ -26,7 +26,7 @@ final class WebPageImporter {
             if(!force&&System.currentTimeMillis()-f.lastModified()<age&&total<=limit)continue;
             if(pins.containsKey(uri)||(!force&&uri.equals(prefs.getString("uri",""))))continue;
             if(DownloadOperationCoordinator.writing("edge:"+uri)||DownloadOperationCoordinator.blocked("edge:"+uri)||EdgeFullBookStore.find(c,uri,"")!=null)continue;
-            try{LibraryDelete.text(c,uri,title(c,uri));total-=size;ReaderDiagnosticLog.event("CACHE","WEB_EVICT bytes="+size);}catch(Exception e){ReaderDiagnosticLog.event("CACHE","WARN WEB_EVICT_FAILED type="+e.getClass().getSimpleName());}
+            try{LibraryDelete.text(c,uri,title(c,uri));total-=size;{if(ReaderDiagnosticLog.enabled()) ReaderDiagnosticLog.event("CACHE","WEB_EVICT bytes="+size);}}catch(Exception e){{if(ReaderDiagnosticLog.enabled()) ReaderDiagnosticLog.event("CACHE","WARN WEB_EVICT_FAILED type="+e.getClass().getSimpleName());}}
         }
     }
     static boolean temporary(Context c,String uri){
@@ -41,7 +41,7 @@ final class WebPageImporter {
         if(!dir.isDirectory()&&!dir.mkdirs())throw new IOException("Не удалось создать каталог");
         File dest=new File(dir,src.getName());if(dest.exists())throw new IOException("Локальная копия уже существует");
         String next=Uri.fromFile(dest).toString();
-        ReaderDiagnosticLog.event("WEB_SAVE","START bytes="+src.length());
+        {if(ReaderDiagnosticLog.enabled()) ReaderDiagnosticLog.event("WEB_SAVE","START bytes="+src.length());}
         File part=File.createTempFile("save-",".part",dir);
         try{try(InputStream in=new FileInputStream(src);FileOutputStream out=new FileOutputStream(part)){out.write(readBounded(in,MAX_HTML));out.getFD().sync();}
             if(part.length()!=src.length()||!part.renameTo(dest))throw new IOException("Не удалось сохранить копию");
@@ -58,9 +58,9 @@ final class WebPageImporter {
         // Rewrite the cached Edge metadata to the current readable URI.
         DownloadsRepository.storeEdgeMeta(EdgeBookStorage.bookFolder(c,next,name),next,name,prefs.getInt("book_words:"+next,0));
         ReaderBookCache.invalidate(c,Uri.parse(uri));
-        File oldCover=CoverLoader.target(c,uri);if(oldCover.exists()&&!oldCover.delete())ReaderDiagnosticLog.event("FILE","WARN WEB_COVER_DELETE_FAILED");
-        if(src.exists()&&!src.delete())ReaderDiagnosticLog.event("FILE","WARN WEB_CACHE_DELETE_FAILED");
-        ReaderDiagnosticLog.event("WEB_SAVE","COMPLETE bytes="+dest.length());return next;
+        File oldCover=CoverLoader.target(c,uri);if(oldCover.exists()&&!oldCover.delete()){if(ReaderDiagnosticLog.enabled()) ReaderDiagnosticLog.event("FILE","WARN WEB_COVER_DELETE_FAILED");}
+        if(src.exists()&&!src.delete()){if(ReaderDiagnosticLog.enabled()) ReaderDiagnosticLog.event("FILE","WARN WEB_CACHE_DELETE_FAILED");}
+        {if(ReaderDiagnosticLog.enabled()) ReaderDiagnosticLog.event("WEB_SAVE","COMPLETE bytes="+dest.length());}return next;
     }
     static String key(String url)throws Exception{
         byte[] digest=MessageDigest.getInstance("SHA-256").digest(url.getBytes(StandardCharsets.UTF_8));StringBuilder out=new StringBuilder();for(byte b:digest)out.append(String.format(java.util.Locale.ROOT,"%02x",b&255));return out.toString();
@@ -101,10 +101,10 @@ final class WebPageImporter {
         File target=new File(dir,key(normalized)+".html");Uri uri=Uri.fromFile(target);
         File old=new File(new File(c.getFilesDir(),"web_pages"),key(normalized)+".html");
         if(old.isFile()&&old.length()>0){Uri oldUri=Uri.fromFile(old);c.getSharedPreferences("web_pages_v200",0).edit().putString("source:"+oldUri,normalized).apply();return oldUri;}
-        ReaderDiagnosticLog.event("WEB_IMPORT","START work="+key(normalized).substring(0,12));
-        if(target.isFile()&&target.length()>0){target.setLastModified(System.currentTimeMillis());c.getSharedPreferences("web_pages_v200",0).edit().putString("source:"+uri,normalized).apply();ReaderDiagnosticLog.event("WEB_IMPORT","CACHE_HIT bytes="+target.length());return uri;}
+        {if(ReaderDiagnosticLog.enabled()) ReaderDiagnosticLog.event("WEB_IMPORT","START work="+key(normalized).substring(0,12));}
+        if(target.isFile()&&target.length()>0){target.setLastModified(System.currentTimeMillis());c.getSharedPreferences("web_pages_v200",0).edit().putString("source:"+uri,normalized).apply();{if(ReaderDiagnosticLog.enabled()) ReaderDiagnosticLog.event("WEB_IMPORT","CACHE_HIT bytes="+target.length());}return uri;}
         String title,html,cover;
-        try(Response r=HTTP.newCall(new Request.Builder().url(normalized).header("User-Agent","PROChitalka/1.11.210").build()).execute()){
+        try(Response r=HTTP.newCall(new Request.Builder().url(normalized).header("User-Agent","PROChitalka/1.11.211").build()).execute()){
             if(!r.isSuccessful())throw new IOException("HTTP "+r.code());ResponseBody body=r.body();if(body==null)throw new IOException("Нет содержимого");
             MediaType type=body.contentType();if(type!=null&&!type.subtype().contains("html"))throw new IOException("Ссылка ведёт не на HTML-страницу");
             Document doc;try(InputStream in=body.byteStream()){doc=Jsoup.parse(new ByteArrayInputStream(readBounded(in,MAX_HTML)),type==null||type.charset()==null?null:type.charset().name(),r.request().url().toString());}
@@ -119,10 +119,10 @@ final class WebPageImporter {
         if(!cover.isEmpty())try{try(Response response=HTTP.newCall(new Request.Builder().url(cover).build()).execute()){
             ResponseBody b=response.body();if(response.isSuccessful()&&b!=null&&b.contentType()!=null&&"image".equals(b.contentType().type())){
                 byte[] bytes=readBounded(b.byteStream(),2*1024*1024);try(FileOutputStream out=new FileOutputStream(CoverLoader.target(c,uri.toString()))){out.write(bytes);}
-                ReaderDiagnosticLog.event("WEB_COVER_LOADED","bytes="+bytes.length);
+                {if(ReaderDiagnosticLog.enabled()) ReaderDiagnosticLog.event("WEB_COVER_LOADED","bytes="+bytes.length);}
             }
-        }}catch(Exception failure){ReaderDiagnosticLog.event("COVER","WARN WEB_COVER_FAILED type="+failure.getClass().getSimpleName());}
-        ReaderDiagnosticLog.event("WEB_IMPORT","CACHE_CREATED bytes="+target.length());
+        }}catch(Exception failure){{if(ReaderDiagnosticLog.enabled()) ReaderDiagnosticLog.event("COVER","WARN WEB_COVER_FAILED type="+failure.getClass().getSimpleName());}}
+        {if(ReaderDiagnosticLog.enabled()) ReaderDiagnosticLog.event("WEB_IMPORT","CACHE_CREATED bytes="+target.length());}
         return uri;
     }
     private static byte[] readBounded(InputStream in,int max)throws IOException{

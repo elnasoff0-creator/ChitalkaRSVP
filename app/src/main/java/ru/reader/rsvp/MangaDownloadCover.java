@@ -41,14 +41,14 @@ final class MangaDownloadCover {
         File temp=new File(result.getAbsolutePath()+".tmp");
         try(FileOutputStream output=new FileOutputStream(temp)){
             bitmap.compress(Bitmap.CompressFormat.JPEG,85,output);
-        }catch(Exception error){android.util.Log.w("MangaDownloadCover","Thumbnail",error);temp.delete();return;}
+        }catch(Exception error){{if(ReaderDiagnosticLog.enabled()) android.util.Log.w("MangaDownloadCover","Thumbnail",error);}temp.delete();return;}
         if(!temp.renameTo(result)){
             if(result.exists()&&!result.delete()){temp.delete();return;}
             if(!temp.renameTo(result)){temp.delete();return;}
         }
         try(FileOutputStream out=new FileOutputStream(marker)){
             out.write(key.getBytes(java.nio.charset.StandardCharsets.UTF_8));
-        }catch(Exception error){android.util.Log.w("MangaDownloadCover","Marker",error);}
+        }catch(Exception error){{if(ReaderDiagnosticLog.enabled()) android.util.Log.w("MangaDownloadCover","Marker",error);}}
         CoverImageLoader.invalidateLocal(result.toURI().toString());
     }
     /** Reads only the first image entry, not every manga page. */
@@ -75,7 +75,7 @@ final class MangaDownloadCover {
             while(bounds.outWidth/sample>400||bounds.outHeight/sample>600)sample*=2;
             opts.inSampleSize=sample;
             return BitmapFactory.decodeByteArray(image,0,image.length,opts);
-        }catch(Exception error){android.util.Log.w("MangaDownloadCover","First page",error);return null;}
+        }catch(Exception error){{if(ReaderDiagnosticLog.enabled()) android.util.Log.w("MangaDownloadCover","First page",error);}return null;}
     }
     static void invalidate(Context c,String slug){File f=file(c,slug);f.delete();new File(f.getAbsolutePath()+".source").delete();}
 }

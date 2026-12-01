@@ -33,7 +33,7 @@ public class ResumeTest {
  int jumps,normal,jumpedWord=-1; boolean smooth;
  static class Viewport {void stopScroll(){}}
  static class Controller {void cancel(String reason){}}
- static class ReaderDiagnosticLog {static void event(String a,String b){}}
+ static class ReaderDiagnosticLog {static boolean enabled(){return true;} static long generation(){return 1L;} static long diagnosticTime(){return System.nanoTime()/1000000L;}static void event(String a,String b){}}
  void positionReaderAtWord(int word,long epoch,int attempt,boolean reveal,boolean smoothFinish){
    if(epoch!=viewportNavigationEpoch)throw new AssertionError("stale jump");
    jumps++; jumpedWord=word; smooth=smoothFinish; visible=true; restoringScroll=false;

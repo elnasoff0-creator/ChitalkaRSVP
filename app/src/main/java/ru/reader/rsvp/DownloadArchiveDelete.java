@@ -112,13 +112,13 @@ final class DownloadArchiveDelete {
         Uri u=Uri.parse(value);
         DocumentFile doc=DocumentFile.fromSingleUri(c,u);
         if(doc==null)throw new Exception("Не удалось открыть загруженный файл");
-        if(doc.exists()&&(!doc.delete()||doc.exists())){ReaderDiagnosticLog.event("FILE_DELETE","ERROR file="+DownloadOperationCoordinator.token(value));throw new Exception("Нет доступа к удалению загруженного файла");}
-        ReaderDiagnosticLog.event("FILE_DELETE","COMPLETE file="+DownloadOperationCoordinator.token(value));
+        if(doc.exists()&&(!doc.delete()||doc.exists())){{if(ReaderDiagnosticLog.enabled()) ReaderDiagnosticLog.event("FILE_DELETE","ERROR file="+DownloadOperationCoordinator.token(value));}throw new Exception("Нет доступа к удалению загруженного файла");}
+        {if(ReaderDiagnosticLog.enabled()) ReaderDiagnosticLog.event("FILE_DELETE","COMPLETE file="+DownloadOperationCoordinator.token(value));}
     }
     private static void deleteFiles(File f)throws Exception{
         if(f==null||!f.exists())return;
         File[] nested=f.listFiles();if(nested!=null)for(File child:nested)deleteFiles(child);
-        if(!f.delete()||f.exists()){ReaderDiagnosticLog.event("FILE_DELETE","ERROR tree="+DownloadOperationCoordinator.token(f.getPath()));throw new Exception("Не удалось удалить "+f.getName());}
-        ReaderDiagnosticLog.event("FILE_DELETE","COMPLETE tree="+DownloadOperationCoordinator.token(f.getPath()));
+        if(!f.delete()||f.exists()){{if(ReaderDiagnosticLog.enabled()) ReaderDiagnosticLog.event("FILE_DELETE","ERROR tree="+DownloadOperationCoordinator.token(f.getPath()));}throw new Exception("Не удалось удалить "+f.getName());}
+        {if(ReaderDiagnosticLog.enabled()) ReaderDiagnosticLog.event("FILE_DELETE","COMPLETE tree="+DownloadOperationCoordinator.token(f.getPath()));}
     }
 }

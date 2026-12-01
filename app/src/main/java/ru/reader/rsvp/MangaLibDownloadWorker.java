@@ -128,7 +128,7 @@ public final class MangaLibDownloadWorker extends Worker {
         MangaLibStorage.Job saved=MangaLibStorage.find(ctx,job.id());
         if(saved==null||!job.file.equals(saved.file)||!"complete".equals(saved.status))return;
         if(AudioSafDuplicates.matches(ctx,output,android.net.Uri.parse(job.file))){
-            if(!output.delete())android.util.Log.w("PROChitalka-SAF","Не удалось удалить дубликат CBZ: "+output.getName());
+            if(!output.delete()){if(ReaderDiagnosticLog.enabled()) android.util.Log.w("PROChitalka-SAF","Не удалось удалить дубликат CBZ: "+output.getName());}
         }
     }
     @NonNull @Override public Result doWork(){

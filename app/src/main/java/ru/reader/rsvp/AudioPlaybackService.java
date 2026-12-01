@@ -32,7 +32,7 @@ public class AudioPlaybackService extends Service implements TextToSpeech.OnInit
     private void fallbackAudioStarted(){
         if(!fallbackSession||fallbackFirstAudioLogged)return;
         fallbackFirstAudioLogged=true;
-        ReaderDiagnosticLog.event("TTS_SWITCH","TTS_FALLBACK_AUDIO_STARTED");
+        {if(ReaderDiagnosticLog.enabled()) ReaderDiagnosticLog.event("TTS_SWITCH","TTS_FALLBACK_AUDIO_STARTED");}
     }
     private EdgeTtsClient edgeRecoveryClient;
     private Runnable edgeRecoveryTimeout;
@@ -53,7 +53,7 @@ public class AudioPlaybackService extends Service implements TextToSpeech.OnInit
             if(generation!=edgeRecoveryGeneration)return;
             if(edgeRecoveryClient!=null)edgeRecoveryClient.cancel();
             edgeRecoveryClient=null;edgeRecoveryInFlight=false;
-            ReaderDiagnosticLog.event("EDGE","fallback_probe_timeout");
+            {if(ReaderDiagnosticLog.enabled()) ReaderDiagnosticLog.event("EDGE","fallback_probe_timeout");}
         };
         handler.postDelayed(edgeRecoveryTimeout,EDGE_RECOVERY_TIMEOUT_MS);
         android.content.SharedPreferences pref=getSharedPreferences("reader",0);
@@ -70,7 +70,7 @@ public class AudioPlaybackService extends Service implements TextToSpeech.OnInit
                         if(fallbackSession&&active&&ttsMode&&!paused&&error==null&&
                                 mp3!=null&&mp3.length>1500){
                             edgeRecoveryConfirmed=true;
-                            ReaderDiagnosticLog.event("EDGE","fallback_probe_success");
+                            {if(ReaderDiagnosticLog.enabled()) ReaderDiagnosticLog.event("EDGE","fallback_probe_success");}
                         }
                     });
                 }
@@ -98,7 +98,7 @@ public class AudioPlaybackService extends Service implements TextToSpeech.OnInit
                 .putExtra(EdgeStreamingService.EXTRA_ANCHOR,next));
             return true;
         }catch(Exception e){
-            ReaderDiagnosticLog.event("EDGE","fallback_restore_failed");
+            {if(ReaderDiagnosticLog.enabled()) ReaderDiagnosticLog.event("EDGE","fallback_restore_failed");}
             // Preserve a consistent stopped state; the next user Play can retry.
             return true;
         }
@@ -254,7 +254,10 @@ public class AudioPlaybackService extends Service implements TextToSpeech.OnInit
     private float speed=1.0f, pitch=1.0f;
     private int segment=0, ttsPosition=0, duration=0;
     private final ArrayList<Long> chapterDurations=new ArrayList<>();
-    private long durationGeneration=0;
+    private volatile long durationGeneration=0;
+    private final java.util.concurrent.ExecutorService durationWorker=java.util.concurrent.Executors.newSingleThreadExecutor(r->{Thread t=new Thread(r,"audiobook-duration-scan");t.setPriority(Thread.MIN_PRIORITY);return t;});
+    private java.util.concurrent.Future<?> durationTask;
+    private void cancelDurationScan(){durationGeneration++;if(durationTask!=null)durationTask.cancel(true);durationTask=null;}
     private long[] durationPrefix=new long[]{0};
     private long cachedTotalDuration=0;
     private boolean allDurationsReady=false;
@@ -368,7 +371,7 @@ public class AudioPlaybackService extends Service implements TextToSpeech.OnInit
           cancelEdgeRecovery();
           if(overrideEngine!=null&&!getSharedPreferences("reader",0)
                   .getBoolean("edge_backup_tts_enabled",false)){
-              ReaderDiagnosticLog.event("EDGE","FALLBACK_DISABLED engine=android");
+              {if(ReaderDiagnosticLog.enabled()) ReaderDiagnosticLog.event("EDGE","FALLBACK_DISABLED engine=android");}
               break;
           }
           fallbackSession=overrideEngine!=null;
@@ -378,7 +381,7 @@ public class AudioPlaybackService extends Service implements TextToSpeech.OnInit
           lastEdgeRecoveryAttempt=android.os.SystemClock.elapsedRealtime()-EDGE_RECOVERY_INTERVAL_MS;
           if(overrideEngine!=null){
               fallbackInitStartedAt=android.os.SystemClock.elapsedRealtime();
-              ReaderDiagnosticLog.event("TTS_SWITCH","FALLBACK_INIT_STARTED");
+              {if(ReaderDiagnosticLog.enabled()) ReaderDiagnosticLog.event("TTS_SWITCH","FALLBACK_INIT_STARTED");}
               if(tts!=null){try{tts.stop();tts.shutdown();}catch(Exception ignored){}}
               ttsReady=false;
               tts=overrideEngine.isEmpty()?new TextToSpeech(this,this):
@@ -387,7 +390,7 @@ public class AudioPlaybackService extends Service implements TextToSpeech.OnInit
           if(ttsSleepClock!=null)ttsSleepClock.reload();
           ttsSleepEndWord=getSharedPreferences("reader",0).getInt(PlaybackSleepCountdown.TTS_CHAPTER_KEY,-1);
           mutationStopped=false;interruptedByExternalAudio=false;if(active)saveProgress(); if(tts!=null)tts.stop();resetLocalSession(); title="Загрузка книги…";currentBook=intent.getStringExtra("bookUri");ChteicoStore.openAudio(this,currentBook);final String source=currentBook;
-          ttsMode=true;active=true;paused=true;ttsStartRequested=false;ttsRewindOnNextPlay=false;releasePlayer();
+          cancelDurationScan();ttsMode=true;active=true;paused=true;ttsStartRequested=false;ttsRewindOnNextPlay=false;releasePlayer();
           getSharedPreferences("reader",0).edit().putString("last_media_kind","text").apply();
           final int bookLoadGeneration=++ttsBookLoadGeneration;
           new Thread(()->{try{UnifiedBookSession session=UnifiedBookSession.open(this,Uri.parse(source));
@@ -422,8 +425,8 @@ public class AudioPlaybackService extends Service implements TextToSpeech.OnInit
         }
         case PAUSE: pausePlayback();break;
         case STOP:
-            ReaderDiagnosticLog.event("TTS_SWITCH","TTS_BACKUP_STOPPED backup="+fallbackSession+
-                " was_active="+active);
+            {if(ReaderDiagnosticLog.enabled()) ReaderDiagnosticLog.event("TTS_SWITCH","TTS_BACKUP_STOPPED backup="+fallbackSession+
+                " was_active="+active);}
             stopServicePlayback();break;
         case NEXT: jump(1);break;case PREV:jump(-1);break;
         case SEEK:seekTo(intent.getIntExtra("position",0));break;
@@ -478,30 +481,40 @@ public class AudioPlaybackService extends Service implements TextToSpeech.OnInit
     }notifyState();return START_STICKY;}
     // Probe audio durations off the main thread so a large library never freezes the UI.
     private void loadChapterDurations(){
+        cancelDurationScan();
         final ArrayList<String> copy=new ArrayList<>(playlist);
         final String currentId=bookId;
-        final long generation=++durationGeneration;
+        final long generation=durationGeneration;
         chapterDurations.clear();
         for(int k=0;k<copy.size();k++)chapterDurations.add(0L);
         rebuildDurationPrefix();
-        new Thread(()->{
+        durationTask=durationWorker.submit(()->{
             ArrayList<Long> result=new ArrayList<>();
-            for(String path:copy){
-                long ms=0;
-                android.media.MediaMetadataRetriever mmr=new android.media.MediaMetadataRetriever();
-                try{
-                    mmr.setDataSource(getApplicationContext(),Uri.parse(path));
-                    String value=mmr.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_DURATION);
-                    if(value!=null)ms=Math.max(0,Long.parseLong(value));
-                }catch(Exception ignored){}finally{try{mmr.release();}catch(Exception ignored){}}
-                result.add(ms);
+            final long started=ReaderDiagnosticLog.diagnosticTime();int hits=0;
+            try(MediaFactsCache cache=new MediaFactsCache(getApplicationContext())){
+                for(String path:copy){
+                    if(Thread.currentThread().isInterrupted()||generation!=durationGeneration)return;
+                    Uri source=Uri.parse(path);String revision=MediaFactsCache.revision(getApplicationContext(),source);
+                    long[] cached=cache.get("duration",path,revision);long ms=0;
+                    if(cached!=null&&cached[0]>0){ms=cached[0];if(ReaderDiagnosticLog.enabled())hits++;}
+                    else{
+                        android.media.MediaMetadataRetriever mmr=new android.media.MediaMetadataRetriever();
+                        try{mmr.setDataSource(getApplicationContext(),source);String value=mmr.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_DURATION);if(value!=null)ms=Math.max(0,Long.parseLong(value));}
+                        catch(Exception ignored){}finally{try{mmr.release();}catch(Exception ignored){}}
+                        if(ms>0)cache.put("duration",path,revision,ms,0);
+                    }
+                    result.add(ms);
+                }
             }
+            if(ReaderDiagnosticLog.enabled()){if(ReaderDiagnosticLog.enabled()) ReaderDiagnosticLog.event("AUDIO_UI","DURATION_SCAN ms="+(android.os.SystemClock.elapsedRealtime()-started)+" cache_hits="+hits+" tracks="+result.size());}
             handler.post(()->{
                 if(generation!=durationGeneration||!currentId.equals(bookId)||ttsMode)return;
+                // The live player may already know a valid duration; never overwrite it with a failed probe.
+                for(int i=0;i<result.size()&&i<chapterDurations.size();i++)if(result.get(i)<=0&&chapterDurations.get(i)>0)result.set(i,chapterDurations.get(i));
                 chapterDurations.clear();chapterDurations.addAll(result);
                 rebuildDurationPrefix();notifyState();
             });
-        },"audiobook-duration-scan").start();
+        });
     }
     public long getTotalDuration(){return cachedTotalDuration;}
     public long getChapterSleepRemainingMillis(int chapterCount){
@@ -694,6 +707,7 @@ public class AudioPlaybackService extends Service implements TextToSpeech.OnInit
         new android.os.Handler(android.os.Looper.getMainLooper()).post(task);task.get(10,java.util.concurrent.TimeUnit.SECONDS);
     }
     private void stopServicePlayback(){
+        cancelDurationScan();
         ++ttsBookLoadGeneration;
         ttsStartRequested=false;
         fallbackInitStartedAt=0;
@@ -748,10 +762,10 @@ public class AudioPlaybackService extends Service implements TextToSpeech.OnInit
     }
     private void makeChunks(UnifiedBookSession session){
         chunks.clear();chunkWordPositions.clear();ttsChunkCharPositions.clear();
-        java.util.ArrayList<SentenceChunks.Chunk> parts=session.speechSegments;
-        sentenceIndex=session.sentenceIndex;
+        java.util.ArrayList<SentenceChunks.Chunk> parts=session.speechSegments();
+        sentenceIndex=session.sentenceIndex();
         sentenceHistory.bind(sentenceIndex);
-        ttsWordCount=session.ttsWordPositions.size();
+        ttsWordCount=session.ttsWordPositions().size();
         sharedTtsChapters=session.book.chapters==null?BookChapterIndex.empty():session.book.chapters;
         for(SentenceChunks.Chunk part:parts){
             chunks.add(part.text);
@@ -807,9 +821,9 @@ public class AudioPlaybackService extends Service implements TextToSpeech.OnInit
     }
     @Override public void onInit(int status){
         if(fallbackSession && fallbackInitStartedAt>0){
-            ReaderDiagnosticLog.event("TTS_SWITCH","FALLBACK_INIT_MS="+
+            {if(ReaderDiagnosticLog.enabled()) ReaderDiagnosticLog.event("TTS_SWITCH","FALLBACK_INIT_MS="+
                 (android.os.SystemClock.elapsedRealtime()-fallbackInitStartedAt)+
-                " success="+(status==TextToSpeech.SUCCESS));
+                " success="+(status==TextToSpeech.SUCCESS));}
             fallbackInitStartedAt=0;
         }
         if(status!=TextToSpeech.SUCCESS&&fallbackSession&&!fallbackDefaultAttempted){
@@ -822,7 +836,7 @@ public class AudioPlaybackService extends Service implements TextToSpeech.OnInit
         }
         ttsReady=status==TextToSpeech.SUCCESS;
         if(!ttsReady&&fallbackSession){
-            ReaderDiagnosticLog.event("EDGE","fallback_tts_unavailable");
+            {if(ReaderDiagnosticLog.enabled()) ReaderDiagnosticLog.event("EDGE","fallback_tts_unavailable");}
             paused=true;ttsStartRequested=false;notifyState();
         }
         if(ttsReady){
@@ -1027,6 +1041,7 @@ public class AudioPlaybackService extends Service implements TextToSpeech.OnInit
     }
     @Override public android.os.IBinder onBind(Intent i){return null;}
     @Override public void onDestroy(){
+        cancelDurationScan();durationWorker.shutdownNow();
         if(ttsSleepClock!=null)ttsSleepClock.freeze();
         if(audiobookSleepClock!=null)audiobookSleepClock.freeze();cancelEdgeRecovery();active=false;handler.removeCallbacks(tick);try{unregisterReceiver(noisyReceiver);}catch(Exception ignored){}audioFocus.release();if(mediaSession!=null){mediaSession.setActive(false);mediaSession.release();mediaSession=null;}saveProgress();releasePlayer();releaseLocalAudio();if(tts!=null){tts.stop();tts.shutdown();}AudioEqualizer.release();instance=null;super.onDestroy();}
 }

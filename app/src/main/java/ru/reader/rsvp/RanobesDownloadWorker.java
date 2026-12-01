@@ -73,7 +73,7 @@ public final class RanobesDownloadWorker extends Worker {
             if("complete".equals(j.status))ready++;
             if("queued".equals(j.status)||"running".equals(j.status))waiting++;
         }
-        if(ready>0&&(ready==1||ready%12==0||waiting==0))try{RanobesStorage.rebuild(c,key);}catch(IOException ex){android.util.Log.w("RanobesWorker","HTML assembly postponed",ex);}
+        if(ready>0&&(ready==1||ready%12==0||waiting==0))try{RanobesStorage.rebuild(c,key);}catch(IOException ex){{if(ReaderDiagnosticLog.enabled()) android.util.Log.w("RanobesWorker","HTML assembly postponed",ex);}}
     }
     private ForegroundInfo foreground(Context ctx,RanobesStorage.Job j){
         String channel="ranobes_books";

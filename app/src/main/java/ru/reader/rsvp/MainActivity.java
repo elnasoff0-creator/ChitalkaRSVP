@@ -844,23 +844,9 @@ public class MainActivity extends NavigationActivity {
         background.setCornerRadius(dp(COVER_CORNER_DP));frame.setBackground(background);frame.setClipToOutline(true);
         TextView fallback=text("♫\n"+coverTitle(b.name),12,true);fallback.setGravity(Gravity.CENTER);fallback.setTextColor(0xfff6ebdc);fallback.setMaxLines(4);
         frame.addView(fallback,new android.widget.FrameLayout.LayoutParams(-1,-1));
-        String imageUri=prefs.getString("audio_cover:"+b.id,"");
-        if(imageUri.isEmpty())imageUri=b.coverUri;
-        if(imageUri.isEmpty())imageUri=AudiobookCoverStore.localUri(this,b.id);
-        if(!imageUri.isEmpty()){
-            android.widget.ImageView image=new android.widget.ImageView(this);image.setScaleType(android.widget.ImageView.ScaleType.CENTER_CROP);
-            try{
-                android.graphics.Bitmap bitmap=BOOK_COVERS.get(imageUri);
-                if(bitmap==null){
-                    try(java.io.InputStream input=getContentResolver().openInputStream(android.net.Uri.parse(imageUri))){
-                        android.graphics.BitmapFactory.Options opts=new android.graphics.BitmapFactory.Options();opts.inSampleSize=2;
-                        bitmap=android.graphics.BitmapFactory.decodeStream(input,null,opts);
-                    }
-                    if(bitmap!=null)BOOK_COVERS.put(imageUri,bitmap);
-                }
-                if(bitmap!=null){image.setImageBitmap(bitmap);frame.addView(image,new android.widget.FrameLayout.LayoutParams(-1,-1));}
-            }catch(Exception ignored){}
-        }
+        android.widget.ImageView image=new android.widget.ImageView(this);image.setScaleType(android.widget.ImageView.ScaleType.CENTER_CROP);
+        image.setVisibility(View.INVISIBLE);frame.addView(image,new android.widget.FrameLayout.LayoutParams(-1,-1));
+        AudioArtworkCache.request(this,b.id,b.coverUri,bitmap->{if(bitmap!=null&&!isFinishing()&&!isDestroyed()){image.setImageBitmap(bitmap);image.setVisibility(View.VISIBLE);}});
         return frame;
     }
 
@@ -1427,7 +1413,7 @@ public class MainActivity extends NavigationActivity {
     private void openWebPage(String address){
         Toast.makeText(this,"Загружаем веб-страницу…",Toast.LENGTH_SHORT).show();
         new Thread(()->{try{
-            ReaderDiagnosticLog.event("WEB_OPEN_START","source=manual");
+            {if(ReaderDiagnosticLog.enabled()) ReaderDiagnosticLog.event("WEB_OPEN_START","source=manual");}
             Uri page=WebPageImporter.open(getApplicationContext(),address);
             BookLoader.Book parsed=BookLoader.load(getApplicationContext(),page);
             String resolvedTitle=WebPageImporter.resolveTitle(getApplicationContext(),page.toString());
@@ -1649,7 +1635,7 @@ public class MainActivity extends NavigationActivity {
             if(bitmap==null)throw new java.io.IOException("Не удалось прочитать изображение");
             java.io.File file="audio".equals(kind)?new java.io.File(getFilesDir(),"custom_audio_cover_"+Integer.toHexString(id.hashCode())+".jpg"):CoverLoader.target(this,id);
             try(java.io.FileOutputStream out=new java.io.FileOutputStream(file)){if(!bitmap.compress(android.graphics.Bitmap.CompressFormat.JPEG,90,out))throw new java.io.IOException("Не сохранена обложка");}
-            if("audio".equals(kind))prefs.edit().putString("audio_cover:"+id,Uri.fromFile(file).toString()).commit();
+            if("audio".equals(kind)){String stored=Uri.fromFile(file).toString();AudioArtworkCache.invalidate(stored);prefs.edit().putString("audio_cover:"+id,stored).commit();}
             else {prefs.edit().putBoolean("custom_cover:"+id,true).commit();invalidateBookCover(id);CoverImageLoader.invalidateBook(this,id);}
             runOnUiThread(()->{if(!isFinishing())draw();});
         }catch(Exception e){runOnUiThread(()->Toast.makeText(this,"Обложка: "+e.getMessage(),Toast.LENGTH_LONG).show());}},"library-cover").start();
@@ -1666,7 +1652,7 @@ public class MainActivity extends NavigationActivity {
                     .setItems(titles,(d,index)->{
                         new Thread(()->{
                             android.graphics.Bitmap preview=null;
-                            try{preview=ComicCovers.coverFromChapter(getApplicationContext(),comic,index);}catch(Exception ex){android.util.Log.w("MainActivity","Comic cover preview failed",ex);}
+                            try{preview=ComicCovers.coverFromChapter(getApplicationContext(),comic,index);}catch(Exception ex){{if(ReaderDiagnosticLog.enabled()) android.util.Log.w("MainActivity","Comic cover preview failed",ex);}}
                             final android.graphics.Bitmap bitmap=preview;
                             runOnUiThread(()->{
                                 if(isFinishing())return;
@@ -2112,7 +2098,7 @@ public class MainActivity extends NavigationActivity {
             DownloadsRepository.Item edge=DownloadsRepository.webMutation(this,m.uri);
             final String[] next={m.uri};DownloadOperationCoordinator.run(this,edge,()->next[0]=WebPageImporter.saveLocal(this,m.uri,m.title));
             runOnUiThread(()->{loadPrefs();draw();Toast.makeText(this,"Страница сохранена",Toast.LENGTH_SHORT).show();});
-        }catch(Exception e){ReaderDiagnosticLog.event("WEB_SAVE","ERROR type="+e.getClass().getSimpleName());runOnUiThread(()->importError(e));}},"web-save").start());
+        }catch(Exception e){{if(ReaderDiagnosticLog.enabled()) ReaderDiagnosticLog.event("WEB_SAVE","ERROR type="+e.getClass().getSimpleName());}runOnUiThread(()->importError(e));}},"web-save").start());
         if(!webSource.isEmpty())menuAction(menu,"Открыть оригинал в браузере",()->openWebOriginal(webSource));
         menuAction(menu,"Переименовать",()->BookRenameDialog.show(this,m.title,newName->{
             if(!BookTitleStore.renameText(this,m.uri,newName))return false;

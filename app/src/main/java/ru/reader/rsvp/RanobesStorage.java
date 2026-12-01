@@ -128,7 +128,7 @@ final class RanobesStorage {
             File output=cover(c,key);File tmp=new File(output.getAbsolutePath()+".part");
             try(FileOutputStream out=new FileOutputStream(tmp)){if(!bitmap.compress(android.graphics.Bitmap.CompressFormat.JPEG,88,out))throw new IOException("Не удалось конвертировать обложку");out.getFD().sync();}finally{bitmap.recycle();}
             if(output.exists())output.delete();if(!tmp.renameTo(output))throw new IOException("Не удалось сохранить обложку");
-        }catch(Exception e){android.util.Log.w("RanobesStorage","Cover unavailable",e);}
+        }catch(Exception e){{if(ReaderDiagnosticLog.enabled()) android.util.Log.w("RanobesStorage","Cover unavailable",e);}}
     }
     static void rebuild(Context c,String key)throws IOException {ArrayList<Job> available=new ArrayList<>();for(Job j:jobs(c,key))if("complete".equals(j.status)&&chapter(c,j).isFile())available.add(j);
         if(available.isEmpty())return;
@@ -151,7 +151,7 @@ final class RanobesStorage {
             meta.put("cover",first.cover);meta.put("description",description(c,first.bookId));
             meta.put("downloadedChapters",available.size());
             atomic(new File(folder(c,key),"book.json"),meta.toString(2).getBytes(StandardCharsets.UTF_8));
-        }catch(Exception ignored){android.util.Log.w("RanobesStorage","Could not write metadata");}
+        }catch(Exception ignored){{if(ReaderDiagnosticLog.enabled()) android.util.Log.w("RanobesStorage","Could not write metadata");}}
         String name=safeOutputDir(key);
         // A verified user-selected Book SAF file becomes the canonical book URI.
         String previous=bookUri(c,key);
@@ -170,7 +170,7 @@ final class RanobesStorage {
                 throw new IOException("Не сохранён итоговый адрес Ranobes-книги");
             if(!previous.equals(published)&&published.startsWith("content://")){
                 try{BookUriMigration.text(c,previous,published);}
-                catch(IOException error){android.util.Log.i("RanobesStorage","No old library identity to migrate",error);}
+                catch(IOException error){{if(ReaderDiagnosticLog.enabled()) android.util.Log.i("RanobesStorage","No old library identity to migrate",error);}}
             }
             for(Job ready:available)if(ready.error.startsWith("Сохранено только во внутреннем кэше")){
                 ready.error="";put(c,ready);
@@ -212,6 +212,6 @@ final class RanobesStorage {
                 next.put(item);}
             if(!found){MainActivity.BookMeta book=new MainActivity.BookMeta();book.uri=uri;book.title=BookTitleStore.title(c,BookTitleStore.TEXT,uri,title);book.author=author;book.format="HTML";book.excerpt=description(c,key.split(":")[0]);next.put(book.toJson());}
             prefs.edit().putString("library",next.toString()).commit();
-        }catch(Exception error){android.util.Log.e("RanobesStorage","Library registration failed",error);}
+        }catch(Exception error){{if(ReaderDiagnosticLog.enabled()) android.util.Log.e("RanobesStorage","Library registration failed",error);}}
     }
 }

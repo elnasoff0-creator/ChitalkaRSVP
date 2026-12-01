@@ -332,7 +332,7 @@ final class SafeDownloadTransfer {
         return md.digest();
     }
     private static DocumentFile copyOne(Context ctx,Source source,DocumentFile dir,String name,Result result)throws Exception{
-        ReaderDiagnosticLog.event("FILE_COPY","START");byte[] expected;
+        {if(ReaderDiagnosticLog.enabled()) ReaderDiagnosticLog.event("FILE_COPY","START");}byte[] expected;
         try(InputStream in=source.open(ctx)){expected=digest(in);}
         DocumentFile existing=dir.findFile(name);
         if(existing!=null){
@@ -358,7 +358,7 @@ final class SafeDownloadTransfer {
             if(!temp.renameTo(name))throw new IOException("Невозможно завершить запись: "+name);
             DocumentFile finished=dir.findFile(name);
             if(finished==null||!finished.isFile())throw new IOException("Не удалось подтвердить конечный URI: "+name);
-            result.copied++;ReaderDiagnosticLog.event("FILE_COPY","COMPLETE bytes="+finished.length());return finished;
-        }catch(Exception ex){ReaderDiagnosticLog.event("FILE_COPY","ERROR type="+ex.getClass().getSimpleName());temp.delete();throw ex;}
+            result.copied++;{if(ReaderDiagnosticLog.enabled()) ReaderDiagnosticLog.event("FILE_COPY","COMPLETE bytes="+finished.length());}return finished;
+        }catch(Exception ex){{if(ReaderDiagnosticLog.enabled()) ReaderDiagnosticLog.event("FILE_COPY","ERROR type="+ex.getClass().getSimpleName());}temp.delete();throw ex;}
     }
 }

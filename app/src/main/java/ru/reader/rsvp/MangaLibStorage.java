@@ -81,7 +81,7 @@ final class MangaLibStorage {
                     DocumentFile stored=SafeDownloadTransfer.copyFile(ctx,current,vol,current.getName(),new SafeDownloadTransfer.Result());
                     job.file=stored.getUri().toString();
                     if(SafeDownloadTransfer.appOwned(ctx,current))movedSource=current;
-                }catch(Exception ex){android.util.Log.w("MangaLibStorage","SAF publish deferred; CBZ kept locally",ex);}
+                }catch(Exception ex){{if(ReaderDiagnosticLog.enabled()) android.util.Log.w("MangaLibStorage","SAF publish deferred; CBZ kept locally",ex);}}
             }
         }
         // Do not serialize a volatile progress overlay into unrelated jobs.
@@ -154,7 +154,13 @@ final class MangaLibStorage {
         return new File(path).isFile();
     }
     /** SAF CBZ files are staged in disposable cache only when the user opens a chapter. */
+    private static final java.util.concurrent.locks.ReentrantLock READ_ARCHIVE_LOCK=new java.util.concurrent.locks.ReentrantLock();
+    private static void checkReadCancelled() throws java.io.InterruptedIOException {if(Thread.currentThread().isInterrupted())throw new java.io.InterruptedIOException();}
     static File localArchive(Context ctx,String value)throws IOException{
+        try{READ_ARCHIVE_LOCK.lockInterruptibly();}catch(InterruptedException e){Thread.currentThread().interrupt();throw new java.io.InterruptedIOException();}
+        try{return localArchiveLocked(ctx,value);}finally{READ_ARCHIVE_LOCK.unlock();}
+    }
+    private static File localArchiveLocked(Context ctx,String value)throws IOException{
         if(!isUri(value))return new File(value);
         String key=Integer.toHexString(value.hashCode());
         File folder=new File(ctx.getCacheDir(),"mangalib_saf_read");if(!folder.isDirectory())folder.mkdirs();
@@ -162,17 +168,18 @@ final class MangaLibStorage {
         DocumentFile remote=DocumentFile.fromSingleUri(ctx,Uri.parse(value));
         if(remote==null||!remote.isFile()||remote.length()<10||remote.length()>600_000_000L)
             throw new IOException("CBZ в выбранной папке недоступен");
-        if(cached.isFile()&&cached.length()==remote.length())return cached;
+        if(cached.isFile()&&cached.length()==remote.length()&&remote.lastModified()>0&&cached.lastModified()==remote.lastModified())return cached;
         File temporary=new File(folder,key+".part");
         try(InputStream in=ctx.getContentResolver().openInputStream(Uri.parse(value));
             OutputStream out=new FileOutputStream(temporary)){
             if(in==null)throw new IOException("Невозможно открыть CBZ");
             byte[] buffer=new byte[65536];int n;long count=0;
-            while((n=in.read(buffer))!=-1){count+=n;if(count>600_000_000L)throw new IOException("CBZ слишком велик");out.write(buffer,0,n);}
+            while((n=in.read(buffer))!=-1){checkReadCancelled();count+=n;if(count>600_000_000L)throw new IOException("CBZ слишком велик");out.write(buffer,0,n);}
         }catch(Exception ex){temporary.delete();throw ex;}
         if(temporary.length()!=remote.length()){temporary.delete();throw new IOException("CBZ скопирован не полностью");}
         if(cached.exists()&&!cached.delete()){temporary.delete();throw new IOException("Ошибка временного кэша");}
-        if(!temporary.renameTo(cached))throw new IOException("Не удалось сохранить временный CBZ");
+        if(!temporary.renameTo(cached)){temporary.delete();throw new IOException("Не удалось сохранить временный CBZ");}
+        if(remote.lastModified()>0)cached.setLastModified(remote.lastModified());
         return cached;
     }
     static ArrayList<String> extractForReading(Context ctx,String location)throws IOException {
@@ -210,22 +217,29 @@ final class MangaLibStorage {
     }
     /** Reading cache only; does not modify the durable CBZ archive. */
     static ArrayList<String> extractForReading(Context c,File cbz) throws IOException {
+        try{READ_ARCHIVE_LOCK.lockInterruptibly();}catch(InterruptedException e){Thread.currentThread().interrupt();throw new java.io.InterruptedIOException();}
+        try{return extractForReadingLocked(c,cbz);}finally{READ_ARCHIVE_LOCK.unlock();}
+    }
+    private static ArrayList<String> extractForReadingLocked(Context c,File cbz) throws IOException {
         ArrayList<String> pages=new ArrayList<>();if(!cbz.isFile()||cbz.length()>600_000_000L)return pages;
         String key=Long.toHexString(cbz.lastModified())+"_"+Long.toHexString(cbz.length())+"_"+Integer.toHexString(cbz.getAbsolutePath().hashCode());
         File cache=new File(c.getCacheDir(),"mangalib_pages/"+key);if(!cache.exists())cache.mkdirs();
         try(ZipFile zip=new ZipFile(cbz)){
             java.util.Enumeration<? extends ZipEntry> entries=zip.entries();int count=0;
             while(entries.hasMoreElements()){
-                ZipEntry e=entries.nextElement();String name=e.getName();
+                checkReadCancelled();ZipEntry e=entries.nextElement();String name=e.getName();
                 if(e.isDirectory()||name.contains("/")||name.contains("\\")||!ComicLibrary.isImageName(name))continue;
                 if(++count>500)throw new IOException("Превышено количество страниц");
                 File out=new File(cache,name);
                 if(!out.isFile()||out.length()!=e.getSize()){
                     if(e.getSize()>25_000_000L)throw new IOException("Слишком большая страница");
-                    try(InputStream in=zip.getInputStream(e);OutputStream stream=new FileOutputStream(out)){
+                    File temp=new File(cache,name+".part");
+                    try(InputStream in=zip.getInputStream(e);OutputStream stream=new FileOutputStream(temp)){
                         byte[] buffer=new byte[8192];int n;long size=0;
-                        while((n=in.read(buffer))!=-1){size+=n;if(size>25_000_000L)throw new IOException("Слишком большая страница");stream.write(buffer,0,n);}
-                    }
+                        while((n=in.read(buffer))!=-1){checkReadCancelled();size+=n;if(size>25_000_000L)throw new IOException("Слишком большая страница");stream.write(buffer,0,n);}
+                    }catch(Exception ex){temp.delete();throw ex;}
+                    if(out.exists()&&!out.delete()){temp.delete();throw new IOException("Ошибка кэша страницы");}
+                    if(!temp.renameTo(out)){temp.delete();throw new IOException("Ошибка сохранения страницы");}
                 }
                 pages.add(out.getAbsolutePath());
             }

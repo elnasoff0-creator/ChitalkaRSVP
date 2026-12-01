@@ -30,8 +30,8 @@ final class ReaderTtsController {
     static void stopLocal(Context context){
         AudioPlaybackService old=AudioPlaybackService.instance;
         if(old!=null&&old.isTtsMode()){
-            ReaderDiagnosticLog.event("TTS_SWITCH","TTS_BACKUP_STOP_REQUESTED backup="+
-                old.isBackupEdgeSession());
+            {if(ReaderDiagnosticLog.enabled()) ReaderDiagnosticLog.event("TTS_SWITCH","TTS_BACKUP_STOP_REQUESTED backup="+
+                old.isBackupEdgeSession());}
             context.startService(new Intent(context,AudioPlaybackService.class)
                 .setAction(AudioPlaybackService.STOP));
         }

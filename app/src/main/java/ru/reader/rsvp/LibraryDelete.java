@@ -12,9 +12,9 @@ import java.util.HashSet;
 /** Explicit deletion: only files enumerated for this work, never a user's parent folder. */
 final class LibraryDelete {
     static void deleteFile(Context c,String value)throws Exception{
-        String id=DownloadOperationCoordinator.token(value);ReaderDiagnosticLog.event("FILE_DELETE","START file="+id);
-        try{deleteFileImpl(c,value);ReaderDiagnosticLog.event("FILE_DELETE","COMPLETE file="+id);}
-        catch(Exception e){ReaderDiagnosticLog.event("FILE_DELETE","ERROR file="+id+" type="+e.getClass().getSimpleName());throw e;}
+        String id=DownloadOperationCoordinator.token(value);{if(ReaderDiagnosticLog.enabled()) ReaderDiagnosticLog.event("FILE_DELETE","START file="+id);}
+        try{deleteFileImpl(c,value);{if(ReaderDiagnosticLog.enabled()) ReaderDiagnosticLog.event("FILE_DELETE","COMPLETE file="+id);}}
+        catch(Exception e){{if(ReaderDiagnosticLog.enabled()) ReaderDiagnosticLog.event("FILE_DELETE","ERROR file="+id+" type="+e.getClass().getSimpleName());}throw e;}
     }
     private static void deleteFileImpl(Context c,String value)throws Exception{
         Uri uri=Uri.parse(value);
@@ -31,8 +31,8 @@ final class LibraryDelete {
     static void deleteTree(File f)throws IOException{
         if(f==null||!f.exists())return;
         File[] children=f.listFiles();if(children!=null)for(File child:children)deleteTree(child);
-        if(!f.delete()||f.exists()){ReaderDiagnosticLog.event("FILE_DELETE","ERROR tree="+DownloadOperationCoordinator.token(f.getPath()));throw new IOException("Не удалось удалить "+f.getName());}
-        ReaderDiagnosticLog.event("FILE_DELETE","COMPLETE tree="+DownloadOperationCoordinator.token(f.getPath()));
+        if(!f.delete()||f.exists()){{if(ReaderDiagnosticLog.enabled()) ReaderDiagnosticLog.event("FILE_DELETE","ERROR tree="+DownloadOperationCoordinator.token(f.getPath()));}throw new IOException("Не удалось удалить "+f.getName());}
+        {if(ReaderDiagnosticLog.enabled()) ReaderDiagnosticLog.event("FILE_DELETE","COMPLETE tree="+DownloadOperationCoordinator.token(f.getPath()));}
     }
     static void forgetProgress(Context c,String uri){
         SharedPreferences p=c.getSharedPreferences("reader",0);SharedPreferences.Editor ed=p.edit();

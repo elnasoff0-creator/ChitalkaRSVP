@@ -87,7 +87,7 @@ final class AudiobookCoverStore {
             if(!tmp.renameTo(destination))throw new IllegalArgumentException("Невозможно завершить сохранение обложки");
             registerDefault(ctx,job);return true;
         }catch(Exception ex){
-            Log.w("AudiobookCover","No cover for: "+job.title,ex);
+            {if(ReaderDiagnosticLog.enabled()) Log.w("AudiobookCover","No cover for: "+job.title,ex);}
             return false;
         }finally{if(tmp.exists())tmp.delete();}
     }

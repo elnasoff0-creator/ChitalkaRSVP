@@ -18,7 +18,7 @@ final class DownloadOperationCoordinator {
         final String taskId=java.util.UUID.randomUUID().toString().substring(0,8);
         final long epoch; synchronized(DownloadOperationCoordinator.class){if(blocked(id))return ()->{};epoch=generation(id);}
         return ()->{synchronized(DownloadOperationCoordinator.class){if(epoch!=generation(id)||!enter(id))return;if(epoch!=generation(id)){leave(id);return;}}
-            ReaderDiagnosticLog.event("TASK","START task="+taskId+" work="+token(id));try{work.run();}finally{leave(id);ReaderDiagnosticLog.event("TASK","END task="+taskId+" work="+token(id));}};
+            {if(ReaderDiagnosticLog.enabled()) ReaderDiagnosticLog.event("TASK","START task="+taskId+" work="+token(id));}try{work.run();}finally{leave(id);{if(ReaderDiagnosticLog.enabled()) ReaderDiagnosticLog.event("TASK","END task="+taskId+" work="+token(id));}}};
     }
     static String token(String id){return Integer.toHexString(id==null?0:id.hashCode());}
     interface Operation {void run() throws Exception;}
@@ -43,7 +43,7 @@ final class DownloadOperationCoordinator {
         long end=android.os.SystemClock.elapsedRealtime()+45000;
         while(writing(id)){
             long left=end-android.os.SystemClock.elapsedRealtime();
-            if(left<=0){ReaderDiagnosticLog.event("TASK","STOP_TIMEOUT work="+token(id)+" writers="+writers.getOrDefault(id,0));throw new IOException("Не завершена запись файлов: активных задач "+writers.getOrDefault(id,0)+". Повторите операцию.");}
+            if(left<=0){{if(ReaderDiagnosticLog.enabled()) ReaderDiagnosticLog.event("TASK","STOP_TIMEOUT work="+token(id)+" writers="+writers.getOrDefault(id,0));}throw new IOException("Не завершена запись файлов: активных задач "+writers.getOrDefault(id,0)+". Повторите операцию.");}
             DownloadOperationCoordinator.class.wait(left);
         }
     }
@@ -51,7 +51,7 @@ final class DownloadOperationCoordinator {
         if(item==null||item.id.isEmpty())throw new IOException("Задание не найдено");
         synchronized(DownloadOperationCoordinator.class){if(!blocked.add(item.id))throw new IOException("Операция уже выполняется");generations.put(item.id,generation(item.id)+1);}
         long started=android.os.SystemClock.elapsedRealtime();String op=java.util.UUID.randomUUID().toString().substring(0,8);
-        ReaderDiagnosticLog.event("MUTATION","START op="+op+" work="+token(item.id)+" type="+item.type);
+        {if(ReaderDiagnosticLog.enabled()) ReaderDiagnosticLog.event("MUTATION","START op="+op+" work="+token(item.id)+" type="+item.type);}
         try{
             switch(item.type){
                 case DownloadsRepository.MANGA:MangaLibQueue.pause(c,item.source);break;
@@ -63,7 +63,7 @@ final class DownloadOperationCoordinator {
                 case DownloadsRepository.WIFI:WebTransferService.awaitTransfer(c,item.id);break;
                 default:throw new IOException("Неизвестный тип загрузки");
             }
-            ReaderDiagnosticLog.event("TASK","WAIT op="+op+" active="+writing(item.id));await(item.id);
+            {if(ReaderDiagnosticLog.enabled()) ReaderDiagnosticLog.event("TASK","WAIT op="+op+" active="+writing(item.id));}await(item.id);
             // A worker might have persisted a final state while stopping; pause again.
             switch(item.type){
                 case DownloadsRepository.MANGA:MangaLibQueue.pause(c,item.source);break;
@@ -74,8 +74,8 @@ final class DownloadOperationCoordinator {
                 case DownloadsRepository.EDGE:EdgeFullBookService.pauseForMutation(c,item.bookUri);break;
                 default:break;
             }
-            ReaderDiagnosticLog.event("TASK","STOPPED op="+op);action.run();
-            ReaderDiagnosticLog.event("MUTATION","COMPLETE op="+op+" elapsed_ms="+(android.os.SystemClock.elapsedRealtime()-started));
-        }catch(Exception e){ReaderDiagnosticLog.event("MUTATION","ERROR op="+op+" type="+e.getClass().getSimpleName()+" active="+writing(item.id));throw e;}finally{synchronized(DownloadOperationCoordinator.class){blocked.remove(item.id);DownloadOperationCoordinator.class.notifyAll();}}
+            {if(ReaderDiagnosticLog.enabled()) ReaderDiagnosticLog.event("TASK","STOPPED op="+op);}action.run();
+            {if(ReaderDiagnosticLog.enabled()) ReaderDiagnosticLog.event("MUTATION","COMPLETE op="+op+" elapsed_ms="+(android.os.SystemClock.elapsedRealtime()-started));}
+        }catch(Exception e){{if(ReaderDiagnosticLog.enabled()) ReaderDiagnosticLog.event("MUTATION","ERROR op="+op+" type="+e.getClass().getSimpleName()+" active="+writing(item.id));}throw e;}finally{synchronized(DownloadOperationCoordinator.class){blocked.remove(item.id);DownloadOperationCoordinator.class.notifyAll();}}
     }
 }

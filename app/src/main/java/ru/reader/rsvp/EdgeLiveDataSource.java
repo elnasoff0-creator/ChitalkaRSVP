@@ -34,7 +34,7 @@ final class EdgeLiveDataSource extends BaseDataSource {
         int n=buffer.read(position,dest,offset,length);
         if(n<0)return C.RESULT_END_OF_INPUT;
         position+=n;
-        if(n>0)EdgeTtsDiagnostics.decoderRead(traceKey,n);
+        if(n>0){if(ReaderDiagnosticLog.enabled()) EdgeTtsDiagnostics.decoderRead(traceKey,n);}
         bytesTransferred(n);
         return n;
     }

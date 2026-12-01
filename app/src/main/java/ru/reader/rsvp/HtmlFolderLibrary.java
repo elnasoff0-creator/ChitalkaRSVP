@@ -240,7 +240,7 @@ final class HtmlFolderLibrary {
                 File local=new File(output,"assets/"+name);
                 if(!local.isFile()||local.length()!=data.length)atomic(local,data,false);
                 image.attr("src","assets/"+name);
-            }catch(Exception ex){android.util.Log.w("HtmlFolderLibrary","Illustration "+resolved,ex);}
+            }catch(Exception ex){{if(ReaderDiagnosticLog.enabled()) android.util.Log.w("HtmlFolderLibrary","Illustration "+resolved,ex);}}
         }
     }
     private static DocumentFile findCover(Scan scan){
@@ -364,7 +364,7 @@ final class HtmlFolderLibrary {
         DocumentFile cover=findCover(scan);
         if(cover!=null){
             try{byte[] data=readDocument(ctx,cover,15L*1024*1024);atomic(new File(local,"cover.img"),data,false);}
-            catch(Exception error){android.util.Log.w("HtmlFolderLibrary","Cover import",error);}
+            catch(Exception error){{if(ReaderDiagnosticLog.enabled()) android.util.Log.w("HtmlFolderLibrary","Cover import",error);}}
         }
         String uri=external?externalUri:Uri.fromFile(book).toString();
         if(!external&&DownloadFolderPicker.available(ctx,DownloadFolderPicker.BOOK)){
@@ -392,7 +392,7 @@ final class HtmlFolderLibrary {
         Uri tree=DownloadFolderPicker.selected(ctx,DownloadFolderPicker.BOOK);
         rememberTransfer(ctx,result.uri,published.toString(),tree,child);
         if(!result.uri.equals(published.toString()))try{BookUriMigration.text(ctx,result.uri,published.toString());}
-            catch(IOException notRegisteredYet){android.util.Log.i("HtmlFolderLibrary","New import not registered yet",notRegisteredYet);}
+            catch(IOException notRegisteredYet){{if(ReaderDiagnosticLog.enabled()) android.util.Log.i("HtmlFolderLibrary","New import not registered yet",notRegisteredYet);}}
         return new Result(published.toString(),result.title,result.chapterCount,result.updated);
     }
     static boolean manages(Context c,String bookUri){return localFolder(c,bookUri)!=null;}

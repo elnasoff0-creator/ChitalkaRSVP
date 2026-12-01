@@ -131,7 +131,7 @@ public final class DownloadActivity extends NavigationActivity {
                     updates.put(id,found);
                 }
             }catch(Exception error){
-                android.util.Log.w("DownloadActivity","Selected updates failed",error);
+                {if(ReaderDiagnosticLog.enabled()) android.util.Log.w("DownloadActivity","Selected updates failed",error);}
                 main.post(()->{refreshInFlight=false;pendingIds.addAll(ids);});return;
             }
             main.post(()->{
@@ -447,7 +447,7 @@ public final class DownloadActivity extends NavigationActivity {
                     if(!pendingIds.isEmpty())main.postDelayed(pendingRunner,100);
                 });
             }catch(Exception error){
-                android.util.Log.w("DownloadActivity","Index scan failed",error);
+                {if(ReaderDiagnosticLog.enabled()) android.util.Log.w("DownloadActivity","Index scan failed",error);}
                 main.post(()->{refreshInFlight=false;if(visible&&rows.isEmpty())summary.setText("Не удалось загрузить список");});
             }
         });
@@ -1332,7 +1332,7 @@ public final class DownloadActivity extends NavigationActivity {
                 try{
                     BookLoader.Book book=null;
                     try{book=BookLoader.load(this,Uri.parse(selected.bookUri));}
-                    catch(Exception noToc){android.util.Log.w("EdgeExport","No table of contents; using chapter numbering",noToc);}
+                    catch(Exception noToc){{if(ReaderDiagnosticLog.enabled()) android.util.Log.w("EdgeExport","No table of contents; using chapter numbering",noToc);}}
                     int moved=EdgeChapterArchive.exportAudiobook(getApplicationContext(),
                         selected.bookUri,selected.title,destination,book==null?null:book.chapters);
                     runOnUiThread(()->Toast.makeText(this,

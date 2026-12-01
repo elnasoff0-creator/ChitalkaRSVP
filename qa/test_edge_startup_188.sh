@@ -14,7 +14,7 @@ JAVA
 cat > "$TMP/ru/reader/rsvp/ReaderDiagnosticLog.java" <<'JAVA'
 package ru.reader.rsvp;
 import java.util.ArrayList;
-final class ReaderDiagnosticLog {
+final class ReaderDiagnosticLog {static boolean enabled(){return true;} static long generation(){return 1L;} static long diagnosticTime(){return System.nanoTime()/1000000L;}
     private static final ArrayList<String> values=new ArrayList<>();
     static void event(String component,String message){values.add(component+" "+message);}
     static long count(String target){return values.stream().filter(s->s.contains(target)).count();}

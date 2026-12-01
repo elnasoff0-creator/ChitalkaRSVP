@@ -62,6 +62,6 @@ final class EdgeChapterLayout {
             File dest=new File(chapterRoot,"index.json"),tmp=new File(chapterRoot,"index.json.partial");
             try(FileOutputStream out=new FileOutputStream(tmp)){out.write(mapping.toString(2).getBytes(StandardCharsets.UTF_8));}
             if(dest.exists())dest.delete();tmp.renameTo(dest);
-        }catch(Exception ex){android.util.Log.w("EdgeChapterLayout","Chapter export unavailable",ex);}
+        }catch(Exception ex){{if(ReaderDiagnosticLog.enabled()) android.util.Log.w("EdgeChapterLayout","Chapter export unavailable",ex);}}
     }
 }

@@ -258,7 +258,7 @@ final class DownloadFolderPicker {
         String message=error==null?"Не удалось сохранить файл":error.getMessage();
         context.getSharedPreferences("reader",0).edit().putString("saf_last_error_"+key,
             message==null?"Ошибка файловой системы":message).apply();
-        android.util.Log.w("PROChitalka-SAF",label(key)+": "+message,error);
+        {if(ReaderDiagnosticLog.enabled()) android.util.Log.w("PROChitalka-SAF",label(key)+": "+message,error);}
     }
     static String lastIssue(Context context,String key){
         return context.getSharedPreferences("reader",0).getString("saf_last_error_"+key,"");

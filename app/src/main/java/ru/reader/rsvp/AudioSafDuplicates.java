@@ -37,7 +37,7 @@ final class AudioSafDuplicates {
             if(remote==null||!remote.isFile()||remote.length()!=local.length())return false;
             InputStream input=ctx.getContentResolver().openInputStream(saved);
             return input!=null&&Arrays.equals(hash(new FileInputStream(local)),hash(input));
-        }catch(Exception failure){android.util.Log.w("PROChitalka-SAF","Verification failed",failure);return false;}
+        }catch(Exception failure){{if(ReaderDiagnosticLog.enabled()) android.util.Log.w("PROChitalka-SAF","Verification failed",failure);}return false;}
     }
     static boolean libraryReferences(Context ctx,String source,String uri){
         for(AudioLibrary.Book book:AudioLibrary.load(ctx))

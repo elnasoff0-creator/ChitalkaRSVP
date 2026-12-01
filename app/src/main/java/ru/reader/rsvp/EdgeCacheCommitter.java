@@ -60,7 +60,7 @@ final class EdgeCacheCommitter {
                 // MP3 and WordBoundary files are stored as received, without
                 // shortening the naturally synthesized sentence pauses.
                 metadata.delete();
-            }catch(Exception ex){error=ex.getMessage();Log.w("EdgeOfflineCommit","Will recover cache on next open",ex);}
+            }catch(Exception ex){error=ex.getMessage();{if(ReaderDiagnosticLog.enabled()) Log.w("EdgeOfflineCommit","Will recover cache on next open",ex);}}
             if(listener!=null)listener.onSaved(key,file,error);
         }));
     }

@@ -11,7 +11,7 @@ STUBS = {'android/content/ContentResolver.java': 'package android.content; publi
  'ru/reader/rsvp/RanobesStorage.java':'package ru.reader.rsvp;public class RanobesStorage{static byte[] localCover(android.content.Context c,String s){return null;}}',
  'ru/reader/rsvp/RanobeLibStorage.java':'package ru.reader.rsvp;public class RanobeLibStorage{static byte[] localCover(android.content.Context c,String s){return null;}}',
  'ru/reader/rsvp/CoverLoader.java':'package ru.reader.rsvp;public class CoverLoader{static java.io.File target(android.content.Context c,String s){return null;}}',
- 'ru/reader/rsvp/ReaderDiagnosticLog.java': 'package ru.reader.rsvp; public class ReaderDiagnosticLog {static void event(String a,String b){} }'}
+ 'ru/reader/rsvp/ReaderDiagnosticLog.java': 'package ru.reader.rsvp; public class ReaderDiagnosticLog {static boolean enabled(){return true;} static long generation(){return 1L;} static long diagnosticTime(){return System.nanoTime()/1000000L;}static void event(String a,String b){} }'}
 
 project = Path(__file__).resolve().parents[1]
 actual = project / "app/src/main/java/ru/reader/rsvp/EdgeChapterArchive.java"

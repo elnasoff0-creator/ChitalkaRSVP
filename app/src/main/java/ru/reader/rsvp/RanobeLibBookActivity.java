@@ -62,7 +62,7 @@ public final class RanobeLibBookActivity extends NavigationActivity {
             try{RanobeLibApi api=new RanobeLibApi();
                 try{latest=api.title(slug);}catch(Exception ignored){}
                 ok=RanobeLibStorage.ensureCover(getApplicationContext(),latest,api,true);
-            }catch(Exception error){android.util.Log.w("RanobeLibBookActivity","Cover retry",error);}
+            }catch(Exception error){{if(ReaderDiagnosticLog.enabled()) android.util.Log.w("RanobeLibBookActivity","Cover retry",error);}}
             final boolean success=ok;final RanobeLibApi.Title refreshed=latest;
             runOnUiThread(()->{if(isFinishing()||isDestroyed())return;
                 title=refreshed;notice.setText(success?"Обложка сохранена в Библиотеке":"Обложка пока недоступна; попробуйте позже");

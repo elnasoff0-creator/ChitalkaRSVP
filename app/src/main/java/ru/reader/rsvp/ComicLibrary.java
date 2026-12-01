@@ -48,7 +48,7 @@ final class ComicLibrary {
         }
     }
 
-    static ArrayList<Comic> list(Context c){ArrayList<Comic> out=new ArrayList<>();try{JSONArray arr=new JSONArray(c.getSharedPreferences("reader",0).getString("comics_v1","[]"));for(int i=0;i<arr.length();i++){JSONObject o=arr.optJSONObject(i);if(o!=null){Comic item=Comic.read(o);item.title=BookTitleStore.title(c,BookTitleStore.COMIC,item.uri,item.title);out.add(item);}}}catch(Exception ignored){}return out;}
+    static ArrayList<Comic> list(Context c){ArrayList<Comic> out=new ArrayList<>();try{String raw=c.getSharedPreferences("reader",0).getString("comics_v1","[]");JSONArray arr=new JSONArray(raw);INDEX.populate(raw,arr);for(int i=0;i<arr.length();i++){JSONObject o=arr.optJSONObject(i);if(o!=null){Comic item=Comic.read(o);item.title=BookTitleStore.title(c,BookTitleStore.COMIC,item.uri,item.title);out.add(item);}}}catch(Exception ignored){}return out;}
     static synchronized void save(Context c,Comic comic){ArrayList<Comic> all=list(c);for(int i=0;i<all.size();i++)if(all.get(i).uri.equals(comic.uri)){
             Comic previous=all.get(i);
             if(comic.pageCounts.isEmpty()&&!previous.pageCounts.isEmpty())comic.pageCounts.addAll(previous.pageCounts);
@@ -57,7 +57,9 @@ final class ComicLibrary {
             all.set(i,comic);write(c,all);return;
         }all.add(comic);write(c,all);}
     static synchronized void write(Context c,ArrayList<Comic> all){JSONArray a=new JSONArray();for(Comic item:all)a.put(item.json());c.getSharedPreferences("reader",0).edit().putString("comics_v1",a.toString()).apply();}
-    static Comic find(Context c,String uri){for(Comic item:list(c))if(item.uri.equals(uri))return item;return null;}
+    private static final LibraryRecordIndex INDEX=new LibraryRecordIndex("comics_v1","uri");
+    static Comic find(Context c,String uri){JSONObject raw=INDEX.find(c,uri);if(raw==null)return null;
+        Comic item=Comic.read(raw);item.title=BookTitleStore.title(c,BookTitleStore.COMIC,item.uri,item.title);return item;}
 
     static synchronized void remove(Context c,String uri){ArrayList<Comic> all=list(c);
         for(int i=all.size()-1;i>=0;i--)if(uri.equals(all.get(i).uri))all.remove(i);
@@ -65,9 +67,13 @@ final class ComicLibrary {
     }
     /** Populate each archive's image count on a background thread, never on MainActivity's UI thread. */
     static void indexCounts(Context context,Comic comic){
-        ArrayList<Chapter> chapters=chapters(context,comic);if(chapters.isEmpty())return;
+        indexCounts(context,comic,chapters(context,comic));
+    }
+    static void indexCounts(Context context,Comic comic,ArrayList<Chapter> chapters){
+        if(chapters.isEmpty()||Thread.currentThread().isInterrupted())return;
         ArrayList<Integer> indexed=new ArrayList<>();
         for(int i=0;i<chapters.size();i++){
+            if(Thread.currentThread().isInterrupted())return;
             Chapter ch=chapters.get(i);
             int count=i<comic.pageCounts.size()?comic.pageCounts.get(i):-1;
             if(count<=0){
@@ -90,6 +96,7 @@ final class ComicLibrary {
             }
             indexed.add(count>0?count:-1);
         }
+        if(Thread.currentThread().isInterrupted())return;
         synchronized(ComicLibrary.class){
             Comic latest=find(context,comic.uri);if(latest==null)return;
             latest.pageCounts=indexed;latest.chapterTotal=chapters.size();
@@ -237,22 +244,30 @@ final class ComicLibrary {
     /** Cheap counts for known image folders; archives are evaluated lazily when opened. */
     static int chapterPages(Chapter chapter){return chapter.pageCount>=0?chapter.pageCount:("archive_tree".equals(chapter.type)||"mangalib_cbz".equals(chapter.type))?-1:chapter.imagePaths.size()>0?chapter.imagePaths.size():-1;}
 
+    private static final java.util.concurrent.locks.ReentrantLock ARCHIVE_LOCK=new java.util.concurrent.locks.ReentrantLock();
+    private static void checkInterrupted() throws java.io.InterruptedIOException {if(Thread.currentThread().isInterrupted())throw new java.io.InterruptedIOException();}
     private static File ensureArchiveExtracted(Context c,Comic comic,DocumentFile source) throws Exception {
+        ARCHIVE_LOCK.lockInterruptibly();
+        try{return ensureArchiveExtractedLocked(c,comic,source);}finally{ARCHIVE_LOCK.unlock();}
+    }
+    private static File ensureArchiveExtractedLocked(Context c,Comic comic,DocumentFile source) throws Exception {
         File root=new File(c.getCacheDir(),"comic_archives"); if(!root.exists()) root.mkdirs();
         String key=Integer.toHexString((comic.uri+"|"+source.getUri()+"|"+source.length()+"|"+source.lastModified()).hashCode());
         File dir=new File(root,key); File ready=new File(dir,".ready");
         if(ready.exists()) return dir;
         delete(dir); dir.mkdirs();
         File temp=new File(dir,"source.tmp");
+        try{
         try(InputStream in=c.getContentResolver().openInputStream(source.getUri()); OutputStream out=new FileOutputStream(temp)){
             if(in==null) throw new Exception("Архив недоступен");
-            byte[] buf=new byte[8192]; int n; while((n=in.read(buf))!=-1) out.write(buf,0,n);
+            byte[] buf=new byte[8192]; int n; while((n=in.read(buf))!=-1){checkInterrupted();out.write(buf,0,n);}
         }
         String lower=safeName(source).toLowerCase(Locale.ROOT);
         if(lower.endsWith(".cbz")||lower.endsWith(".zip")) extractCbz(temp,dir); else extractCbr(temp,dir);
         temp.delete();
-        ready.createNewFile();
+        checkInterrupted();ready.createNewFile();
         return dir;
+        }catch(Exception e){delete(dir);throw e;}
     }
     private static void extractCbz(File archive,File dir) throws Exception {
         // ZipFile gives random access, allowing natural order regardless of archive entry order.
@@ -264,12 +279,12 @@ final class ComicLibrary {
             images.sort((a,b)->natural(a.getName(),b.getName()));
             if(images.size()>1500)throw new java.io.IOException("Слишком много страниц в архиве");
             long total=0;int i=0;
-            for(ZipEntry e:images){String base=e.getName().replace('\\','/');base=base.substring(base.lastIndexOf('/')+1);
+            for(ZipEntry e:images){checkInterrupted();String base=e.getName().replace('\\','/');base=base.substring(base.lastIndexOf('/')+1);
                 String ext=base.substring(base.lastIndexOf('.')).toLowerCase(Locale.ROOT);
                 File out=new File(dir,String.format(Locale.US,"%04d%s",++i,ext));
                 try(InputStream in=zip.getInputStream(e);OutputStream os=new FileOutputStream(out)){
                     byte[] b=new byte[8192];int n;long size=0;
-                    while((n=in.read(b))!=-1){size+=n;total+=n;
+                    while((n=in.read(b))!=-1){checkInterrupted();size+=n;total+=n;
                         if(size>35_000_000L||total>1_000_000_000L)throw new java.io.IOException("Архив слишком большой");
                         os.write(b,0,n);}
                 }
@@ -289,13 +304,14 @@ final class ComicLibrary {
             if(imageHeaders.size()>1500)throw new java.io.IOException("Слишком много страниц");
             int index=1;long total=0;
             for(com.github.junrar.rarfile.FileHeader h:imageHeaders){
+                checkInterrupted();
                 String base=new File(h.getFileName().replace('\\','/')).getName();
                 String ext=base.lastIndexOf('.')>=0?base.substring(base.lastIndexOf('.')).toLowerCase(Locale.ROOT):".img";
                 File out=new File(dir,String.format(Locale.US,"%04d_%s%s",index++,slug(stripExt(base)),ext));
                 try(OutputStream os=new FileOutputStream(out)){
                     rar.extractFile(h,new java.io.FilterOutputStream(os){long written=0;
-                        @Override public void write(int b)throws java.io.IOException{if(++written>35_000_000L)throw new java.io.IOException("Страница слишком большая");super.write(b);}
-                        @Override public void write(byte[] b,int off,int len)throws java.io.IOException{written+=len;if(written>35_000_000L)throw new java.io.IOException("Страница слишком большая");out.write(b,off,len);}
+                        @Override public void write(int b)throws java.io.IOException{checkInterrupted();if(++written>35_000_000L)throw new java.io.IOException("Страница слишком большая");super.write(b);}
+                        @Override public void write(byte[] b,int off,int len)throws java.io.IOException{checkInterrupted();written+=len;if(written>35_000_000L)throw new java.io.IOException("Страница слишком большая");out.write(b,off,len);}
                     });
                 }            
             }

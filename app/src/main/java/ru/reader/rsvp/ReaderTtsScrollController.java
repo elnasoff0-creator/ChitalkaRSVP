@@ -72,8 +72,8 @@ final class ReaderTtsScrollController {
             }
             if(explicit&&Math.abs(loc.adapterPosition-(direction>0?last:first))>2){
                 if(fastReturn(top,bottom))return;
-                ReaderDiagnosticLog.event(host.logComponent(),"FOLLOW_JUMP_EXPLICIT word="+
-                    targetWord+" adapter="+loc.adapterPosition+" epoch="+targetEpoch);
+                {if(ReaderDiagnosticLog.enabled()) ReaderDiagnosticLog.event(host.logComponent(),"FOLLOW_JUMP_EXPLICIT word="+
+                    targetWord+" adapter="+loc.adapterPosition+" epoch="+targetEpoch);}
                 host.jumpToAdapterPosition(loc.adapterPosition,top);
                 // An explicit long jump is followed by the SAME smooth centering.
                 explicit=true;stallFrames=0;queueFrame();return;
@@ -86,8 +86,8 @@ final class ReaderTtsScrollController {
         if(remaining==0){finish();return;}
         if(!animating){
             animating=true;animationStartedAt=SystemClock.elapsedRealtime();
-            ReaderDiagnosticLog.event(host.logComponent(),"FOLLOW_START word="+targetWord+
-                " epoch="+targetEpoch+" delta_px="+remaining+" anchor_percent="+anchorPercent);
+            {if(ReaderDiagnosticLog.enabled()) ReaderDiagnosticLog.event(host.logComponent(),"FOLLOW_START word="+targetWord+
+                " epoch="+targetEpoch+" delta_px="+remaining+" anchor_percent="+anchorPercent);}
         }
         int step=ReaderTtsScrollPolicy.frameStep(remaining,minStep,maxStep);
         int before=list.computeVerticalScrollOffset();
@@ -103,8 +103,8 @@ final class ReaderTtsScrollController {
     private boolean fastReturn(int top,int bottom){
         int anchor=top+Math.max(0,bottom-top)/2;
         if(!host.jumpToWordLine(targetWord,anchor))return false;
-        ReaderDiagnosticLog.event(host.logComponent(),"RETURN_FAST_POSITION word="+targetWord+
-            " target_y="+anchor+" epoch="+targetEpoch);
+        {if(ReaderDiagnosticLog.enabled()) ReaderDiagnosticLog.event(host.logComponent(),"RETURN_FAST_POSITION word="+targetWord+
+            " target_y="+anchor+" epoch="+targetEpoch);}
         cancel("FAST_RETURN_POSITIONED");
         return true;
     }
@@ -126,8 +126,8 @@ final class ReaderTtsScrollController {
             // explicit return before its animation has reached the target.
             boolean keepExplicit=explicit&&animating&&targetEpoch==epoch;
             targetWord=word;targetEpoch=epoch;explicit=explicitReturn||keepExplicit;
-            if(explicitReturn)ReaderDiagnosticLog.event(host.logComponent(),
-                "RETURN_TO_SPEECH word="+word+" epoch="+epoch);
+            if(explicitReturn){if(ReaderDiagnosticLog.enabled()) ReaderDiagnosticLog.event(host.logComponent(),
+                "RETURN_TO_SPEECH word="+word+" epoch="+epoch);}
             WordLocation loc=host.locateWord(word);
             if(loc!=null){
                 int shift=loc.hasPosition?(animating
@@ -135,11 +135,11 @@ final class ReaderTtsScrollController {
                         list.getHeight()-insetBottom,tolerancePx,anchorPercent)
                     :ReaderTtsScrollPolicy.shift(loc.centerY,insetTop,
                         list.getHeight()-insetBottom,explicit,tolerancePx)):Integer.MAX_VALUE;
-                if(shift!=0)ReaderDiagnosticLog.event(host.logComponent(),"FOLLOW_TARGET word="+word+
+                if(shift!=0){if(ReaderDiagnosticLog.enabled()) ReaderDiagnosticLog.event(host.logComponent(),"FOLLOW_TARGET word="+word+
                     " epoch="+epoch+" target_y="+(insetTop+Math.round((list.getHeight()-insetBottom-insetTop)*
                     (animating?anchorPercent:ReaderTtsScrollPolicy.anchorPercent(loc.centerY,insetTop,
                         list.getHeight()-insetBottom,explicit)) / 100f))+
-                    " remaining_px="+(shift==Integer.MAX_VALUE?"unlaid":shift));
+                    " remaining_px="+(shift==Integer.MAX_VALUE?"unlaid":shift));}
             }
         }
         queueFrame();
@@ -152,23 +152,23 @@ final class ReaderTtsScrollController {
         long now=SystemClock.elapsedRealtime();
         if(now-lastSkipLogAt>1000){
             lastSkipLogAt=now;
-            ReaderDiagnosticLog.event(host.logComponent(),"FOLLOW_SKIPPED reason="+reason+
-                " word="+targetWord+" epoch="+targetEpoch);
+            {if(ReaderDiagnosticLog.enabled()) ReaderDiagnosticLog.event(host.logComponent(),"FOLLOW_SKIPPED reason="+reason+
+                " word="+targetWord+" epoch="+targetEpoch);}
         }
     }
     private void finish(){
-        if(animating)ReaderDiagnosticLog.event(host.logComponent(),"FOLLOW_FINISHED word="+
+        if(animating){if(ReaderDiagnosticLog.enabled()) ReaderDiagnosticLog.event(host.logComponent(),"FOLLOW_FINISHED word="+
             targetWord+" epoch="+targetEpoch+" frames="+frameCount+
             " anchor_percent="+anchorPercent+" remaining_px=0 reason=TARGET_REACHED"+
-            " elapsed_ms="+(SystemClock.elapsedRealtime()-animationStartedAt));
+            " elapsed_ms="+(SystemClock.elapsedRealtime()-animationStartedAt));}
         animating=false;frameCount=0;targetWord=-1;explicit=false;edgeStallFrames=0;stallFrames=0;
     }
     void cancel(String reason){
         if(frameQueued){list.removeCallbacks(frame);frameQueued=false;}
         if(targetWord>=0||animating){
-            ReaderDiagnosticLog.event(host.logComponent(),"FOLLOW_CANCELLED reason="+reason+
+            {if(ReaderDiagnosticLog.enabled()) ReaderDiagnosticLog.event(host.logComponent(),"FOLLOW_CANCELLED reason="+reason+
                 " word="+targetWord+" epoch="+targetEpoch+
-                " elapsed_ms="+(animating?SystemClock.elapsedRealtime()-animationStartedAt:0));
+                " elapsed_ms="+(animating?SystemClock.elapsedRealtime()-animationStartedAt:0));}
         }
         animating=false;targetWord=-1;frameCount=0;explicit=false;stallFrames=0;edgeStallFrames=0;
     }

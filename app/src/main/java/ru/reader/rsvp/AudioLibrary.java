@@ -12,6 +12,11 @@ import java.util.*;
 /** SAF tree catalog: a book is a folder containing audio tracks. */
 public final class AudioLibrary {
     static final String STORE="audio_books_v2";
+    private static final LibraryRecordIndex INDEX=new LibraryRecordIndex(STORE,"id");
+    static Book find(Context ctx,String id){JSONObject item=INDEX.find(ctx,id);if(item==null)return null;
+        Book book=Book.parse(item);String title=BookTitleStore.title(ctx,BookTitleStore.AUDIO,book.id,book.name);
+        if(!title.equals(book.name)){book.name=title;book.customName=true;}return book;
+    }
     public static class Book {
         public String id="",name="",coverUri="";public boolean customName=false;
         public ArrayList<String> uris=new ArrayList<>(),chapters=new ArrayList<>();
@@ -19,7 +24,7 @@ public final class AudioLibrary {
         JSONObject json(){JSONObject o=new JSONObject();try{o.put("id",id);o.put("name",name);o.put("coverUri",coverUri);o.put("customName",customName);o.put("updated",updated);o.put("uris",new JSONArray(uris));o.put("chapters",new JSONArray(chapters));}catch(Exception ignored){}return o;}
         static Book parse(JSONObject o){Book b=new Book();b.id=o.optString("id");b.name=o.optString("name");b.coverUri=o.optString("coverUri","");b.customName=o.optBoolean("customName",false);b.updated=o.optLong("updated");JSONArray u=o.optJSONArray("uris"),c=o.optJSONArray("chapters");if(u!=null)for(int i=0;i<u.length();i++)b.uris.add(u.optString(i));if(c!=null)for(int i=0;i<c.length();i++)b.chapters.add(c.optString(i));return b;}
     }
-    public static ArrayList<Book> load(Context ctx){ArrayList<Book> result=new ArrayList<>();try{JSONArray a=new JSONArray(ctx.getSharedPreferences("reader",0).getString(STORE,"[]"));for(int i=0;i<a.length();i++)if(a.optJSONObject(i)!=null){Book book=Book.parse(a.getJSONObject(i));String resolved=BookTitleStore.title(ctx,BookTitleStore.AUDIO,book.id,book.name);if(!resolved.equals(book.name)){book.name=resolved;book.customName=true;}result.add(book);}}catch(Exception ignored){}return result;}
+    public static ArrayList<Book> load(Context ctx){ArrayList<Book> result=new ArrayList<>();try{String raw=ctx.getSharedPreferences("reader",0).getString(STORE,"[]");JSONArray a=new JSONArray(raw);INDEX.populate(raw,a);for(int i=0;i<a.length();i++)if(a.optJSONObject(i)!=null){Book book=Book.parse(a.getJSONObject(i));String resolved=BookTitleStore.title(ctx,BookTitleStore.AUDIO,book.id,book.name);if(!resolved.equals(book.name)){book.name=resolved;book.customName=true;}result.add(book);}}catch(Exception ignored){}return result;}
     public static void save(Context ctx,ArrayList<Book> all){JSONArray a=new JSONArray();for(Book b:all)a.put(b.json());ctx.getSharedPreferences("reader",0).edit().putString(STORE,a.toString()).apply();}
     static class Entry {String docId,name,mime; Entry(String d,String n,String m){docId=d;name=n;mime=m;}}
     static ArrayList<Entry> children(Context ctx,Uri tree,String id){ArrayList<Entry> out=new ArrayList<>();Uri query=DocumentsContract.buildChildDocumentsUriUsingTree(tree,id);try(Cursor cur=ctx.getContentResolver().query(query,new String[]{DocumentsContract.Document.COLUMN_DOCUMENT_ID,DocumentsContract.Document.COLUMN_DISPLAY_NAME,DocumentsContract.Document.COLUMN_MIME_TYPE},null,null,null)){if(cur!=null)while(cur.moveToNext())out.add(new Entry(cur.getString(0),cur.getString(1),cur.getString(2)));}return out;}

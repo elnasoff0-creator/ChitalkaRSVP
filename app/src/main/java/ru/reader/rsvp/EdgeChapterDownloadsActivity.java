@@ -424,7 +424,7 @@ public final class EdgeChapterDownloadsActivity extends NavigationActivity {
                 EdgeFullBookStore.markPublished(job,chapter);
                 message="Глава сохранена из готовых MP3 без новой озвучки";
             }catch(Exception ex){message="Не удалось завершить сохранение: "+ex.getMessage();
-                ReaderDiagnosticLog.event("EDGE_EXPORT","manual_finalize_failed type="+ex.getClass().getSimpleName());}
+                {if(ReaderDiagnosticLog.enabled()) ReaderDiagnosticLog.event("EDGE_EXPORT","manual_finalize_failed type="+ex.getClass().getSimpleName());}}
             final String info=message;final boolean ok=success;
             main.post(()->{merging.remove(chapter);lastSegmentsAt=0;
                 Toast.makeText(this,info,Toast.LENGTH_LONG).show();reload();});
