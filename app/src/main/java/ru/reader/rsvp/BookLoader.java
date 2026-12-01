@@ -196,15 +196,23 @@ public class BookLoader {
             if (c != null && c.moveToFirst()) filename = c.getString(0);
         } catch (Exception ignored) {}
 
+        if ((filename==null||"Книга".equals(filename)) && uri.getLastPathSegment()!=null) filename=uri.getLastPathSegment();
+        if(filename==null)filename="Книга";String lower=filename.toLowerCase(Locale.ROOT);
+        String registered=ctx.getSharedPreferences("reader",0).getString("text_document_format:"+uri,"");if(!lower.matches(".*\\.(txt|docx|odt)$")&&registered.matches("txt|docx|odt"))lower+="."+registered;
+        if(lower.matches(".*\\.(txt|docx|odt)$")){
+            ctx.getSharedPreferences("reader",0).edit().putString("text_document_format:"+uri,lower.substring(lower.lastIndexOf('.')+1)).apply();
+            String fallback=filename.replaceFirst("(?i)\\.(txt|docx|odt)$", "");
+            try(InputStream in=ctx.getContentResolver().openInputStream(uri)){
+                if(in==null)throw new IOException("Файл недоступен");
+                TextDocumentReader.Result result=lower.endsWith(".txt")?TextDocumentReader.txt(in,fallback,ctx.getSharedPreferences("reader",0).getString("txt_encoding:"+uri,"")):TextDocumentReader.office(in,fallback,lower.endsWith(".docx"));
+                return new Book(result.title,result.author,result.text,BookChapterIndex.build(result.headings,result.text.length()));
+            }
+        }
         byte[] input;
         try (InputStream in = ctx.getContentResolver().openInputStream(uri)) {
             if (in == null) throw new IOException("Файл недоступен");
             input = readAll(in);
         }
-        // file:// URIs normally do not support OpenableColumns queries.
-        if ("Книга".equals(filename) && uri.getLastPathSegment()!=null)
-            filename=uri.getLastPathSegment();
-        String lower = filename.toLowerCase(Locale.ROOT);
         if (lower.endsWith(".epub")) return epub(input, filename);
         if (lower.endsWith(".fb2")) {
             Document d = xml(input);
@@ -218,7 +226,7 @@ public class BookLoader {
             String html=decode(input);
             return htmlBook(html,filename);
         }
-        throw new IOException("Поддерживаются EPUB, FB2, HTML");
+        throw new IOException("Поддерживаются EPUB, FB2, HTML, TXT, DOCX, ODT");
     }
 
     /** Chapter markers emitted by RanobeLibStorage become real ReaderActivity TOC entries. */

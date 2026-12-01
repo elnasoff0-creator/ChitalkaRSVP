@@ -16,6 +16,9 @@ public class CoverLoader {
         try{
             File custom=target(ctx,uri);
             if(ctx.getSharedPreferences("reader",0).getBoolean("custom_cover:"+uri,false)&&custom.isFile()){try(FileInputStream in=new FileInputStream(custom)){return BookLoader.readAll(in);}}
+            String docFormat=ctx.getSharedPreferences("reader",0).getString("text_document_format:"+uri,"");
+            String name=uri;try(android.database.Cursor cursor=ctx.getContentResolver().query(Uri.parse(uri),new String[]{android.provider.OpenableColumns.DISPLAY_NAME},null,null,null)){if(cursor!=null&&cursor.moveToFirst()&&cursor.getString(0)!=null)name=cursor.getString(0);}catch(Exception ignored){}
+            if(docFormat.matches("txt|docx|odt")||name.toLowerCase(Locale.ROOT).matches(".*\\.(txt|docx|odt)$"))return null;
             // RanobeLIB HTML stores its real artwork next to book.html, not in EPUB/FB2.
             byte[] artwork=HtmlFolderLibrary.coverBytes(ctx,uri);
             if(artwork!=null)return artwork;

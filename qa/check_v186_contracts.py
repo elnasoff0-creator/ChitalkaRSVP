@@ -25,7 +25,8 @@ assert 'new Intent(this,QuotesActivity.class)' in reader
 assert 'new PopupWindow(actionScroll,width,height,false)' in reader
 for icon in ('ic_reader_selection_color','ic_reader_selection_copy','ic_reader_selection_note',
              'ic_reader_selection_dictionary','ic_bookmark','ic_reader_quote'):
-    assert 'R.drawable.'+icon in reader,icon
+    assert 'R.drawable.'+icon in read('SelectionMenuStore.java'),icon
+assert 'SelectionMenuStore.load(this)' in reader
 assert 'annotationSpans' in reader and 'playbackSpans' in reader
 assert 'renderedAnnotations!=annotationPaintVersion' in reader
 assert 'wordBoundaryRefreshDelay()' in reader

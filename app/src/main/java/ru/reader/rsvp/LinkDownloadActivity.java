@@ -69,7 +69,7 @@ public final class LinkDownloadActivity extends NavigationActivity {
         folder.setContentDescription("Выбрать папку сохранения");
         header.addView(folder,new LinearLayout.LayoutParams(dp(44),dp(44)));
         folder.setOnClickListener(v->selectFolder());
-        LinearLayout linkPanel=panel();append(linkPanel,17);linkPanel.addView(text("Ссылка на MP3, FB2, EPUB или облачный файл",16,true));
+        LinearLayout linkPanel=panel();append(linkPanel,17);linkPanel.addView(text("Ссылка на MP3, FB2, EPUB, TXT, DOCX, ODT, PDF или облачный файл",16,true));
         links=new EditText(this);links.setTextSize(14);links.setHint("https://example.com/book.epub\nhttps://example.com/book.fb2\nhttps://example.com/audio.mp3");links.setMinLines(3);links.setMaxLines(7);links.setInputType(android.text.InputType.TYPE_CLASS_TEXT|android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE|android.text.InputType.TYPE_TEXT_VARIATION_URI);
         links.setTextColor(INK);links.setHintTextColor(MUTED);
         links.setBackgroundTintList(android.content.res.ColorStateList.valueOf(ACCENT));
@@ -94,7 +94,7 @@ public final class LinkDownloadActivity extends NavigationActivity {
             chosenTree=selected;androidx.documentfile.provider.DocumentFile folder=androidx.documentfile.provider.DocumentFile.fromTreeUri(this,selected);treeLabel=folder==null?selected.toString():folder.getName();if(treeLabel==null)treeLabel=selected.toString();folderLabel.setText(treeLabel);
             getSharedPreferences("reader",0).edit().putString("direct_last_tree",selected.toString()).putString("direct_last_tree_label",treeLabel).apply();
         }catch(Exception ex){chosenTree=null;folderLabel.setText("Невозможно получить доступ к папке: "+ex.getMessage());}}}
-    private void analyze(){String input=links.getText().toString().trim();if(input.isEmpty()){status.setText("Введите HTTPS-ссылки на MP3, FB2 или EPUB");return;}
+    private void analyze(){String input=links.getText().toString().trim();if(input.isEmpty()){status.setText("Введите HTTPS-ссылки на MP3, FB2, EPUB, TXT, DOCX, ODT или PDF");return;}
         // A MangaLib title URL is NOT a direct file. Route it to chapter selection/CBZ import.
         if(!input.contains("\n")&&MangaLibApi.isTitleLink(input)){
             startActivity(new Intent(this,MangaLibSearchActivity.class).putExtra("mangalib_query",input));

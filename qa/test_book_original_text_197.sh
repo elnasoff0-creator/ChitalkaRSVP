@@ -8,7 +8,10 @@ fi
 work=$(mktemp -d); trap 'rm -rf "$work"' EXIT
 mkdir -p "$work/android/content" "$work/android/database" "$work/android/net" "$work/android/provider"
 cat > "$work/android/content/Context.java" <<'JAVA'
-package android.content; public class Context {public ContentResolver getContentResolver(){return null;}}
+package android.content; public class Context {public ContentResolver getContentResolver(){return null;}public SharedPreferences getSharedPreferences(String k,int m){return new SharedPreferences();}}
+JAVA
+cat > "$work/android/content/SharedPreferences.java" <<'JAVA'
+package android.content; public class SharedPreferences{public String getString(String k,String d){return d;}public Editor edit(){return new Editor();}public static class Editor{public Editor putString(String k,String v){return this;}public void apply(){}}}
 JAVA
 cat > "$work/android/content/ContentResolver.java" <<'JAVA'
 package android.content; public class ContentResolver {public android.database.Cursor query(android.net.Uri u,String[] p,String s,String[] a,String o){return null;}public java.io.InputStream openInputStream(android.net.Uri u)throws java.io.IOException{return null;}}
@@ -49,5 +52,5 @@ JAVA
   jar="$work"
 fi
 src=app/src/main/java/ru/reader/rsvp
-javac -encoding UTF-8 -cp "$jar" -d "$work/classes" $(find "$work" -name '*.java') "$src/BookLoader.java" "$src/BookChapterIndex.java" qa/TestBookOriginalText197.java
+javac -encoding UTF-8 -cp "$jar" -d "$work/classes" $(find "$work" -name '*.java') "$src/BookLoader.java" "$src/BookChapterIndex.java" "$src/TextDocumentReader.java" qa/TestBookOriginalText197.java
 java -cp "$work/classes:$jar" ru.reader.rsvp.TestBookOriginalText197 "${mode[@]}"

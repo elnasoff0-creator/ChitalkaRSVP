@@ -23,8 +23,8 @@ final class WebTransferPolicy {
     }
     static String kind(String filename)throws IOException {
         String s=filename.toLowerCase(Locale.ROOT);
-        for(String e:new String[]{".epub",".fb2",".txt",".html",".htm"})if(s.endsWith(e))return "book";
-        for(String e:new String[]{".cbz",".cbr"})if(s.endsWith(e))return "manga";
+        for(String e:new String[]{".epub",".fb2",".txt",".docx",".odt",".html",".htm"})if(s.endsWith(e))return "book";
+        for(String e:new String[]{".cbz",".cbr",".pdf"})if(s.endsWith(e))return "manga";
         for(String e:new String[]{".mp3",".m4a",".m4b",".ogg",".flac"})if(s.endsWith(e))return "audio";
         throw new IOException("Неподдерживаемый формат");
     }

@@ -20,6 +20,12 @@ final class EdgeAdaptiveBlocks {
         totalMs=totalMs*(1-weight)+total*weight;
         observations++;
     }
+    static synchronized int liveTarget(){
+        if(observations==0)return 320;
+        if(firstAudioMs>1800||totalMs>3800)return 400;
+        if(firstAudioMs<950&&totalMs<2100)return 240;
+        return 320;
+    }
     static synchronized int normalTarget(){
         if(observations==0)return 760;
         if(firstAudioMs>3000||totalMs>6000)return 600;

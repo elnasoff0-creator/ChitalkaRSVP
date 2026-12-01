@@ -55,7 +55,7 @@ public final class ReaderBookCache {
      * Explicit download/import updates invalidate the cache separately.
      */
     static String revision(Context c,Uri uri){
-        return "size:"+sourceSize(c,uri);
+        String path=uri.toString().toLowerCase(java.util.Locale.ROOT);if(path.matches(".*\\.(txt|docx|odt)$")||!c.getSharedPreferences("reader",0).getString("text_document_format:"+uri,"").isEmpty()){String facts=MediaFactsCache.revision(c,uri);return "size:"+sourceSize(c,uri)+"|"+facts+"|"+c.getSharedPreferences("reader",0).getString("txt_encoding:"+uri,"");}return "size:"+sourceSize(c,uri);
     }
     public static void invalidate(Context context,Uri uri){if(uri!=null){File f=file(context,uri);if(f.exists()){boolean deleted=f.delete();{if(ReaderDiagnosticLog.enabled()) ReaderDiagnosticLog.event("CACHE","INDEX_DELETE result="+deleted);}}}}
     private static void writeString(DataOutputStream out,String value)throws IOException{

@@ -55,9 +55,7 @@ final class WebTransferDashboard {
         for(WebTransferDownloadStore.Entry e:WebTransferDownloadStore.all(c))history.put(new JSONObject().put("name",e.displayName.isEmpty()?e.name:e.displayName).put("state",e.state).put("received",e.received).put("total",e.total).put("fileCount",e.fileCount).put("updated",e.updated));
         int finished=p.getInt("finished_books_count",0),listened=p.getInt("finished_audio_count",0),streak=p.getInt("best_streak",0);
         if(finished>0)awards.put("Первая книга");if(listened>0)awards.put("Первая аудиокнига");if(streak>=7)awards.put("Серия 7 дней");if(finished>=10)awards.put("10 прочитанных книг");if(listened>=10)awards.put("10 аудиокниг");if(streak>=30)awards.put("30 дней подряд");
-        long since=p.getLong("daily_stats_since",0);SimpleDateFormat key=new SimpleDateFormat("yyyyMMdd",Locale.ROOT),label=new SimpleDateFormat("dd.MM",Locale.ROOT);
-        Calendar day=Calendar.getInstance();day.add(Calendar.DAY_OF_YEAR,-6);String first=since>0?key.format(new Date(since)):"99999999";
-        for(int i=0;i<7;i++,day.add(Calendar.DAY_OF_YEAR,1)){String date=key.format(day.getTime());boolean known=date.compareTo(first)>=0;days.put(new JSONObject().put("label",label.format(day.getTime())).put("known",known).put("read",p.getLong("daily_read_"+date,0)).put("audio",p.getLong("daily_audio_"+date,0)));}
+        long since=p.getLong("daily_stats_since",0);days=ReadingStatisticsStore.snapshot(c,0).jsonDays();
         JSONObject stats=new JSONObject().put("books",books).put("audio",audio).put("comics",comics).put("finishedBooks",finished).put("finishedAudio",listened).put("comicPages",ChteicoStore.comicPages(c)).put("readingSeconds",p.getLong("seconds_classic",0)+p.getLong("seconds_speed",0)).put("audioSeconds",p.getLong("seconds_audio",0)).put("words",p.getLong("words_advanced",0)).put("sessions",p.getInt("sessions",0)).put("streak",p.getInt("streak",0)).put("bestStreak",streak).put("dailySince",since);
         return new JSONObject().put("library",library).put("stats",stats).put("history",history).put("awards",awards).put("days",days).toString().getBytes(StandardCharsets.UTF_8);
     }
@@ -73,7 +71,7 @@ final class WebTransferDashboard {
                 if(bytes==null)bytes=RanobesStorage.localCover(c,item.id);
                 if(bytes==null)bytes=readFile(CoverLoader.target(c,item.id),COVER_LIMIT);
                 // No network cover repair here. Only bounded local EPUB/FB2 extraction.
-                if(bytes==null){byte[] book=readUri(c,item.id,BOOK_LIMIT);if(book!=null){
+                if(bytes==null&&!item.format.toLowerCase(Locale.ROOT).matches("txt|docx|odt")&&!item.id.toLowerCase(Locale.ROOT).matches(".*\\.(txt|docx|odt)$")){byte[] book=readUri(c,item.id,BOOK_LIMIT);if(book!=null){
                     if(book.length>3&&book[0]=='P'&&book[1]=='K'){if(safeZip(book))bytes=CoverLoader.epub(book);}
                     else if(item.format.toLowerCase(Locale.ROOT).contains("fb2")||item.id.toLowerCase(Locale.ROOT).endsWith(".fb2"))bytes=CoverLoader.fb2(book);
                 }}

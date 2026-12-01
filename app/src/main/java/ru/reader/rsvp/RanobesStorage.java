@@ -20,12 +20,12 @@ import java.util.HashSet;
 final class RanobesStorage {
     private static final String STORE="ranobes_jobs_v163",TITLES="ranobes_titles_v163",PUBLISHED="ranobes_published_v165";
     static final class Job {
-        String bookId="",language="en",bookUrl="",bookTitle="",author="",cover="",chapterId="",chapterUrl="",title="",volume="1",status="queued",error="",file="";
+        String bookId="",language="en",translator="",bookUrl="",bookTitle="",author="",cover="",chapterId="",chapterUrl="",title="",volume="1",status="queued",error="",file="";
         int index;long bytes;
         String sourceKey(){return bookId+":"+language;}
         String id(){return sourceKey()+"|"+chapterId;}
-        JSONObject json(){JSONObject v=new JSONObject();try{v.put("bookId",bookId);v.put("language",language);v.put("bookUrl",bookUrl);v.put("bookTitle",bookTitle);v.put("author",author);v.put("cover",cover);v.put("chapterId",chapterId);v.put("chapterUrl",chapterUrl);v.put("title",title);v.put("volume",volume);v.put("status",status);v.put("error",error);v.put("file",file);v.put("index",index);v.put("bytes",bytes);}catch(Exception ignored){}return v;}
-        static Job from(JSONObject v){Job j=new Job();j.bookId=v.optString("bookId");j.language=v.optString("language","en");j.bookUrl=v.optString("bookUrl");j.bookTitle=v.optString("bookTitle");j.author=v.optString("author");j.cover=v.optString("cover");j.chapterId=v.optString("chapterId");j.chapterUrl=v.optString("chapterUrl");j.title=v.optString("title");j.volume=v.optString("volume","1");j.status=v.optString("status","queued");j.error=v.optString("error");j.file=v.optString("file");j.index=v.optInt("index");j.bytes=v.optLong("bytes");return j;}
+        JSONObject json(){JSONObject v=new JSONObject();try{v.put("bookId",bookId);v.put("language",language);v.put("translator",translator);v.put("bookUrl",bookUrl);v.put("bookTitle",bookTitle);v.put("author",author);v.put("cover",cover);v.put("chapterId",chapterId);v.put("chapterUrl",chapterUrl);v.put("title",title);v.put("volume",volume);v.put("status",status);v.put("error",error);v.put("file",file);v.put("index",index);v.put("bytes",bytes);}catch(Exception ignored){}return v;}
+        static Job from(JSONObject v){Job j=new Job();j.bookId=v.optString("bookId");j.language=v.optString("language","en");j.translator=v.optString("translator","");j.bookUrl=v.optString("bookUrl");j.bookTitle=v.optString("bookTitle");j.author=v.optString("author");j.cover=v.optString("cover");j.chapterId=v.optString("chapterId");j.chapterUrl=v.optString("chapterUrl");j.title=v.optString("title");j.volume=v.optString("volume","1");j.status=v.optString("status","queued");j.error=v.optString("error");j.file=v.optString("file");j.index=v.optInt("index");j.bytes=v.optLong("bytes");return j;}
         static Job make(RanobesApi.Title b,RanobesApi.Chapter ch,String lang){Job j=new Job();j.bookId=b.id;j.bookUrl=b.url;j.bookTitle=b.title;j.author=b.author;j.cover=b.cover;j.language=lang;j.chapterId=ch.id;j.chapterUrl=ch.url;j.title=ch.title;j.volume=ch.volume;j.index=ch.index;return j;}
     }
     static boolean validKey(String source){return source!=null&&source.matches("[0-9]{3,12}:(en|ru)");}
@@ -202,7 +202,7 @@ final class RanobesStorage {
         if(!prefs.edit().putString(STORE,keep.toString()).putString("library",remaining.toString()).commit())throw new IOException("Не сохранена библиотека");
         c.getSharedPreferences(PUBLISHED,0).edit().remove(key).commit();ReaderBookCache.invalidate(c,Uri.parse(uri));UnifiedBookSession.invalidate(uri);DownloadChangeBus.publish("ranobes:"+key);
     }
-    private static byte[] read(File file,long max)throws IOException {if(!file.isFile()||file.length()>max)throw new IOException("Файл недоступен: "+file.getName());
+    static byte[] read(File file,long max)throws IOException {if(!file.isFile()||file.length()>max)throw new IOException("Файл недоступен: "+file.getName());
         try(FileInputStream in=new FileInputStream(file);java.io.ByteArrayOutputStream out=new java.io.ByteArrayOutputStream()){byte[] buffer=new byte[16384];int n;while((n=in.read(buffer))!=-1){out.write(buffer,0,n);if(out.size()>max)throw new IOException("HTML слишком велик");}return out.toByteArray();}}
     private static String escape(String s){return s==null?"":s.replace("&","&amp;").replace("<","&lt;").replace(">","&gt;").replace("\"","&quot;");}
     private static void register(Context c,String key,String title,String author){String uri=bookUri(c,key);

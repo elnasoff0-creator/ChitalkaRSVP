@@ -19,6 +19,8 @@ final class ReaderSheets {
             ?new int[]{R.drawable.ic_reader_selection_note,R.drawable.ic_bookmark,R.drawable.ic_reader_quote,R.drawable.ic_tts_engine,R.drawable.ic_downloads,R.drawable.ic_edge_dictionary,R.drawable.ic_search}
             :new int[]{R.drawable.ic_reader_selection_note,R.drawable.ic_bookmark,R.drawable.ic_reader_quote,R.drawable.ic_downloads,R.drawable.ic_edge_dictionary,R.drawable.ic_search};
         if(temporary){labels=java.util.Arrays.copyOf(labels,labels.length+1);labels[labels.length-1]="Сохранить локально";icons=java.util.Arrays.copyOf(icons,icons.length+1);icons[icons.length-1]=R.drawable.ic_save_local;}
+        labels=java.util.Arrays.copyOf(labels,labels.length+1);labels[labels.length-1]="Перевод";
+        icons=java.util.Arrays.copyOf(icons,icons.length+1);icons[icons.length-1]=R.drawable.ic_translate;
         UiNavigationSheet.showActions(owner,"Дополнительно",labels,icons,selected);
     }
 }

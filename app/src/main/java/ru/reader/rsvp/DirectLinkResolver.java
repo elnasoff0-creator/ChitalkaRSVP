@@ -63,8 +63,12 @@ final class DirectLinkResolver {
             if(format.isEmpty()){
                 if(mime.equals("application/epub+zip"))format=LinkFileTypes.EPUB;
                 else if(mime.equals("application/x-fictionbook+xml")||mime.equals("application/fb2"))format=LinkFileTypes.FB2;
+                else if(mime.equals("application/pdf"))format="pdf";
+                else if(mime.equals("text/plain"))format="txt";
+                else if(mime.equals(LinkFileTypes.mime("docx")))format="docx";
+                else if(mime.equals(LinkFileTypes.mime("odt")))format="odt";
                 else if(mime.equals("audio/mpeg")||mime.equals("audio/mp3"))format=LinkFileTypes.MP3;
-                else throw new Exception("Поддерживаются только MP3, FB2 и EPUB");
+                else throw new Exception("Поддерживаются только MP3, FB2, EPUB, TXT, DOCX, ODT и PDF");
             }
             if(!LinkFileTypes.mimeAllowed(format,mime))throw new Exception("Ссылка открывает не "+LinkFileTypes.formatName(format)+" ("+mime+")");
             raw=LinkFileTypes.safeFilename(raw,format);
@@ -85,9 +89,9 @@ final class DirectLinkResolver {
                 for(int i=0;i<items.length()&&i<100;i++){JSONObject f=items.optJSONObject(i);if(f==null||!"file".equals(f.optString("type"))||!LinkFileTypes.supported(f.optString("name")))continue;
                     String path=f.optString("path");if(path.isEmpty())continue;try{JSONObject link=json(yandexApi(raw,path,true));result.add(probe(raw,link.getString("href"),path,f.optString("name")));}catch(Exception ignored){}
                 }
-                if(result.isEmpty())throw new Exception("В папке нет доступных MP3, FB2 или EPUB (в первых 100 объектах)");
+                if(result.isEmpty())throw new Exception("В папке нет доступных MP3, FB2, EPUB, TXT, DOCX, ODT или PDF (в первых 100 объектах)");
             }else if("file".equals(type)){
-                String name=resource.optString("name");if(!LinkFileTypes.supported(name))throw new Exception("Ссылка не указывает на MP3, FB2 или EPUB");
+                String name=resource.optString("name");if(!LinkFileTypes.supported(name))throw new Exception("Ссылка не указывает на MP3, FB2, EPUB, TXT, DOCX, ODT или PDF");
                 JSONObject link=json(yandexApi(raw,"",true));result.add(probe(raw,link.getString("href"),"",name));
             }else throw new Exception("Неизвестный тип ресурса Яндекс.Диска");
         }else{String download=cloudUrl(raw);result.add(probe(raw,download,"",""));}

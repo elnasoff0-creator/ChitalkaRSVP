@@ -78,9 +78,10 @@ final class WebTransferUploadManager {
             if(!p.edit().putString("library",changed.toString()).commit())throw new IOException("Не удалось обновить библиотеку книг");
         }
     }
-    private static void registerComic(Context c,String name,Uri uri) {
+    static void registerComic(Context c,String name,Uri uri) {
+        if(ComicLibrary.find(c,uri.toString())!=null)return;
         ComicLibrary.Comic comic=new ComicLibrary.Comic();comic.uri=uri.toString();comic.title=safeTitle(name);
-        comic.kind=name.toLowerCase(Locale.ROOT).endsWith(".cbr")?"cbr":"cbz";comic.opened=System.currentTimeMillis();
+        comic.kind=ComicLibrary.isPdfName(name)?"pdf":name.toLowerCase(Locale.ROOT).endsWith(".cbr")?"cbr":"cbz";comic.opened=System.currentTimeMillis();
         ComicLibrary.save(c,comic);
     }
     private static void registerAudio(Context c,String name,Uri uri) {

@@ -272,7 +272,7 @@ public class ReaderActivity extends NavigationActivity {
         if(!chteicoResumed)return;
         long now=SystemClock.elapsedRealtime();
         if(words.length>0 && !docUri.isEmpty() && (playing && !waitingForStart || now-chteicoLastInteraction<65000)){
-            ChteicoStore.tickReading(ReaderActivity.this,mode,10);
+            if(mode!=TTS)ChteicoStore.tickReading(ReaderActivity.this,mode,10);
             flushChteicoWords();
             chteicoLastWordIndex=index;
             chteicoReadingSeconds+=10;
@@ -553,7 +553,7 @@ public class ReaderActivity extends NavigationActivity {
         // The numeric WPM control belongs to the lower floating overlay, not the packed toolbar.
         LinearLayout.LayoutParams settingsLp=new LinearLayout.LayoutParams(dp(44),dp(44));settingsLp.leftMargin=dp(5);
         ImageButton overflowMenu=icon(R.drawable.ic_more_vertical,v->{
-            ReaderSheets.overflow(this,mode==TTS,WebPageImporter.temporary(this,docUri),which->{if(which==(mode==TTS?7:6)){saveWebLocal(false);return;}if(which==0)showNotes();
+            ReaderSheets.overflow(this,mode==TTS,WebPageImporter.temporary(this,docUri),which->{if(WebPageImporter.temporary(this,docUri)&&which==(mode==TTS?7:6)){saveWebLocal(false);return;}if(which==0)showNotes();
                     else if(which==1)showBookmarks();
                     else if(which==2)showQuotes();
                     else if(mode==TTS&&which==3)chooseTtsVoice();
@@ -568,7 +568,7 @@ public class ReaderActivity extends NavigationActivity {
                         }
                     }
                     else if(which==(mode==TTS?5:4))openEdgeDictionary();
-                    else if(which==(mode==TTS?6:5))showBookSearch();});
+                    else if(which==(mode==TTS?6:5))showBookSearch();else showTranslationMenu();});
         });
         // Toolbar overflow follows the same configured ordinary button surface as the
         // other Reader toolbar controls. List-item ellipses remain frameless.
@@ -993,25 +993,26 @@ public class ReaderActivity extends NavigationActivity {
         LinearLayout actions=new LinearLayout(this);actions.setOrientation(LinearLayout.HORIZONTAL);
         actions.setPadding(dp(3),dp(3),dp(3),dp(3));
         actions.setBackground(shape(panelColor(),13));actions.setElevation(dp(9));
-        final int[] icons={R.drawable.ic_reader_selection_color,R.drawable.ic_reader_selection_copy,
-            R.drawable.ic_reader_selection_note,R.drawable.ic_reader_selection_dictionary,R.drawable.ic_bookmark,
-            R.drawable.ic_reader_quote};
-        final String[] names={"Цвет","Копировать","Заметка","Словарь","Закладка","Цитата"};
+        final int[] icons=SelectionMenuStore.ICONS;
+        final String[] names=SelectionMenuStore.NAMES;
         final Runnable[] callbacks={this::pickSelectionColor,this::copySelectedText,this::editSelectedNote,
-            this::dictionarySelected,this::bookmarkSelection,this::saveSelectionQuote};
-        for(int i=0;i<icons.length;i++){
+            this::dictionarySelected,this::bookmarkSelection,this::saveSelectionQuote,this::translateSelection};
+        int visible=0;
+        for(SelectionMenuStore.Item item:SelectionMenuStore.load(this)){
+            if(!item.enabled)continue;int i=item.id;
             final Runnable action=callbacks[i];LinearLayout tile=new LinearLayout(this);
             tile.setOrientation(LinearLayout.HORIZONTAL);tile.setGravity(Gravity.CENTER);
             tile.setBackground(shape(UiColorScheme.blend(panelColor(),fg,.045f),11));
             ImageView image=new ImageView(this);image.setImageResource(icons[i]);image.setColorFilter(contrast(panelColor()));
             tile.addView(image,new LinearLayout.LayoutParams(dp(22),dp(22)));
             tile.setContentDescription(names[i]);
-            tile.setTooltipText(names[i]);
+            if(Build.VERSION.SDK_INT>=26)tile.setTooltipText(names[i]);
             LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(dp(49),dp(49));
-            if(i>0)lp.leftMargin=dp(3);actions.addView(tile,lp);
+            if(visible++>0)lp.leftMargin=dp(3);actions.addView(tile,lp);
             tile.setOnClickListener(v->{dismissSelectionMenu();action.run();});
         }
-        int width=Math.min(getResources().getDisplayMetrics().widthPixels-dp(16),dp(320)),height=dp(55);
+        if(visible==0)return;
+        int width=Math.min(getResources().getDisplayMetrics().widthPixels-dp(16),dp(Math.min(320,visible*52+3))),height=dp(55);
         HorizontalScrollView actionScroll=new HorizontalScrollView(this);
         actionScroll.setHorizontalScrollBarEnabled(false);
         actionScroll.addView(actions,new HorizontalScrollView.LayoutParams(-2,-1));
@@ -1028,6 +1029,28 @@ public class ReaderActivity extends NavigationActivity {
         if(y<dp(20))y=(int)(screen[1]+begin[1]+dp(32));
         selectionPopup.showAtLocation(sceneRoot,Gravity.NO_GRAVITY,x,y);
     }
+    private Thread translationWorker;
+    private ProgressDialog activeTranslationDialog;
+    private void showTranslationMenu(){
+        if(bookSession==null)return;
+        if(TranslatedBookSession.isTranslation(this,docUri)){
+            new SwipeDialogs.Builder(this).setTitle("Перевод").setItems(new String[]{"Открыть оригинал","Настройки переводчика"},(d,w)->{if(w==0)openOriginalTranslation();else startActivity(new Intent(this,TranslationSettingsActivity.class));}).show();return;
+        }
+        new SwipeDialogs.Builder(this).setTitle("Перевод").setItems(new String[]{"Перевести текущую главу","Перевести произведение","Настройки переводчика"},(d,w)->{if(w==2)startActivity(new Intent(this,TranslationSettingsActivity.class));else translateBook(w==0);}).show();
+    }
+    private boolean translationAvailable(){if(translationWorker!=null&&translationWorker.isAlive()){Toast.makeText(this,"Перевод уже выполняется",Toast.LENGTH_SHORT).show();return false;}return true;}
+    private void translateSelection(){String original=selectedText();if(original.trim().isEmpty()||!translationAvailable())return;TranslationSettings settings=TranslationSettings.read(this);
+        final java.util.concurrent.atomic.AtomicBoolean cancelled=new java.util.concurrent.atomic.AtomicBoolean();final ProgressDialog dialog=new ProgressDialog(this);activeTranslationDialog=dialog;dialog.setMessage("Перевод · "+settings.label());dialog.setCancelable(true);dialog.setOnCancelListener(d->cancelled.set(true));dialog.show();
+        translationWorker=new Thread(()->{try{String value=TranslationManager.translate(getApplicationContext(),settings,original,true,cancelled::get);runOnUiThread(()->{if(isDestroyed()||isFinishing()||cancelled.get())return;dialog.dismiss();new SwipeDialogs.Builder(this).setTitle(settings.label()).setMessage(value).setNegativeButton("Закрыть",null).setPositiveButton("Копировать",(d,w)->{ClipboardManager cb=(ClipboardManager)getSystemService(CLIPBOARD_SERVICE);if(cb!=null)cb.setPrimaryClip(ClipData.newPlainText("Перевод",value));}).show();});}catch(Exception e){runOnUiThread(()->{if(isDestroyed()||isFinishing()||cancelled.get())return;dialog.dismiss();new SwipeDialogs.Builder(this).setTitle("Перевод недоступен").setMessage(e.getMessage()).setNegativeButton("Закрыть",null).setPositiveButton("Настройки",(d,w)->startActivity(new Intent(this,TranslationSettingsActivity.class))).show();});}},"translate-selection");translationWorker.start();
+    }
+    private void translateBook(boolean chapterOnly){if(bookSession==null||map.size()==0||!translationAvailable())return;final UnifiedBookSession original=bookSession;final int at=map.starts[map.clamp(index)];final TranslationSettings settings=TranslationSettings.read(this);final java.util.concurrent.atomic.AtomicBoolean cancelled=new java.util.concurrent.atomic.AtomicBoolean();
+        new SwipeDialogs.Builder(this).setTitle(chapterOnly?"Перевод главы":"Перевод произведения").setMessage("Движок: "+settings.label()+". Новые фрагменты отправляются онлайн; исходник не изменяется. Уже переведённые фрагменты сохраняются при отмене.").setNegativeButton("Отмена",null).setPositiveButton("Перевести",(d,w)->{
+            final ProgressDialog dialog=new ProgressDialog(this);activeTranslationDialog=dialog;dialog.setTitle("Перевод");dialog.setMessage("Подготовка текста");dialog.setProgressStyle(ProgressDialog.STYLE_HORIZONTAL);dialog.setCancelable(true);dialog.setOnCancelListener(x->cancelled.set(true));dialog.show();
+            translationWorker=new Thread(()->{try{TranslatedBookSession.Result result=TranslatedBookSession.build(getApplicationContext(),original,at,chapterOnly,settings,cancelled::get,(done,total)->{if(done==1||done%10==0||done==total)runOnUiThread(()->{if(!isDestroyed()&&dialog.isShowing()){dialog.setMax(total);dialog.setProgress(done);}});});runOnUiThread(()->{if(isDestroyed()||isFinishing()||cancelled.get()||bookSession!=original)return;dialog.dismiss();openTranslatedResult(result);});}catch(Exception e){runOnUiThread(()->{if(isDestroyed()||isFinishing()||cancelled.get())return;dialog.dismiss();new SwipeDialogs.Builder(this).setTitle("Перевод остановлен").setMessage(e.getMessage()).setNegativeButton("Закрыть",null).setPositiveButton("Настройки",(x,y)->startActivity(new Intent(this,TranslationSettingsActivity.class))).show();});}},"translate-book");translationWorker.start();
+        }).show();
+    }
+    private void openOriginalTranslation(){if(!translationAvailable()||map.size()==0)return;final String current=docUri;final int at=map.starts[map.clamp(index)];translationWorker=new Thread(()->{try{TranslatedBookSession.Result r=TranslatedBookSession.original(getApplicationContext(),current,at);runOnUiThread(()->{if(!isDestroyed()&&!isFinishing()&&docUri.equals(current))openTranslatedResult(r);});}catch(Exception e){runOnUiThread(()->{if(!isDestroyed())Toast.makeText(this,e.getMessage(),Toast.LENGTH_LONG).show();});}},"translation-original");translationWorker.start();}
+    private void openTranslatedResult(TranslatedBookSession.Result r){save();stop();AudioPlaybackService local=AudioPlaybackService.instance;if(local!=null&&local.isTtsMode()&&docUri.equals(local.getTtsBookUri()))AudioModeCoordinator.pauseLocal(this);AudioModeCoordinator.stopEdge(this);startActivity(new Intent(this,ReaderActivity.class).putExtra("book_uri",r.uri).putExtra("word_index",r.word).putExtra("reading_mode_override",mode));finish();}
     private int selectedStartChar(){
         if(selectionFrom<0||selectionFrom>=map.size())return -1;
         return selectedCharFrom>=0?Math.min(body.length(),selectedCharFrom):map.starts[selectionFrom];
@@ -2217,7 +2240,7 @@ public class ReaderActivity extends NavigationActivity {
                 if(docUri.equals(obj.optString("uri")))current=obj;else updated.put(obj);
             }
             if(current==null)current=new org.json.JSONObject();
-            current.put("uri",docUri);current.put("title",title);current.put("author",author);
+            current.put("uri",docUri);current.put("title",title);current.put("author",author);String documentFormat=prefs.getString("text_document_format:"+docUri,"");if(!documentFormat.isEmpty())current.put("format",documentFormat.toUpperCase(java.util.Locale.ROOT));
             int libraryIndex=UnifiedReadingProgress.read(prefs,docUri,index);
             current.put("index",libraryIndex);current.put("wordCount",words.length);
             current.put("progress",(libraryIndex+1)*100/Math.max(1,words.length));
@@ -3093,6 +3116,8 @@ public class ReaderActivity extends NavigationActivity {
         chteicoCompleteIfReachedEnd();save();stop();super.onPause();
     }
     @Override protected void onDestroy(){
+        if(translationWorker!=null)translationWorker.interrupt();
+        if(activeTranslationDialog!=null){activeTranslationDialog.dismiss();activeTranslationDialog=null;}
         bookLoadSerial++;modeRequestSerial++;if(bookLoadThread!=null)bookLoadThread.interrupt();if(speechWarmup!=null)speechWarmup.interrupt();
         if(!pinnedWebUri.isEmpty())WebPageImporter.unpin(pinnedWebUri);
         if(ttsScrollController!=null){ttsScrollController.dispose();ttsScrollController=null;}

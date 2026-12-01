@@ -14,11 +14,29 @@ final class EdgeSpeechLayout {
     private static final String NAME="edge-block-layout-v182.txt";
     final int first,normal;
     final boolean legacyParagraphs;
+    final int liveMode; // 0=legacy/bulk, 1=adaptive, 2=sentences
+    private static final String LIVE_NAME="edge-block-layout-v213-live.txt";
     private EdgeSpeechLayout(int first,int normal){this(first,normal,false);}
-    private EdgeSpeechLayout(int first,int normal,boolean legacy){this.first=first;this.normal=normal;legacyParagraphs=legacy;}
+    private EdgeSpeechLayout(int first,int normal,boolean legacy){this(first,normal,legacy,0);}
+    private EdgeSpeechLayout(int first,int normal,boolean legacy,int mode){this.first=first;this.normal=normal;legacyParagraphs=legacy;liveMode=mode;}
     static EdgeSpeechLayout current(){
         return new EdgeSpeechLayout(EdgeAdaptiveBlocks.priorityTarget(),
             EdgeAdaptiveBlocks.normalTarget());
+    }
+    /** New live groups are separate from bulk grouping. A pre-existing bulk or
+     * v182 marker always wins in adaptive mode to avoid invalidating saved audio. */
+    static synchronized EdgeSpeechLayout liveForFolder(File folder,String strategy){
+        if("sentences".equals(strategy))return new EdgeSpeechLayout(1,1,false,2);
+        if("blocks".equals(strategy))return current();
+        if(folder==null)return new EdgeSpeechLayout(1,320,false,1);
+        File old=new File(folder,NAME),marker=new File(folder,LIVE_NAME);
+        if(old.isFile())return forFolder(folder);
+        if(marker.isFile())try{int n=Integer.parseInt(readSmall(marker).trim());if(n>=200&&n<=400)return new EdgeSpeechLayout(1,n,false,1);}catch(Exception ignored){}
+        File[] mp3=folder.listFiles((parent,name)->name.endsWith(".mp3"));
+        if(mp3!=null&&mp3.length>0)return forFolder(folder);
+        int target=EdgeAdaptiveBlocks.liveTarget();
+        try{if(folder.isDirectory()||folder.mkdirs()){File tmp=new File(folder,LIVE_NAME+".pending");try(FileOutputStream out=new FileOutputStream(tmp)){out.write(Integer.toString(target).getBytes(StandardCharsets.UTF_8));out.getFD().sync();}if(!tmp.renameTo(marker))tmp.delete();}}catch(Exception ignored){}
+        return new EdgeSpeechLayout(1,target,false,1);
     }
     private static String readSmall(File file)throws Exception {
         try(FileInputStream input=new FileInputStream(file);

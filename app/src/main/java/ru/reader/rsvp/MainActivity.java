@@ -149,6 +149,7 @@ public class MainActivity extends NavigationActivity {
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
         ChteicoStore.markAppLaunch(this);
+        ReadingStatisticsStore.initialize(this);
         getWindow().clearFlags(android.view.WindowManager.LayoutParams.FLAG_FULLSCREEN);
         getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_VISIBLE);
         prefs = getSharedPreferences("reader", MODE_PRIVATE);
@@ -167,7 +168,7 @@ public class MainActivity extends NavigationActivity {
             prefs.edit().putLong("update_last_check", System.currentTimeMillis()).apply();
             new UpdateManager(this).check(true);
         }
-        consumeDrawerAction(getIntent());
+        consumeDrawerAction(getIntent());if(b==null)consumeExternalDocument(getIntent());
     }
 
     @Override protected void onSaveInstanceState(Bundle state){
@@ -178,7 +179,28 @@ public class MainActivity extends NavigationActivity {
     }
 
     @Override protected void onNewIntent(Intent intent){
-        super.onNewIntent(intent);setIntent(intent);consumeDrawerAction(intent);
+        super.onNewIntent(intent);setIntent(intent);consumeDrawerAction(intent);consumeExternalDocument(intent);
+    }
+    /** Open supported documents shared by a system file manager; copy only when a durable grant is unavailable. */
+    private void consumeExternalDocument(Intent intent){
+        if(intent==null||!Intent.ACTION_VIEW.equals(intent.getAction())||intent.getData()==null)return;
+        final Uri source=intent.getData();final String mime=intent.getType();intent.setAction(null);intent.setData(null);
+        if(!"content".equals(source.getScheme())&&!"file".equals(source.getScheme()))return;
+        new Thread(()->{java.io.File imported=null;try{
+            String name=source.getLastPathSegment();try(android.database.Cursor cursor=getContentResolver().query(source,new String[]{android.provider.OpenableColumns.DISPLAY_NAME},null,null,null)){if(cursor!=null&&cursor.moveToFirst()&&cursor.getString(0)!=null)name=cursor.getString(0);}catch(Exception ignored){}
+            if(name==null)name="Document";String suffix=name.lastIndexOf('.')>=0?name.substring(name.lastIndexOf('.')+1).toLowerCase(java.util.Locale.ROOT):"";
+            if(!suffix.matches("pdf|txt|docx|odt")){
+                if("application/pdf".equals(mime))suffix="pdf";else if("text/plain".equals(mime))suffix="txt";else if("application/vnd.openxmlformats-officedocument.wordprocessingml.document".equals(mime))suffix="docx";else if("application/vnd.oasis.opendocument.text".equals(mime))suffix="odt";else throw new java.io.IOException("Неподдерживаемый документ");
+                name+="."+suffix;
+            }
+            name=SafeDownloadTransfer.safe(name);final boolean pdf="pdf".equals(suffix);Uri selected=source;
+            boolean persisted=false;try{getContentResolver().takePersistableUriPermission(source,Intent.FLAG_GRANT_READ_URI_PERMISSION);persisted=true;}catch(Exception ignored){}
+            if(!persisted){java.io.File dir=new java.io.File(getFilesDir(),"imported_documents/"+java.util.UUID.randomUUID());if(!dir.mkdirs())throw new java.io.IOException("Не удалось подготовить папку");imported=new java.io.File(dir,name);
+                try(java.io.InputStream in=getContentResolver().openInputStream(source);java.io.OutputStream out=new java.io.FileOutputStream(imported)){if(in==null)throw new java.io.IOException("Файл недоступен");byte[] bytes=new byte[65536];int n;long size=0,limit=pdf?2L*1024*1024*1024:250L*1024*1024;while((n=in.read(bytes))!=-1){size+=n;if(size>limit)throw new java.io.IOException("Файл слишком большой");out.write(bytes,0,n);}if(size==0)throw new java.io.IOException("Файл пуст");}selected=Uri.fromFile(imported);
+            }
+            if(pdf){PdfPageProvider.pageCount(getApplicationContext(),selected);WebTransferUploadManager.registerComic(getApplicationContext(),name,selected);}else{prefs.edit().putString("text_document_format:"+selected,suffix).apply();WebTransferUploadManager.registerBook(getApplicationContext(),name,selected);}
+            final Uri ready=selected;runOnUiThread(()->{if(isFinishing()||isDestroyed())return;loadPrefs();if(pdf)openComic(ready.toString());else openBook(ready.toString(),false,true);});
+        }catch(Exception e){if(imported!=null)imported.delete();importError(e);}},"external-document").start();
     }
     private void consumeDrawerAction(Intent intent){
         if(intent==null)return;
@@ -831,7 +853,7 @@ public class MainActivity extends NavigationActivity {
         TextView name=text(m.title,17,true);name.setMaxLines(2);name.setEllipsize(TextUtils.TruncateAt.END);
         info.addView(name);
         if(WebPageImporter.temporary(this,m.uri)){TextView status=text(android.net.Uri.parse(WebPageImporter.source(this,m.uri)).getHost()+" · Временная веб-страница",12,false);status.setTextColor(faintText());info.addView(status);}
-        TextView progress=text(readingResumeStats(m),12,false);progress.setTextColor(faintText());
+        TextView progress=text((m.format.toLowerCase(java.util.Locale.ROOT).matches("txt|docx|odt")?m.format.toUpperCase(java.util.Locale.ROOT)+" · ":"")+readingResumeStats(m),12,false);progress.setTextColor(faintText());
         progress.setMaxLines(2);progress.setEllipsize(TextUtils.TruncateAt.END);info.addView(progress);
         addResumeButton(info,()->openBook(m.uri,false,true),"Продолжить",v->bookMenu(m,v));
         card.setOnClickListener(v->openBook(m.uri,false,true));
@@ -870,7 +892,7 @@ public class MainActivity extends NavigationActivity {
             auth.setEllipsize(TextUtils.TruncateAt.END);
             info.addView(auth);
         }
-        TextView percent=text((finished ? "Завершено · " : "") + m.progress+"% прочитано",12,false);
+        TextView percent=text((m.format.toLowerCase(java.util.Locale.ROOT).matches("txt|docx|odt")?m.format.toUpperCase(java.util.Locale.ROOT)+" · ":"")+(finished ? "Завершено · " : "") + m.progress+"% прочитано",12,false);
         percent.setTextColor(finished ? subduedText() : faintText());
         info.addView(percent);
         row.addView(info,infoLp);
@@ -1399,7 +1421,7 @@ public class MainActivity extends NavigationActivity {
             else if(kind==UniversalMediaImporter.COMIC)UniversalMediaImporter.comic(getApplicationContext(),uri,folder,scan);
             java.util.ArrayList<BookMeta> added=new java.util.ArrayList<>();
             if(kind==UniversalMediaImporter.BOOK){
-                for(androidx.documentfile.provider.DocumentFile f:scan.books){BookMeta m=new BookMeta();m.uri=f.getUri().toString();m.title=ComicLibrary.safeName(f);m.format=m.title.toLowerCase(java.util.Locale.ROOT).endsWith(".epub")?"EPUB":"FB2";added.add(m);}
+                for(androidx.documentfile.provider.DocumentFile f:scan.books){BookMeta m=new BookMeta();m.uri=f.getUri().toString();m.title=ComicLibrary.safeName(f);m.format=extensionFromUri(m.title).toUpperCase(java.util.Locale.ROOT);added.add(m);}
                 if(!scan.html.isEmpty()){HtmlFolderLibrary.Result result=HtmlFolderLibrary.importFolder(getApplicationContext(),uri);BookMeta m=new BookMeta();m.uri=result.uri;m.title=result.title;m.format="HTML";added.add(m);}
             }
             runOnUiThread(()->{if(isFinishing()||isDestroyed())return;loadPrefs();for(BookMeta m:added)if(meta(m.uri)==null)library.add(m);saveAll();draw();Toast.makeText(this,"Добавлено в библиотеку",Toast.LENGTH_SHORT).show();});
@@ -1426,7 +1448,7 @@ public class MainActivity extends NavigationActivity {
     /** + -> Книгу -> Импортировать папку с HTML. */
     private void showBookImportMenu(){
         new SwipeDialogs.Builder(this).setTitle("Добавить книгу")
-            .setItems(new String[]{"Выбрать EPUB / FB2 / HTML файл", "Импортировать папку с HTML"},(d,which)->{
+            .setItems(new String[]{"Выбрать EPUB / FB2 / HTML / TXT / DOCX / ODT", "Импортировать папку с HTML"},(d,which)->{
                 if(which==0)pick();
                 else{
                     Intent intent=new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE);
@@ -1467,8 +1489,8 @@ public class MainActivity extends NavigationActivity {
     }
     private void showComicImportMenu(){
         new SwipeDialogs.Builder(this).setTitle("Добавить в Комиксотеку")
-            .setItems(new String[]{"Папка с HTML-главами","Папка с изображениями","Папка с архивами CBZ / CBR"},(d,which)->{
-                importComicFolder();
+            .setItems(new String[]{"Папка с HTML-главами","Папка с изображениями","Папка с архивами CBZ / CBR / PDF","Выбрать PDF / CBZ / CBR файл"},(d,which)->{
+                if(which==3)pickUniversal(false);else importComicFolder();
             }).setNegativeButton("Отмена",null).show();
     }
     private void openComic(String uri){startActivity(new Intent(this,ComicReaderActivity.class).putExtra("comic_uri",uri));}
@@ -1502,7 +1524,7 @@ public class MainActivity extends NavigationActivity {
         LinearLayout info=column();LinearLayout.LayoutParams detailLp=new LinearLayout.LayoutParams(0,-2,1);
         detailLp.leftMargin=dp(12);content.addView(info,detailLp);
         TextView name=text(recent.title,17,true);name.setMaxLines(2);name.setEllipsize(TextUtils.TruncateAt.END);info.addView(name);
-        TextView progress=text(recent.compactProgress(),12,false);progress.setTextColor(faintText());info.addView(progress);
+        TextView progress=text(("pdf".equals(recent.kind)?"PDF · ":"")+recent.compactProgress(),12,false);progress.setTextColor(faintText());info.addView(progress);
         addResumeButton(info,()->openComic(recent.uri),"Продолжить",v->comicMenu(recent,v));
         card.setOnClickListener(v->openComic(recent.uri));
         add(host,card);
@@ -1530,7 +1552,7 @@ public class MainActivity extends NavigationActivity {
                 infoLp.setMargins(dp(10),0,dp(5),0);line.addView(info,infoLp);
                 TextView title=text(item.title,16,true);title.setMaxLines(2);
                 title.setEllipsize(TextUtils.TruncateAt.END);info.addView(title);
-                TextView progress=text(item.compactProgress(),12,false);
+                TextView progress=text(("pdf".equals(item.kind)?"PDF · ":"")+item.compactProgress(),12,false);
                 progress.setTextColor(faintText());info.addView(progress);
                 View more=itemMenuButton(v->comicMenu(item,v));
                 line.addView(more,new LinearLayout.LayoutParams(dp(38),dp(42)));
@@ -1811,7 +1833,9 @@ public class MainActivity extends NavigationActivity {
             }).start();return;
         }
         if (req == 7 && res == RESULT_OK && data != null && data.getData()!=null) {
-            handleBookSelection(data.getData());
+            Uri uri=data.getData();try{getContentResolver().takePersistableUriPermission(uri,Intent.FLAG_GRANT_READ_URI_PERMISSION);}catch(Exception ignored){}
+            androidx.documentfile.provider.DocumentFile selected=androidx.documentfile.provider.DocumentFile.fromSingleUri(this,uri);if(selected!=null&&UniversalMediaKind.kind(ComicLibrary.safeName(selected),selected.getType())==UniversalMediaKind.COMIC){universalScan(uri,false);return;}
+            handleBookSelection(uri);
         }
     }
 
@@ -1824,7 +1848,7 @@ public class MainActivity extends NavigationActivity {
             else{
                 pendingBookImport=selected;
                 new SwipeDialogs.Builder(this).setTitle("Выберите папку Book")
-                    .setMessage("EPUB, FB2 и HTML будут сохранены в выбранной вами папке Book через Android SAF.")
+                    .setMessage("EPUB, FB2, HTML, TXT, DOCX и ODT будут сохранены в выбранной вами папке Book через Android SAF.")
                     .setNegativeButton("Открыть без копирования",(d,w)->{pendingBookImport=null;openBook(selected.toString(),false,true);})
                     .setPositiveButton("Выбрать Book",(d,w)->DownloadFolderPicker.choose(this,
                         DownloadFolderPicker.BOOK_REQUEST,DownloadFolderPicker.BOOK)).show();
@@ -1965,6 +1989,9 @@ public class MainActivity extends NavigationActivity {
         String low = u == null ? "" : u.toLowerCase(Locale.ROOT);
         if (low.contains(".epub")) return "epub";
         if (low.contains(".fb2")) return "fb2";
+        if (low.contains(".txt")) return "txt";
+        if (low.contains(".docx")) return "docx";
+        if (low.contains(".odt")) return "odt";
         if (low.contains(".html") || low.contains(".htm")) return "html";
         return "";
     }
@@ -2105,6 +2132,11 @@ public class MainActivity extends NavigationActivity {
             m.title=newName;if(m.uri.equals(currentUri))title=newName;saveAll();draw();return true;
         }));
         menuAction(menu,"Изменить обложку",()->pickLibraryCover("text",m.uri));
+        if("txt".equalsIgnoreCase(m.format)||"txt".equals(extensionFromUri(m.uri))||"txt".equals(prefs.getString("text_document_format:"+m.uri,"")))menuAction(menu,"Кодировка TXT",()->{
+            String[] enc={"","UTF-8","UTF-16LE","UTF-16BE","windows-1251","windows-1252","KOI8-R","IBM866"};String[] names={"Автоматически","UTF-8","UTF-16 LE","UTF-16 BE","Windows-1251","Windows-1252","KOI8-R","CP866"};
+            String old=prefs.getString("txt_encoding:"+m.uri,"");int selected=Math.max(0,java.util.Arrays.asList(enc).indexOf(old));
+            new SwipeDialogs.Builder(this).setTitle("Кодировка TXT").setSingleChoiceItems(names,selected,(d,n)->{prefs.edit().putString("txt_encoding:"+m.uri,enc[n]).apply();ReaderBookCache.invalidate(this,Uri.parse(m.uri));UnifiedBookSession.invalidate(m.uri);d.dismiss();openBook(m.uri,false,true);}).setNegativeButton("Отмена",null).show();
+        });
         if(!temporary){menuAction(menu,"Перенести в папку",()->chooseLibraryMove("text",m.uri,m.title));
         menuAction(menu,"Убрать из библиотеки",()->confirmForget(m.title,()->forgetText(m.uri)));}
         menuAction(menu,"Удалить полностью",()->confirmFullDelete(m.title,()->LibraryDelete.text(getApplicationContext(),m.uri,m.title),()->{loadPrefs();forgetText(m.uri);}));

@@ -88,6 +88,7 @@ final class ComicCovers {
     }
     static Bitmap coverFromChapter(Context c,ComicLibrary.Comic comic,int chapterIndex) throws Exception {
         String key=comic.uri+"#"+chapterIndex;
+        if("pdf".equals(comic.kind)){String revision=MediaFactsCache.revision(c,Uri.parse(comic.uri));if(revision.isEmpty()){try(PdfPageProvider pdf=new PdfPageProvider(c,Uri.parse(comic.uri))){return pdf.bitmap(0,480);}}key+="@"+revision;}
         Bitmap resident=fromMemory(key);if(resident!=null)return resident;
         File cached=cached(c,key);
         // Avoid expensive ComicLibrary.chapters()/SAF before consulting the disk cache.
@@ -100,7 +101,8 @@ final class ComicCovers {
         if(chapters.isEmpty())return null;
         ComicLibrary.Chapter chapter=chapters.get(Math.max(0,Math.min(chapterIndex,chapters.size()-1)));
         Bitmap bitmap=null;
-        if("single_image".equals(chapter.type)){
+        if("pdf".equals(chapter.type)){try(PdfPageProvider pdf=new PdfPageProvider(c,chapter.pdfUri)){bitmap=pdf.bitmap(0,480);}}
+        else if("single_image".equals(chapter.type)){
             Uri source=Uri.parse(comic.uri);BitmapFactory.Options bounds=new BitmapFactory.Options();bounds.inJustDecodeBounds=true;
             try(InputStream in=c.getContentResolver().openInputStream(source)){BitmapFactory.decodeStream(in,null,bounds);}
             try(InputStream in=c.getContentResolver().openInputStream(source)){bitmap=BitmapFactory.decodeStream(in,null,sample(bounds));}

@@ -103,11 +103,12 @@ final class LibraryDelete {
             DownloadOperationCoordinator.run(c,d,()->{DownloadArchiveStore.Entry e=new DownloadArchiveStore.Entry();e.id=d.id;e.type=d.type;e.source=d.source;e.bookUri=d.bookUri;DownloadArchiveDelete.delete(c,e);DownloadArchiveStore.removedFiles(c,d.id);});
         }else{
             DocumentFile single=ComicLibrary.single(c,item);
-            if(single!=null&&single.isFile())deleteFile(c,item.uri);
+            if("pdf".equals(item.kind)||single!=null&&single.isFile())deleteFile(c,item.uri);
             else{
                 DocumentFile root=ComicLibrary.tree(c,item);if(root==null||!root.isDirectory())throw new IOException("Папка комикса недоступна");
                 HashSet<String> files=new HashSet<>();
                 for(ComicLibrary.Chapter chapter:ComicLibrary.chapters(c,item)){
+                    if(chapter.pdfUri!=null)files.add(chapter.pdfUri.toString());
                     if(chapter.archiveFile!=null)files.add(chapter.archiveFile.getUri().toString());
                     if(chapter.htmlFile!=null)throw new IOException("HTML-комикс со связанными ресурсами: безопасное удаление папки пока не поддерживается");
                     if("images".equals(chapter.type))for(String path:chapter.imagePaths){DocumentFile f=root;for(String part:path.split("/")){if(f==null)break;f=f.findFile(part);}if(f==null||!f.isFile())throw new IOException("Не найдена страница");files.add(f.getUri().toString());}

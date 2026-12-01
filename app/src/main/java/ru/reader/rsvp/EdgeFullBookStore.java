@@ -43,8 +43,9 @@ final class EdgeFullBookStore {
     }
     static synchronized Job create(Context ctx,String uri,String title,String voice,String rate,int chars){
         Job j=read(jobFolder(ctx,uri));
-        if(j==null){j=new Job();j.uri=uri;j.directory=jobFolder(ctx,uri);}
-        j.title=title;j.voice=voice;j.rate=rate;j.chars=chars;
+        if(j==null){j=new Job();j.uri=uri;j.directory=jobFolder(ctx,uri);j.rate="+0%";}
+        else if(!j.voice.equals(voice))j.rate="+0%";
+        j.title=title;j.voice=voice;j.chars=chars;
         j.mp3Dir=new File(EdgeBookStorage.bookFolder(ctx,uri,title),"EdgeTTS");
         j.directory.mkdirs();j.mp3Folder().mkdirs();
         DownloadsRepository.storeEdgeMeta(EdgeBookStorage.bookFolder(ctx,uri,title),uri,title,0);

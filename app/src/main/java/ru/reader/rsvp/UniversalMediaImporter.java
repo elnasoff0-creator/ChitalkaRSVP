@@ -34,7 +34,7 @@ final class UniversalMediaImporter {
             case BOOK:s.books.add(file);break;
             case AUDIO:s.audio.add(file);break;
             case HTML:s.html.add(file);break;
-            case COMIC:if(ComicLibrary.isArchiveName(name))s.archives.add(file);else s.images.add(file);break;
+            case COMIC:if(ComicLibrary.isArchiveName(name)||ComicLibrary.isPdfName(name)||"application/pdf".equals(file.getType()))s.archives.add(file);else s.images.add(file);break;
         }
     }
     static void audio(Context c,Uri uri,Scan s,boolean folder,boolean separate)throws Exception{
@@ -52,11 +52,13 @@ final class UniversalMediaImporter {
         item=new ComicLibrary.Comic();item.uri=uri.toString();
         DocumentFile root=folder?DocumentFile.fromTreeUri(c,uri):DocumentFile.fromSingleUri(c,uri);
         item.title=ComicLibrary.safeName(root);item.kind=folder?"auto":!s.images.isEmpty()?"single_image":"auto";
+        if(!folder&&(ComicLibrary.isPdfName(item.title)||"application/pdf".equals(root.getType())))item.kind="pdf";
         if(!folder&&!s.html.isEmpty())throw new IOException("Для HTML с изображениями выберите содержащую их папку");
-        if(!folder&&!s.archives.isEmpty()){
+        if(!folder&&!s.archives.isEmpty()&&!"pdf".equals(item.kind)){
             try{if(ComicLibrary.countArchive(c,uri,item.title)<=0)throw new IOException("В архиве нет страниц");}catch(Exception e){throw new IOException("Не удалось прочитать архив: "+e.getMessage(),e);}
         }
-        if(ComicLibrary.chapters(c,item).isEmpty())throw new IOException("Нет доступных глав; выберите папку произведения");
+        if("pdf".equals(item.kind)){try{int count=PdfPageProvider.pageCount(c,uri);item.chapterTotal=1;item.pageTotal=count;item.pageCounts.add(count);}catch(Exception e){throw new IOException("PDF повреждён, защищён паролем или недоступен",e);}}
+        else if(ComicLibrary.chapters(c,item).isEmpty())throw new IOException("Нет доступных глав; выберите папку произведения");
         ComicLibrary.save(c,item);
         if(s.cover!=null)c.getSharedPreferences("reader",0).edit().putString("wifi_comic_cover:"+item.uri,s.cover.getUri().toString()).apply();
     }

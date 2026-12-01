@@ -32,6 +32,7 @@ final class EdgeSpeechSegments {
             if(words==null)words=SentenceChunks.wordPositions(raw);
             pieces.addAll(fitPieces(raw,sentence,words,checker));
         }
+        if(layout.liveMode!=0)return liveGroups(raw,chapters,checker,layout,pieces);
         SentenceChunks.Chunk first=null,last=null;
         final int laterTarget=Math.min(MAX,layout.normal);
         final int firstTarget=Math.min(MAX,layout.first);
@@ -67,6 +68,27 @@ final class EdgeSpeechSegments {
             compact.add(part);
         }
         return compact;
+    }
+    private static ArrayList<SentenceChunks.Chunk> liveGroups(String raw,BookChapterIndex chapters,TextFits checker,EdgeSpeechLayout layout,ArrayList<SentenceChunks.Chunk> pieces){
+        if(layout.liveMode==2)return pieces;ArrayList<SentenceChunks.Chunk> out=new ArrayList<>();SentenceChunks.Chunk first=null,last=null;
+        boolean opening=true;
+        for(SentenceChunks.Chunk next:pieces){
+            if(last!=null){String between=raw.substring(last.toChar,next.fromChar);boolean paragraph=between.contains("\n\n")||between.contains("\r\n\r\n");boolean chapter=chapters!=null&&chapters.size()>0&&chapters.atChar(last.fromChar)!=chapters.atChar(next.fromChar);
+                if(paragraph||chapter){if(first!=null){out.add(join(raw,first,last));first=null;}opening=true;}
+            }
+            if(opening){out.add(next);opening=false;last=next;continue;}
+            if(first!=null&&!canMerge(raw,join(raw,first,last),next,chapters,checker,layout.normal)){out.add(join(raw,first,last));first=null;}
+            if(first==null)first=next;last=next;
+        }
+        if(first!=null)out.add(join(raw,first,last));return out;
+    }
+    /** An uncached explicit start uses exactly the first complete sentence, then
+     * compact adjacent sentences up to the normal live target. Cached full groups
+     * use their original WordBoundary path, not this override. */
+    static ArrayList<SentenceChunks.Chunk> livePriorityPieces(String raw,SentenceIndex index,int selectedWord,int groupEndWord,TextFits checker){
+        ArrayList<SentenceChunks.Chunk> legacy=priorityPieces(raw,index,selectedWord,groupEndWord,checker);
+        if(legacy.isEmpty())return legacy;SentenceChunks.Chunk first=index.atWordRange(selectedWord);if(first==null||first.toWord>=groupEndWord||(checker!=null&&!checker.fits(first.text)))return legacy;
+        ArrayList<SentenceChunks.Chunk> result=new ArrayList<>();result.add(first);result.addAll(priorityPieces(raw,index,first.toWord,groupEndWord,checker));return result;
     }
     /** Return only stable prefix groups. The final group of a truncated prefix
      * may change when the next sentence arrives. Keeping it out preserves

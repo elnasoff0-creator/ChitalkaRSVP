@@ -37,6 +37,7 @@ public final class RanobesDownloadWorker extends Worker {
         File target=RanobesStorage.chapter(c,job);
         if("complete".equals(job.status)&&target.isFile()&&target.length()>100)return Result.success();
         if(target.isFile()&&target.length()>100){save(c,job,"complete","");refresh(c,job.sourceKey());return Result.success();}
+        if("ru".equals(job.language)&&job.translator.isEmpty())job.translator=TranslationSettings.read(c).provider;
         save(c,job,"running","");
         try{setForegroundAsync(foreground(c,job));}catch(Exception ignored){}
         try{
@@ -45,9 +46,11 @@ public final class RanobesDownloadWorker extends Worker {
             book.cover=job.cover;book.author=job.author;
             RanobesStorage.cover(c,book,api,job.language);
             RanobesApi.Chapter chapter=new RanobesApi.Chapter(job.chapterId,job.chapterUrl,job.title,job.volume,job.index);
-            String html=api.chapterHtml(chapter);
+            File original=new File(target.getParentFile(),target.getName()+".source");
+            String html="ru".equals(job.language)&&original.isFile()?new String(RanobesStorage.read(original,4L*1024*1024),java.nio.charset.StandardCharsets.UTF_8):api.chapterHtml(chapter);
+            if("ru".equals(job.language)&&!original.isFile())RanobesStorage.atomic(original,html.getBytes(java.nio.charset.StandardCharsets.UTF_8));
             if(stopped(c,job)||isStopped())return Result.success();
-            if("ru".equals(job.language))html=RanobesTranslate.toRussian(html);
+            if("ru".equals(job.language)){TranslationSettings global=TranslationSettings.read(c);TranslationSettings settings=new TranslationSettings(job.translator,"en","ru",global.glossary,global.allowed,global.wifi);html=RanobesTranslate.toRussian(c,html,settings,()->stopped(c,job)||isStopped());String heading=TranslationManager.translate(c,settings,job.title,false,()->stopped(c,job)||isStopped());if(!heading.trim().isEmpty())job.title=heading;}
             if(stopped(c,job)||isStopped())return Result.success();
             RanobesStorage.saveChapter(c,job,html);
             String publicationIssue="";

@@ -600,12 +600,5 @@ public final class ChteicoActivity extends NavigationActivity {
         new SwipeDialogs.Builder(this).setTitle("Улов").setView(scroll)
             .setPositiveButton("Закрыть",null).show();
     }
-    private void statistics(){new SwipeDialogs.Builder(this).setTitle("Книжная статистика")
-        .setMessage("Книг открыто: "+p.getInt("opened_books_count",0)+"\nПрочитано: "+p.getInt("finished_books_count",0)
-        +"\nАудиокниг открыто: "+p.getInt("opened_audio_count",0)+"\nПрослушано полностью: "+p.getInt("finished_audio_count",0)
-        +"\nОбычное чтение: "+mins("seconds_classic")+" мин\nСкорочтение и Курсор: "+mins("seconds_speed")
-        +" мин\nАудио: "+mins("seconds_audio")+" мин\nСерия дней: "+p.getInt("streak",0)
-        +"\nЛучшая серия: "+p.getInt("best_streak",0)
-        +"\nСессий: "+p.getInt("sessions",0)+"\nПройдено слов: "+p.getLong("words_advanced",0))
-        .setPositiveButton("Понятно",null).show();}
+    private void statistics(){startActivity(new android.content.Intent(this,StatisticsActivity.class));}
 }

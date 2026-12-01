@@ -19,7 +19,7 @@ import java.util.Map;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
-/** Title/volume/chapter picker. Russian is a separate on-device ML Kit translation. */
+/** Title/volume/chapter picker. Russian uses the shared online translator. */
 public final class RanobesBookActivity extends NavigationActivity {
     private static final int BG=0xfff3e7d5,INK=0xff30221e;
     private final ExecutorService network=Executors.newSingleThreadExecutor();
@@ -51,7 +51,7 @@ public final class RanobesBookActivity extends NavigationActivity {
         ImageView folder=new ImageView(this);folder.setImageResource(R.drawable.ic_folder_audio);folder.setColorFilter(INK);folder.setPadding(dp(10),dp(10),dp(10),dp(10));folder.setBackground(shape());bar.addView(folder,new LinearLayout.LayoutParams(dp(44),dp(44)));folder.setOnClickListener(v->DownloadFolderPicker.choose(this,DownloadFolderPicker.RANOBE_REQUEST,DownloadFolderPicker.RANOBE));
         this.state=text("Загружаем сведения и оглавление…",13,false);add(root,this.state,12);
         LinearLayout options=new LinearLayout(this);options.setGravity(Gravity.CENTER_VERTICAL);add(root,options,8);
-        languageButton=button("ru".equals(language)?"Русский · ML Kit ▾":"Оригинал · английский ▾",this::languageDialog);options.addView(languageButton,new LinearLayout.LayoutParams(-1,dp(47)));
+        languageButton=button("ru".equals(language)?"Русский · онлайн ▾":"Оригинал · английский ▾",this::languageDialog);options.addView(languageButton,new LinearLayout.LayoutParams(-1,dp(47)));
         alsoOriginal=new CheckBox(this);alsoOriginal.setText("Сохранить оригинал отдельно при русском переводе");alsoOriginal.setTextColor(INK);alsoOriginal.setVisibility("ru".equals(language)?android.view.View.VISIBLE:android.view.View.GONE);add(root,alsoOriginal,5);
         ScrollView scroll=new ScrollView(this);LinearLayout.LayoutParams sp=new LinearLayout.LayoutParams(-1,0,1);sp.topMargin=dp(9);root.addView(scroll,sp);
         list=new LinearLayout(this);list.setOrientation(LinearLayout.VERTICAL);scroll.addView(list);
@@ -59,7 +59,7 @@ public final class RanobesBookActivity extends NavigationActivity {
         fetch();
     }
     @Override protected void onActivityResult(int req,int result,Intent data){super.onActivityResult(req,result,data);DownloadFolderPicker.receive(this,req,result,data,DownloadFolderPicker.RANOBE_REQUEST,DownloadFolderPicker.RANOBE);}
-    private void languageDialog(){String[] names={"Оригинальный текст (английский)","Русский — машинный перевод на устройстве (ML Kit)"};
+    private void languageDialog(){String[] names={"Оригинальный текст (английский)","Русский — онлайн-перевод"};
         new SwipeDialogs.Builder(this).setTitle("Язык скачиваемой книги")
             .setItems(names,(dialog,index)->{language=index==1?"ru":"en";languageButton.setText(index==1?names[1]+" ▾":names[0]+" ▾");alsoOriginal.setVisibility(index==1?android.view.View.VISIBLE:android.view.View.GONE);})
             .setNegativeButton("Отмена",null).show();}
@@ -159,12 +159,12 @@ public final class RanobesBookActivity extends NavigationActivity {
     }
     private void confirm(List<RanobesApi.Chapter> selection){if(title==null||selection.isEmpty()){Toast.makeText(this,"Выберите главы",Toast.LENGTH_SHORT).show();return;}
         String detail="Глав: "+selection.size()+". Готовые главы будут пропущены.\n"+
-            ("ru".equals(language)?"Русский перевод создаётся на устройстве через Google ML Kit после скачивания исходного HTML; это не перевод GTranslate сайта. Для первого запуска потребуется модель (~30 МБ).\n":"")+
+            ("ru".equals(language)?"Русский перевод выполняется выбранным онлайн-переводчиком после скачивания HTML. Текст будет отправлен Google или Яндексу. Разрешите отправку в настройках переводчика.\n":"")+
             "Закрытые и защищённые главы не загружаются.";
         new SwipeDialogs.Builder(this).setTitle("Скачать с Ranobes.net?").setMessage(detail)
             .setNegativeButton("Отмена",null).setPositiveButton("Скачать",(d,w)->download(selection)).show();
     }
-    private void download(List<RanobesApi.Chapter> selected){ArrayList<RanobesStorage.Job> jobs=new ArrayList<>();for(RanobesApi.Chapter ch:selected){jobs.add(RanobesStorage.Job.make(title,ch,language));if("ru".equals(language)&&alsoOriginal.isChecked())jobs.add(RanobesStorage.Job.make(title,ch,"en"));}
+    private void download(List<RanobesApi.Chapter> selected){if("ru".equals(language)&&!TranslationSettings.read(this).allowed){startActivity(new Intent(this,TranslationSettingsActivity.class));Toast.makeText(this,"Разрешите онлайн-перевод и повторите скачивание",Toast.LENGTH_LONG).show();return;}ArrayList<RanobesStorage.Job> jobs=new ArrayList<>();for(RanobesApi.Chapter ch:selected){RanobesStorage.Job job=RanobesStorage.Job.make(title,ch,language);if("ru".equals(language))job.translator=TranslationSettings.read(this).provider;jobs.add(job);if("ru".equals(language)&&alsoOriginal.isChecked())jobs.add(RanobesStorage.Job.make(title,ch,"en"));}
         int added=RanobesQueue.enqueue(this,jobs);
         Toast.makeText(this,"Поставлено в очередь: "+added+" глав",Toast.LENGTH_LONG).show();
         startActivity(new Intent(this,UnifiedDownloadManagerActivity.class)

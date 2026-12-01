@@ -38,9 +38,10 @@ final class ComicLibrary {
             if(counts!=null)for(int i=0;i<counts.length();i++)c.pageCounts.add(counts.optInt(i,-1));return c;}
     }
     static final class Chapter {
-        String title="";String type="html";String stableId="";DocumentFile htmlFile,archiveFile;int pageCount=-1;ArrayList<String> imagePaths=new ArrayList<>();
+        String title="";String type="html";String stableId="";DocumentFile htmlFile,archiveFile;Uri pdfUri;int pageCount=-1;ArrayList<String> imagePaths=new ArrayList<>();
         String identity(){
             if(!stableId.isEmpty())return stableId;
+            if(pdfUri!=null)return "pdf:"+pdfUri;
             if(htmlFile!=null)return "html:"+htmlFile.getUri();
             if(archiveFile!=null)return "archive:"+archiveFile.getUri();
             if(!imagePaths.isEmpty()&&"archive".equals(type))return "archive-file:"+title;
@@ -78,7 +79,8 @@ final class ComicLibrary {
             int count=i<comic.pageCounts.size()?comic.pageCounts.get(i):-1;
             if(count<=0){
                 try{
-                    if("archive_tree".equals(ch.type)&&ch.archiveFile!=null)
+                    if("pdf".equals(ch.type)&&ch.pdfUri!=null)count=PdfPageProvider.pageCount(context,ch.pdfUri);
+                    else if("archive_tree".equals(ch.type)&&ch.archiveFile!=null)
                         count=countArchive(context,ch.archiveFile.getUri(),safeName(ch.archiveFile));
                     else if("mangalib_cbz".equals(ch.type)&&!ch.imagePaths.isEmpty())
                         count=countLocalCbz(MangaLibStorage.localArchive(context,ch.imagePaths.get(0)));
@@ -135,6 +137,9 @@ final class ComicLibrary {
 
     static ArrayList<Chapter> chapters(Context c,Comic comic){
         ArrayList<Chapter> out=new ArrayList<>();
+        if("pdf".equals(comic.kind)){
+            try{Chapter ch=new Chapter();ch.title=comic.title;ch.type="pdf";ch.pdfUri=Uri.parse(comic.uri);ch.pageCount=PdfPageProvider.pageCount(c,ch.pdfUri);out.add(ch);}catch(Exception ignored){}return out;
+        }
         if("single_image".equals(comic.kind)){
             DocumentFile f=single(c,comic);if(f!=null&&f.isFile()){Chapter ch=new Chapter();ch.title=safeName(f);ch.type="single_image";ch.imagePaths.add(f.getUri().toString());ch.pageCount=1;out.add(ch);}return out;
         }
@@ -143,15 +148,21 @@ final class ComicLibrary {
         DocumentFile folder=tree(c,comic);if(folder==null||!folder.exists())return out;
 
         ArrayList<DocumentFile> archives=new ArrayList<>();
+        ArrayList<DocumentFile> pdfs=new ArrayList<>();
         ArrayList<DocumentFile> html=new ArrayList<>();
         ArrayList<DocumentFile> directImages=new ArrayList<>();
         ArrayList<DocumentFile> subFolders=new ArrayList<>();
         for(DocumentFile f:folder.listFiles()){
             String name=safeName(f);
-            if(f.isFile()&&isArchiveName(name)) archives.add(f);
+            if(f.isFile()&&isPdfName(name))pdfs.add(f);
+            else if(f.isFile()&&isArchiveName(name)) archives.add(f);
             else if(f.isFile()&&isHtmlName(name)) html.add(f);
             else if(f.isFile()&&isImageName(name)&&!WebTransferFolder.coverName(name)) directImages.add(f);
             else if(f.isDirectory()) subFolders.add(f);
+        }
+        pdfs.sort((a,b)->natural(safeName(a),safeName(b)));
+        if(!pdfs.isEmpty()&&archives.isEmpty()&&html.isEmpty()&&directImages.isEmpty()&&subFolders.isEmpty()){
+            for(DocumentFile f:pdfs){Chapter ch=new Chapter();ch.type="pdf";ch.title=stripExt(safeName(f));ch.pdfUri=f.getUri();out.add(ch);}return out;
         }
         archives.sort((a,b)->natural(safeName(a),safeName(b)));
         if(!archives.isEmpty()){
@@ -200,6 +211,7 @@ final class ComicLibrary {
         dirs.sort((a,b)->natural(safeName(a),safeName(b)));
         for(DocumentFile dir:dirs){String next=prefix+safeName(dir)+"/";ArrayList<DocumentFile> images=new ArrayList<>();for(DocumentFile child:dir.listFiles())if(child.isFile()&&isImageName(safeName(child))&&!WebTransferFolder.coverName(safeName(child)))images.add(child);images.sort((a,b)->natural(safeName(a),safeName(b)));for(DocumentFile child:images)out.add(next+safeName(child));collectNestedImages(dir,next,out,depth+1);}
     }
+    static boolean isPdfName(String name){return name!=null&&name.toLowerCase(Locale.ROOT).endsWith(".pdf");}
     static boolean isArchiveKind(String kind){return "cbz".equals(kind)||"cbr".equals(kind);}    
     static boolean isHtmlName(String name){String lower=name.toLowerCase(Locale.ROOT);return lower.endsWith(".html")||lower.endsWith(".htm");}
     static boolean isImageName(String name){String lower=name.toLowerCase(Locale.ROOT);return lower.endsWith(".jpg")||lower.endsWith(".jpeg")||lower.endsWith(".png")||lower.endsWith(".webp")||lower.endsWith(".gif")||lower.endsWith(".bmp")||lower.endsWith(".avif");}

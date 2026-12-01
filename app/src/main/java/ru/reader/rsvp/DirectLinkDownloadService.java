@@ -98,7 +98,8 @@ public final class DirectLinkDownloadService extends Service {
         e.savedUri=document.getUri().toString();e.name=filename;e.status="completed";e.bytes=temp.length();boolean removed=temp.delete();{if(ReaderDiagnosticLog.enabled()) ReaderDiagnosticLog.event("FILE_COPY","COMPLETE type="+e.format+" bytes="+e.bytes+" temporary_removed="+removed);}
         if("epub".equals(e.format)||"fb2".equals(e.format))
             e.displayTitle=EbookTitleExtractor.extract(this,document.getUri(),e.format);
-        if(!"mp3".equals(e.format))LinkDownloadStore.registerTextBook(this,e);
+        if("pdf".equals(e.format))WebTransferUploadManager.registerComic(this,e.name,document.getUri());
+        else if(!"mp3".equals(e.format))LinkDownloadStore.registerTextBook(this,e);
     }
     private void download(LinkDownloadStore.Batch b,int index)throws Exception{
         LinkDownloadStore.Entry entry=b.files.get(index);

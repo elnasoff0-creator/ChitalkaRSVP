@@ -35,7 +35,7 @@ import java.util.Locale;
 /** Local comic reader supporting HTML chapters, image folders and CBZ/CBR archives. */
 public final class ComicReaderActivity extends NavigationActivity {
     private static final class PageAsset {
-        String relativePath;File localFile;String mime="image/*";
+        String relativePath;File localFile;String mime="image/*";PdfPageProvider pdf;int pdfPage;
         int width=0,height=0;DocumentFile tree;volatile Uri cachedUri;
     }
     private static final class PreparedChapter {
@@ -65,6 +65,8 @@ public final class ComicReaderActivity extends NavigationActivity {
     private TextView comicLoading;
     private double restoringFraction=-1;
     private Thread discoveryWorker,indexWorker,chapterWorker;
+    private volatile PdfPageProvider pdfProvider;private Uri pdfSource;private final Object pdfLock=new Object();
+    
     private boolean indexStarted,reusePreparedAssets;
     private long lastProgressEventAt;
     private long openDiagnosticAt;
@@ -218,7 +220,7 @@ public final class ComicReaderActivity extends NavigationActivity {
                     getSharedPreferences("reader",0).edit()
                         .putBoolean("comic_anchor_v175:"+comic.uri,true).apply();
                     if(before!=page){
-                        ChteicoStore.recordComicPage(ComicReaderActivity.this,comic.uri,comic.chapter,page);
+                        ChteicoStore.recordComicPage(ComicReaderActivity.this,comic.uri,comic.chapter,page);maybeCompleteComic();
                         updateChapterButton();
                     }
                     long now=android.os.SystemClock.elapsedRealtime();
@@ -242,6 +244,7 @@ public final class ComicReaderActivity extends NavigationActivity {
                             if(comicLoading!=null)comicLoading.setVisibility(View.GONE);
                             {if(ReaderDiagnosticLog.enabled()) ReaderDiagnosticLog.event("COMIC_VISUAL_READY","token="+token+" page="+restoringIndex);}
                             if(tracking){tracker.removeCallbacks(trackPosition);tracker.postDelayed(trackPosition,350L);}
+                            if(comic!=null){int count; synchronized(currentAssets){count=currentAssets.size();}if(count>0){comic.page=Math.max(0,Math.min(restoringIndex,count-1));ChteicoStore.recordComicPage(ComicReaderActivity.this,comic.uri,comic.chapter,comic.page);maybeCompleteComic();}}
                             startDeferredIndex();
                             if(ReaderDiagnosticLog.enabled()){if(ReaderDiagnosticLog.enabled()) ReaderDiagnosticLog.event("COMIC_UI","VISUAL_READY ms="+(android.os.SystemClock.elapsedRealtime()-openDiagnosticAt));}
                         }
@@ -288,6 +291,7 @@ public final class ComicReaderActivity extends NavigationActivity {
                     ArrayList<PageAsset> pages=generations.get(version);
                     if(pages==null||index<0||index>=pages.size())return forbidden();
                     PageAsset asset=pages.get(index);
+                    if(asset.pdf!=null){if(version!=generation)return forbidden();int width=1800;try{String q=requestUri.getQueryParameter("w");if(q!=null)width=Integer.parseInt(q);}catch(Exception ignored){}return new WebResourceResponse("image/jpeg",null,new ByteArrayInputStream(asset.pdf.jpeg(asset.pdfPage,width)));}
                     if(asset.localFile!=null&&asset.localFile.isFile())
                         return new WebResourceResponse(asset.mime,null,new FileInputStream(asset.localFile));
                     if(asset.relativePath!=null){
@@ -466,12 +470,18 @@ public final class ComicReaderActivity extends NavigationActivity {
         if(comicLoading!=null)comicLoading.setText(delta<0?"Открывается предыдущая глава…":"Открывается следующая глава…");
     }
     private void contents(){
+        if(comic.chapter>=0&&comic.chapter<chapters.size()&&"pdf".equals(chapters.get(comic.chapter).type)){
+            final int count; synchronized(currentAssets){count=currentAssets.size();}if(count<=0)return;
+            android.widget.EditText input=new android.widget.EditText(this);input.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);input.setText(String.valueOf(comic.page+1));input.setSelectAllOnFocus(true);
+            new SwipeDialogs.Builder(this).setTitle("Перейти к странице · 1–"+count).setView(input).setNegativeButton("Отмена",null).setPositiveButton("Перейти",(d,w)->{try{int page=Integer.parseInt(input.getText().toString())-1;if(page<0||page>=count)throw new IllegalArgumentException();comic.page=page;comic.scroll=0;comic.pageFraction=0;reusePreparedAssets=true;loadChapter();}catch(Exception e){Toast.makeText(this,"Введите номер от 1 до "+count,Toast.LENGTH_SHORT).show();}}).show();return;
+        }
         String[] titles=new String[chapters.size()];int[] counts=new int[chapters.size()];
         for(int i=0;i<chapters.size();i++){titles[i]=chapters.get(i).title;counts[i]=ComicLibrary.chapterPages(chapters.get(i));}
         int pages; synchronized(currentAssets){pages=currentAssets.size();}
         UiNavigationSheet.showComicChapters(this,titles,counts,comic.chapter,comic.page,pages,n->{comic.chapter=n;comic.pendingChapterEnd=false;comic.page=0;comic.scroll=0;comic.pageFraction=0;loadChapter();});
     }
 
+    private void maybeCompleteComic(){int count; synchronized(currentAssets){count=currentAssets.size();}if(count>0&&comic.chapter==chapters.size()-1&&comic.page==count-1)ChteicoStore.completeComic(this,comic.uri);}
     private void startDeferredIndex(){
         if(indexStarted||comic==null||chapters.isEmpty()||isFinishing()||isDestroyed())return;
         indexStarted=true;final String openedUri=comic.uri;
@@ -489,7 +499,7 @@ public final class ComicReaderActivity extends NavigationActivity {
         if(web==null) return;
         if(chapterWorker!=null)chapterWorker.interrupt();
         if(chapters.isEmpty()){
-            String msg = ComicLibrary.isArchiveKind(comic.kind) ? "Комикс не содержит изображений или архив не удалось прочитать" : "В папке нет HTML-файлов или изображений";
+            String msg = "pdf".equals(comic.kind)?"Не удалось открыть PDF: файл повреждён, защищён паролем или недоступен":ComicLibrary.isArchiveKind(comic.kind) ? "Комикс не содержит изображений или архив не удалось прочитать" : "В папке нет HTML-файлов или изображений";
             if(comicLoading!=null)comicLoading.setVisibility(View.GONE);
             web.loadData("<p style='padding:16px'>"+msg+"</p>","text/html","UTF-8");
             return;
@@ -542,7 +552,7 @@ public final class ComicReaderActivity extends NavigationActivity {
 
     private PreparedChapter buildChapterHtml(ComicLibrary.Chapter chapter,int mode,int token,int targetPage,int targetScroll,double targetFraction,boolean hasPrev,boolean hasNext,int accent,int surface,ArrayList<PageAsset> reusable) throws Exception {
         ArrayList<PageAsset> assets=reusable!=null?reusable:"html".equals(chapter.type)
-            ?prepareHtmlAssets(chapter):prepareImageAssets(chapter);
+            ?prepareHtmlAssets(chapter):"pdf".equals(chapter.type)?preparePdfAssets(chapter,token):prepareImageAssets(chapter);
         if(assets.isEmpty())throw new java.io.IOException("Нет изображений");
         int target=Math.max(0,Math.min(targetPage,assets.size()-1));
         // Read only image headers, not decoded pixels. Reserve preceding feed heights
@@ -562,6 +572,7 @@ public final class ComicReaderActivity extends NavigationActivity {
     private void readImageBounds(PageAsset asset,MediaFactsCache cache){
         if(asset.width>0&&asset.height>0)return;
         try{
+            if(asset.pdf!=null){int[] dim=asset.pdf.dimensions(asset.pdfPage,cache);asset.width=dim[0];asset.height=dim[1];return;}
             Uri uri=asset.localFile==null?asset.cachedUri:Uri.fromFile(asset.localFile);
             if(uri==null&&asset.tree!=null&&asset.relativePath!=null){DocumentFile f=lookup(asset.tree,asset.relativePath);if(f!=null&&f.isFile())asset.cachedUri=uri=f.getUri();}
             if(uri==null)return;
@@ -594,6 +605,22 @@ public final class ComicReaderActivity extends NavigationActivity {
             pages.add(asset);
         }
         return pages;
+    }
+    private ArrayList<PageAsset> preparePdfAssets(ComicLibrary.Chapter chapter,int token)throws Exception {
+        synchronized(pdfLock){
+            if(token!=generation||Thread.currentThread().isInterrupted())throw new java.io.InterruptedIOException();
+            if(pdfProvider==null||!chapter.pdfUri.equals(pdfSource)){
+                if(pdfProvider!=null)pdfProvider.close();pdfProvider=null;
+                PdfPageProvider opened=new PdfPageProvider(getApplicationContext(),chapter.pdfUri);
+                if(token!=generation||Thread.currentThread().isInterrupted()){opened.close();throw new java.io.InterruptedIOException();}
+                pdfProvider=opened;pdfSource=chapter.pdfUri;
+            }
+            ArrayList<PageAsset> pages=new ArrayList<>();chapter.pageCount=pdfProvider.count();
+            for(int i=0;i<chapter.pageCount;i++){
+                if(token!=generation||Thread.currentThread().isInterrupted())throw new java.io.InterruptedIOException();
+                PageAsset asset=new PageAsset();asset.pdf=pdfProvider;asset.pdfPage=i;asset.mime="image/jpeg";pages.add(asset);
+            }return pages;
+        }
     }
     private ArrayList<PageAsset> prepareImageAssets(ComicLibrary.Chapter chapter) throws Exception {
         ArrayList<PageAsset> pages=new ArrayList<>();
@@ -633,10 +660,15 @@ public final class ComicReaderActivity extends NavigationActivity {
             if(i==targetPage)html.append("fetchpriority='high' ");
             if(asset.width>0&&asset.height>0)html.append("width='").append(asset.width)
                 .append("' height='").append(asset.height).append("' ");
-            html.append("src='https://comic.local/chapter/").append(token).append("/page/").append(i).append("'>");
+            if(asset.pdf!=null&&mode!=0&&asset.width>0&&asset.height>0)html.append("style='height:").append(String.format(Locale.ROOT,"%.6f",100.0*asset.height/asset.width)).append("vw' ");
+            html.append(asset.pdf!=null&&Math.abs(i-targetPage)>2?"data-pdf-src='https://comic.local/chapter/":"src='https://comic.local/chapter/").append(token).append("/page/").append(i).append("'>");
         }
         html.append("</div><script>");
         html.append("function pictures(){return document.getElementById('pages').getElementsByTagName('img')}");
+        if(pages.get(0).pdf!=null){
+            html.append("function loadPdfNear(){var a=pictures(),n=page();for(var i=Math.max(0,n-2);i<=Math.min(a.length-1,n+3);i++){var im=a[i],url=im.getAttribute('data-pdf-src');if(url){im.src=url;im.removeAttribute('data-pdf-src')}}}window.addEventListener('scroll',loadPdfNear,{passive:true});document.getElementById('pages').addEventListener('scroll',loadPdfNear,{passive:true});");
+            html.append("if(window.visualViewport){var zt;visualViewport.addEventListener('resize',function(){clearTimeout(zt);zt=setTimeout(function(){var a=pictures(),n=page(),im=a[n];if(!im||!im.src)return;var u=im.src.split('?')[0],w=visualViewport.scale>2?3000:1800;if(im.src!==u+'?w='+w&&(!im.src.endsWith('?w='+w))&&(w===3000||im.src.indexOf('?')>=0))im.src=u+'?w='+w;},250)})}");
+        }
         html.append("function page(){var images=pictures();if(!images.length)return 0;");
         if(mode==0)html.append("var el=document.getElementById('pages');return Math.min(images.length-1,Math.round(el.scrollLeft/Math.max(1,el.clientWidth)))");
         else html.append("var target=window.innerHeight*.3,lo=0,hi=images.length-1;while(lo<hi){var mid=(lo+hi)>>1;if(images[mid].getBoundingClientRect().bottom<target)lo=mid+1;else hi=mid}return lo");
@@ -701,5 +733,6 @@ public final class ComicReaderActivity extends NavigationActivity {
     @Override protected void onDestroy(){tracking=false;generation++;tracker.removeCallbacksAndMessages(null);
         if(discoveryWorker!=null)discoveryWorker.interrupt();if(indexWorker!=null)indexWorker.interrupt();if(chapterWorker!=null)chapterWorker.interrupt();
         generations.clear();synchronized(currentAssets){currentAssets.clear();}
-        if(web!=null){web.stopLoading();web.destroy();web=null;}super.onDestroy();}
+        if(web!=null){web.stopLoading();web.destroy();web=null;}
+        if(pdfProvider!=null)new Thread(()->{synchronized(pdfLock){if(pdfProvider!=null){pdfProvider.close();pdfProvider=null;}}},"pdf-close").start();super.onDestroy();}
 }

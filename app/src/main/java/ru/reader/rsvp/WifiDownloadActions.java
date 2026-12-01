@@ -55,7 +55,7 @@ final class WifiDownloadActions {
     }
     private static void openText(Activity a,String uri){a.startActivity(new Intent(a,ReaderActivity.class).putExtra("book_uri",uri));}
     private static void collectBooks(DocumentFile root,ArrayList<DocumentFile> out,int depth){
-        if(depth>16)return;for(DocumentFile f:root.listFiles())if(f.isDirectory())collectBooks(f,out,depth+1);else if(f.isFile()&&f.getName()!=null&&f.getName().matches("(?i).*\\.(epub|fb2|html|htm)"))out.add(f);
+        if(depth>16)return;for(DocumentFile f:root.listFiles())if(f.isDirectory())collectBooks(f,out,depth+1);else if(f.isFile()&&f.getName()!=null&&f.getName().matches("(?i).*\\.(epub|fb2|txt|docx|odt|html|htm)"))out.add(f);
     }
     static void openFiles(Activity a,String id)throws Exception{
         WebTransferDownloadStore.Entry e=ready(a,id);DocumentFile doc=document(a,e);

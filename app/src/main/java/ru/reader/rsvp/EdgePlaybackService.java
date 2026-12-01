@@ -147,7 +147,7 @@ public final class EdgePlaybackService extends Service {
         ttsSleepClock=new PlaybackSleepCountdown(this,PlaybackSleepCountdown.TTS_KEY);
         handler.postDelayed(sleepRunnable,1000);
         playbackSpeed=getSharedPreferences("reader",0).getFloat("edge_playback_speed",1f);
-        playbackSpeed=Math.max(0.5f,Math.min(3f,playbackSpeed));
+        playbackSpeed=Math.max(0.5f,Math.min(5f,playbackSpeed));
         player = new ExoPlayer.Builder(this)
             .setLoadControl(new DefaultLoadControl.Builder()
                 .setBufferDurationsMs(450,15000,160,350).build()).build();

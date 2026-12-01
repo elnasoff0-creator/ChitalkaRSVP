@@ -42,7 +42,9 @@ assert 'priorityPieces(String raw,SentenceIndex index' in seg
 assert 'first=next' in seg and 'groups.add(join(raw,first,last))' in seg
 assert 'EdgeSpeechSize.fits' in read('UnifiedBookSession.java')
 assert 'session.edgeGroups(speech,' in read('EdgeFullBookService.java')
-assert 'EdgeSpeechLayout.forFolder' in read('EdgeStreamingService.java')
+assert 'EdgeSpeechLayout.liveForFolder' in read('EdgeStreamingService.java')
+assert 'return forFolder(folder)' in read('EdgeSpeechLayout.java')
+assert 'EdgeSpeechLayout.forFolder' in read('EdgeFullBookService.java')
 assert 'EdgeSpeechSize.fits(text)' in read('EdgeSpeechEngine.java')
 assert 'boolean hardLimitExceeded=problem.contains("Предложение превышает допустимый размер")' in read('EdgeStreamingService.java')
 assert 'startBackupTtsForFailedClip(clip,hardLimitExceeded)' in read('EdgeStreamingService.java')

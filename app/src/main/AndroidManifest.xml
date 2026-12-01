@@ -45,10 +45,13 @@
         <service android:name=".EdgeStreamingService" android:exported="false" />
         <activity android:name=".EdgeFileExplorerActivity" android:exported="false" />
         <activity android:name=".EdgeDictionaryActivity" android:exported="false" />
+        <activity android:name=".SelectionMenuEditorActivity" android:exported="false" />
+        <activity android:name=".TranslationSettingsActivity" android:exported="false" />
         <activity android:name=".SettingsActivity" android:exported="false" />
         <activity android:name=".ReaderLogActivity" android:exported="false" />
         <activity android:name=".DrawerEditorActivity" android:exported="false" />
         <activity android:name=".ChteicoActivity" android:exported="false" />
+        <activity android:name=".StatisticsActivity" android:exported="false" />
         <receiver android:name=".ChteicoNotifications" android:exported="false">
             <intent-filter><action android:name="android.intent.action.BOOT_COMPLETED" /></intent-filter>
         </receiver>
@@ -60,6 +63,11 @@
         <activity android:name=".TtsVoiceActivity" android:exported="false" />
         <activity android:name=".MainActivity" android:exported="true">
             <intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /></intent-filter>
+            <intent-filter><action android:name="android.intent.action.VIEW" /><category android:name="android.intent.category.DEFAULT" />
+                <data android:scheme="content" /><data android:scheme="file" />
+                <data android:mimeType="application/pdf" /><data android:mimeType="text/plain" />
+                <data android:mimeType="application/vnd.openxmlformats-officedocument.wordprocessingml.document" /><data android:mimeType="application/vnd.oasis.opendocument.text" />
+            </intent-filter>
         </activity>
     </application>
 </manifest>

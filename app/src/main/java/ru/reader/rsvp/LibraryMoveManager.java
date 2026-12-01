@@ -98,7 +98,7 @@ final class LibraryMoveManager {
         Uri source=Uri.parse(comic.uri);
         DocumentFile input=SafTreeDirectory.resolve(ctx,source);
         if(input==null||!input.isDirectory()){
-            DocumentFile single=DocumentFile.fromSingleUri(ctx,source);
+            DocumentFile single="file".equals(source.getScheme())?DocumentFile.fromFile(new java.io.File(source.getPath())):DocumentFile.fromSingleUri(ctx,source);
             if(single==null||!single.isFile())throw new IOException("Исходный комикс недоступен");
             DocumentFile target=SafeDownloadTransfer.directory(SafeDownloadTransfer.checkRoot(ctx,destination),
                 SafeDownloadTransfer.safe("Комикс - "+comic.title));

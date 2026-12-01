@@ -110,6 +110,7 @@ public final class ChteicoStore {
     public static synchronized void recordWords(Context c,int increment){
         if(increment<=0)return;
         SharedPreferences p=prefs(c);SharedPreferences.Editor e=p.edit().putLong("words_advanced",p.getLong("words_advanced",0)+Math.min(400,increment));
+        ReadingStatisticsStore.add(p,e,"words",Math.min(400,increment),System.currentTimeMillis());
         if(acceptsFood(c))e.putLong("food_words",p.getLong("food_words",0)+Math.min(400,increment));
         e.apply();tryAutoFeed(c);
     }
@@ -121,18 +122,17 @@ public final class ChteicoStore {
         SharedPreferences p=prefs(c);SharedPreferences.Editor e=p.edit();
         String key=kind==AUDIO?"seconds_audio":kind==SPEED?"seconds_speed":"seconds_classic";
         e.putLong(key,p.getLong(key,0)+Math.min(60,seconds));
-        String daily="daily_"+(kind==AUDIO?"audio_":"read_")+date(System.currentTimeMillis());
-        e.putLong(daily,p.getLong(daily,0)+Math.min(60,seconds));
-        if(!p.contains("daily_stats_since"))e.putLong("daily_stats_since",System.currentTimeMillis());
+        ReadingStatisticsStore.time(p,e,kind==AUDIO?"audio":"read",Math.min(60,seconds),System.currentTimeMillis());
         if(kind==AUDIO&&acceptsFood(c))e.putLong("food_seconds",p.getLong("food_seconds",0)+Math.min(60,seconds));
         active(p,e);e.apply();tryAutoFeed(c);
     }
     public static synchronized boolean completeBook(Context c,String id){return complete(c,"finished_books",id);}    
-    public static synchronized boolean completeAudio(Context c,String id){return complete(c,"finished_audio",id);}    
+    public static synchronized boolean completeAudio(Context c,String id){return complete(c,"finished_audio",id);}
+    public static synchronized boolean completeComic(Context c,String id){return complete(c,"finished_comics",id);}    
     private static boolean complete(Context c,String key,String id){
         if(id==null||id.isEmpty())return false;
         SharedPreferences p=prefs(c);if(ids(p,key).contains(id))return false;
-        SharedPreferences.Editor e=p.edit();addUnique(p,e,key,id);active(p,e);
+        SharedPreferences.Editor e=p.edit();addUnique(p,e,key,id);ReadingStatisticsStore.add(p,e,key,1,System.currentTimeMillis());active(p,e);
         int st=p.getInt("stage",EGG);
         // Completion remains a historical achievement; feeding drives new evolution.
         e.apply();return true;
@@ -368,6 +368,7 @@ public final class ChteicoStore {
         if(seen&&oldGame)return false;
         SharedPreferences.Editor edit=p.edit();boolean bait=false;
         if(!seen){edit.putBoolean(readingKey,true).putInt("reading_comic_unique_pages",comicPages(c)+1);
+            ReadingStatisticsStore.add(p,edit,"pages",1,System.currentTimeMillis());
             if(acceptsFood(c))edit.putLong("food_comics",p.getLong("food_comics",0)+1);
         }
         if(!oldGame){int total=p.getInt("fishing_comic_unique_pages",0)+1;

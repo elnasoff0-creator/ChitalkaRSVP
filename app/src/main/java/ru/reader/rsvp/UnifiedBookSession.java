@@ -45,7 +45,7 @@ final class UnifiedBookSession {
     synchronized java.util.ArrayList<SentenceChunks.Chunk> edgeGroups(
             EdgeSpeechTextTransform.Options options,EdgeSpeechLayout layout){
         final String revision=(options==null?"raw":options.fingerprint())+
-            "|"+layout.first+"|"+layout.normal+"|"+layout.legacyParagraphs;
+            "|"+layout.first+"|"+layout.normal+"|"+layout.legacyParagraphs+"|"+layout.liveMode;
         if(edgeGroups==null||!revision.equals(edgeGroupsRevision)){
             edgeGroups=EdgeSpeechSegments.splitIndexed(book.text,book.chapters,
                 text->options==null?EdgeSpeechSize.fits(text):options.fitsSpeech(text),layout,
@@ -73,9 +73,10 @@ final class UnifiedBookSession {
     static synchronized void invalidate(String uri){
         if(active!=null&&active.uri.equals(uri))active=null;
     }
+    private static boolean isDocument(Context c,Uri u){return u.toString().toLowerCase(java.util.Locale.ROOT).matches(".*\\.(txt|docx|odt)$")||!c.getSharedPreferences("reader",0).getString("text_document_format:"+u,"").isEmpty();}
     static UnifiedBookSession open(Context context,Uri source)throws Exception {
         UnifiedBookSession ready=current(source.toString());
-        if(ready!=null&&(!"file".equalsIgnoreCase(source.getScheme())||ready.revision.equals(ReaderBookCache.revision(context,source))))return ready;
+        if(ready!=null&&(!"file".equalsIgnoreCase(source.getScheme())&&!isDocument(context,source)||ready.revision.equals(ReaderBookCache.revision(context,source))))return ready;
         return openUncached(context,source);
     }
     private static synchronized UnifiedBookSession openUncached(Context context,Uri source)throws Exception {
@@ -83,7 +84,7 @@ final class UnifiedBookSession {
         // The previously opened immutable book is already ready for all reading modes.
         // Never traverse HTML chapter trees or hash the source while returning to the reader.
         UnifiedBookSession s=current(uri);
-        if(s!=null&&(!"file".equalsIgnoreCase(source.getScheme())||s.revision.equals(ReaderBookCache.revision(context,source))))return s;
+        if(s!=null&&(!"file".equalsIgnoreCase(source.getScheme())&&!isDocument(context,source)||s.revision.equals(ReaderBookCache.revision(context,source))))return s;
         // New downloads/imports explicitly invalidate this session after publishing.
         String fingerprint=ReaderBookCache.revision(context,source);
         // RBI5 carries parsed text, word offsets, a structural TOC and revision.
@@ -105,6 +106,7 @@ final class UnifiedBookSession {
             if(ReaderTextMigration.migrate(context,uri,previous,book,map))
                 openingMigration=new ReaderTextReanchor(previous.map,map,previous.chapters,book.chapters);
             ReaderBookCache.store(context,source,book.title,book.author,book.text,map,book.chapters);
+            fingerprint=ReaderBookCache.revision(context,source);
         }
         UnifiedBookSession prepared=new UnifiedBookSession(uri,fingerprint,book,map);
         prepared.openingMigration=openingMigration;

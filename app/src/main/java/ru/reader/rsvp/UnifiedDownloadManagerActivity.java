@@ -660,7 +660,7 @@ public final class UnifiedDownloadManagerActivity extends NavigationActivity {
             .putExtra(EdgeFullBookService.EXTRA_URI,item.bookUri)
             .putExtra(EdgeFullBookService.EXTRA_TITLE,item.title)
             .putExtra(EdgeFullBookService.EXTRA_VOICE,pref.getString("edge_voice","ru-RU-SvetlanaNeural"))
-            .putExtra(EdgeFullBookService.EXTRA_RATE,pref.getString("edge_rate","+0%"))
+            .putExtra(EdgeFullBookService.EXTRA_RATE,"+0%")
             .putExtra(EdgeFullBookService.EXTRA_CHARS,EdgeSegmentSettings.get(pref))
             .putExtra(EdgeFullBookService.EXTRA_CHAPTER,chapter)
             .putExtra(EdgeFullBookService.EXTRA_FORCE,force);
@@ -756,8 +756,9 @@ public final class UnifiedDownloadManagerActivity extends NavigationActivity {
             .putExtra("comic_uri",MangaLibStorage.comicUri(i.source));
         else if(DownloadsRepository.LINK.equals(i.type)&&i.link!=null){
             for(LinkDownloadStore.Entry entry:i.link.files)if(!entry.savedUri.isEmpty()){
-                next=new Intent(Intent.ACTION_VIEW).setDataAndType(Uri.parse(entry.savedUri),
-                    LinkFileTypes.mime(entry.format)).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);break;
+                if("pdf".equals(entry.format))next=new Intent(this,ComicReaderActivity.class).putExtra("comic_uri",entry.savedUri);
+                else if(!"mp3".equals(entry.format))next=new Intent(this,ReaderActivity.class).putExtra("book_uri",entry.savedUri);
+                else next=new Intent(Intent.ACTION_VIEW).setDataAndType(Uri.parse(entry.savedUri),LinkFileTypes.mime(entry.format)).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);break;
             }
         }
         if(next!=null){try{startActivity(next);}catch(Exception ex){notifyUser("Не удалось открыть: "+ex.getMessage());}}
@@ -921,7 +922,9 @@ public final class UnifiedDownloadManagerActivity extends NavigationActivity {
             }
             try{
                 Intent opened;
-                if("fb2".equalsIgnoreCase(file.format)||"epub".equalsIgnoreCase(file.format)
+                if("pdf".equalsIgnoreCase(file.format)){
+                    opened=new Intent(this,ComicReaderActivity.class).putExtra("comic_uri",file.savedUri);
+                }else if("docx".equalsIgnoreCase(file.format)||"odt".equalsIgnoreCase(file.format)||"fb2".equalsIgnoreCase(file.format)||"epub".equalsIgnoreCase(file.format)
                     ||"html".equalsIgnoreCase(file.format)||"txt".equalsIgnoreCase(file.format)){
                     opened=new Intent(this,ReaderActivity.class).putExtra("book_uri",file.savedUri);
                 }else{

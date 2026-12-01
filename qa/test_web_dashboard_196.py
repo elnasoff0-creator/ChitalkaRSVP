@@ -5,7 +5,7 @@ import tempfile, subprocess, re, shutil
 r=Path(__file__).resolve().parents[1]; j=r/'app/src/main/java/ru/reader/rsvp'
 stubs={
 'android/content/Context.java':'''package android.content; public class Context {public SharedPreferences getSharedPreferences(String k,int m){return new SharedPreferences();}public ContentResolver getContentResolver(){return new ContentResolver();}}''',
-'android/content/SharedPreferences.java':'''package android.content; public class SharedPreferences{public String getString(String k,String d){return d;}public int getInt(String k,int d){return d;}public long getLong(String k,long d){return d;}public boolean contains(String k){return false;}}''',
+'android/content/SharedPreferences.java':'''package android.content; public class SharedPreferences{public String getString(String k,String d){return d;}public int getInt(String k,int d){return d;}public long getLong(String k,long d){return d;}public boolean contains(String k){return false;}public java.util.Map<String,?> getAll(){return java.util.Collections.emptyMap();}public Editor edit(){return new Editor();}public static class Editor{public Editor putLong(String k,long v){return this;}public void apply(){}}}''',
 'android/content/ContentResolver.java':'''package android.content; public class ContentResolver {public java.io.InputStream openInputStream(android.net.Uri u)throws java.io.IOException{return null;}}''',
 'android/net/Uri.java':'''package android.net;public class Uri{public static Uri parse(String s){return new Uri();}public String getScheme(){return "content";}}''',
 'android/util/Base64.java':'''package android.util; public class Base64{public static final int URL_SAFE=8,NO_WRAP=2,NO_PADDING=1;public static String encodeToString(byte[] b,int flags){return java.util.Base64.getUrlEncoder().withoutPadding().encodeToString(b);}}''',
@@ -32,7 +32,7 @@ with tempfile.TemporaryDirectory() as tmp:
  t=Path(tmp)
  for name,body in stubs.items():
   p=t/name;p.parent.mkdir(parents=True,exist_ok=True);p.write_text(body)
- subprocess.run(['javac','-encoding','UTF-8','-d',str(t),*[str(t/n) for n in stubs],str(j/'WebTransferDashboard.java')],check=True)
+ subprocess.run(['javac','-encoding','UTF-8','-d',str(t),*[str(t/n) for n in stubs],str(j/'WebTransferDashboard.java'),str(j/'ReadingStatisticsStore.java')],check=True)
  subprocess.run(['java','-cp',str(t),'ru.reader.rsvp.TestDashboard'],check=True)
 server=(j/'WebTransferServer.java').read_text();assert server.index('WebTransferPolicy.sameOrigin')<server.index('if(!authenticated(headers))')<server.index('if("/api/dashboard".equals(path)')<server.index('if(inflight.incrementAndGet()')
 settings=(j/'SettingsActivity.java').read_text();assert 'viewport.addView(settingsScroll' in settings and 'BrowserTabs.fixedViewport(this,viewport,list)' in settings and 'fixedViewport(this,settingsScroll' not in settings

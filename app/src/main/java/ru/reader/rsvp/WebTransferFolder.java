@@ -30,8 +30,8 @@ final class WebTransferFolder {
             if(size<=0||size>WebTransferUploadManager.MAX_BYTES||size>Long.MAX_VALUE-total||!paths.add(path.toLowerCase(Locale.ROOT)))throw new IOException("Неверный размер или повтор пути");
             total+=size;entries.add(new Entry(path,size));
             if(AudioLibrary.isAudio(n))audio=true;else if(coverName(n)){}else if(ComicLibrary.isImageName(n))manga=true;
-            else if(n.matches("(?i).*\\.(html|htm)"))html=true;else if(n.matches("(?i).*\\.(epub|fb2|txt)"))book=true;
-            else if(n.matches("(?i).*\\.(cbz|cbr|zip|rar)"))manga=true;else throw new IOException("Неподдерживаемый файл: "+n);
+            else if(n.matches("(?i).*\\.(html|htm)"))html=true;else if(n.matches("(?i).*\\.(epub|fb2|txt|docx|odt)"))book=true;
+            else if(n.matches("(?i).*\\.(cbz|cbr|zip|rar|pdf)"))manga=true;else throw new IOException("Неподдерживаемый файл: "+n);
         }
         if(total!=length-4L-manifestSize)throw new IOException("Размер папки не совпадает с манифестом");
         for(String p:paths){int pos=p.indexOf('/');while(pos>=0){if(paths.contains(p.substring(0,pos)))throw new IOException("Файл совпадает с каталогом");pos=p.indexOf('/',pos+1);}}
@@ -88,7 +88,7 @@ final class WebTransferFolder {
                 ComicLibrary.Comic comic=new ComicLibrary.Comic();comic.uri=uri;comic.title=name;comic.kind="auto";comic.opened=System.currentTimeMillis();ComicLibrary.save(c,comic);if(!cover.isEmpty())c.getSharedPreferences("reader",0).edit().putString("wifi_comic_cover:"+uri,cover).apply();
                 if(cover.isEmpty())cover="wifi-cover:folder:"+uri;
             }else{
-                for(Entry e:entries)if(leaf(e.path).matches("(?i).*\\.(epub|fb2|txt|html|htm)")){WebTransferUploadManager.registerBook(c,leaf(e.path),e.file.getUri());if(cover.isEmpty()){String n=leaf(e.path);cover="wifi-cover:"+n.substring(n.lastIndexOf('.')+1).toLowerCase(Locale.ROOT)+":"+e.file.getUri();}}
+                for(Entry e:entries)if(leaf(e.path).matches("(?i).*\\.(epub|fb2|txt|docx|odt|html|htm)")){WebTransferUploadManager.registerBook(c,leaf(e.path),e.file.getUri());if(cover.isEmpty()){String n=leaf(e.path);cover="wifi-cover:"+n.substring(n.lastIndexOf('.')+1).toLowerCase(Locale.ROOT)+":"+e.file.getUri();}}
             }
             if(!cover.isEmpty()&&!cover.startsWith("wifi-cover:"))cover="wifi-cover:image:"+cover;
             WebTransferDownloadStore.setCover(c,id,cover);WebTransferDownloadStore.finish(c,id,WebTransferDownloadStore.DONE,"",uri,total);success=true;

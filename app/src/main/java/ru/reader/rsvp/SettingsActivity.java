@@ -173,6 +173,7 @@ public class SettingsActivity extends NavigationActivity {
         if(currentTab==4){drawChteicoSettings();return;}
         headerWithHelp("Редактирование меню");
         settingSwitch("Редактирование долгим нажатием",MenuEditPrefs.LONG_PRESS,false);
+        list.addView(action("Редактирование контекстного меню",R.drawable.ic_menu_lines,()->startActivity(new Intent(this,SelectionMenuEditorActivity.class))));
         gap(4);
         header("Цветовое оформление");
         drawThemePicker();
@@ -1140,6 +1141,11 @@ public class SettingsActivity extends NavigationActivity {
     }
     private boolean webTransferStopped(){if(WebTransferService.current()==null)return true;android.widget.Toast.makeText(this,"Сначала остановите сервер Wi-Fi",android.widget.Toast.LENGTH_SHORT).show();return false;}
     void drawOnlineSettings(){
+        header("Переводчик");list.addView(action("Настройки переводчика",R.drawable.ic_translate,()->startActivity(new Intent(this,TranslationSettingsActivity.class))));
+        if(ChteicoStore.developerUnlocked(this))list.addView(action("Стратегия Edge TTS (следующий сеанс)",()->{
+            String[] keys={"blocks","sentences","adaptive"},names={"Блоки","Предложения","Адаптивная"};int selected=2;String value=prefs.getString("edge_strategy_v213","adaptive");for(int i=0;i<keys.length;i++)if(keys[i].equals(value))selected=i;
+            new SwipeDialogs.Builder(this).setTitle("Стратегия Edge TTS").setSingleChoiceItems(names,selected,(d,w)->{prefs.edit().putString("edge_strategy_v213",keys[w]).apply();d.dismiss();}).show();
+        }));
         headerWithHelp("Wi-Fi облако");
         list.addView(action("Открыть передачу по Wi-Fi",R.drawable.ic_wifi_transfer,
             ()->startActivity(new Intent(this,WebTransferActivity.class))));

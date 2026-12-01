@@ -43,7 +43,7 @@ final class LinkDownloadStore {
     static String safeMp3(String name){return LinkFileTypes.safeFilename(name,"mp3");}
     /** Text files from direct links appear in the ordinary reading library automatically. */
     static synchronized void registerTextBook(Context context,Entry entry){
-        if(!"completed".equals(entry.status)||entry.savedUri.isEmpty()||"mp3".equals(entry.format))return;
+        if(!"completed".equals(entry.status)||entry.savedUri.isEmpty()||"mp3".equals(entry.format)||"pdf".equals(entry.format))return;
         try{
             android.content.SharedPreferences prefs=context.getSharedPreferences("reader",0);
             JSONArray old=new JSONArray(prefs.getString("library","[]"));JSONArray result=new JSONArray();
@@ -52,7 +52,7 @@ final class LinkDownloadStore {
                 if(row!=null&&!entry.savedUri.equals(row.optString("uri")))result.put(row);
             }
             JSONObject book=new JSONObject();book.put("uri",entry.savedUri);
-            book.put("title",entry.displayTitle.isEmpty()?entry.name.replaceFirst("(?i)\\.(fb2|epub)$",""):entry.displayTitle);
+            book.put("title",entry.displayTitle.isEmpty()?entry.name.replaceFirst("(?i)\\.(fb2|epub|txt|docx|odt)$",""):entry.displayTitle);
             book.put("format",entry.format);book.put("index",0);book.put("progress",0);
             book.put("openedAt",0);result.put(book);
             prefs.edit().putString("library",result.toString()).commit();

@@ -148,7 +148,8 @@ public final class LinkDownloadDetailsActivity extends NavigationActivity {
                 if(current==null||position>=current.files.size())return;
                 LinkDownloadStore.Entry selected=current.files.get(position);
                 if(!"completed".equals(selected.status)||selected.savedUri.isEmpty())return;
-                if(!"mp3".equals(selected.format))startActivity(new Intent(this,ReaderActivity.class)
+                if("pdf".equals(selected.format))startActivity(new Intent(this,ComicReaderActivity.class).putExtra("comic_uri",selected.savedUri));
+                else if(!"mp3".equals(selected.format))startActivity(new Intent(this,ReaderActivity.class)
                     .putExtra("book_uri",selected.savedUri).putExtra("reset",false));
                 else{Intent open=new Intent(Intent.ACTION_VIEW).setDataAndType(Uri.parse(selected.savedUri),
                     "audio/mpeg").addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
