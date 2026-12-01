@@ -377,12 +377,14 @@ public final class ChteicoStore {
         edit.apply();tryAutoFeed(c);return bait;
     }
     public static int comicPages(Context c){SharedPreferences p=prefs(c);return p.getInt("reading_comic_unique_pages",p.getInt("fishing_comic_unique_pages",0));}
+    public static boolean developerAlwaysShimmer(Context c){return developerUnlocked(c)&&prefs(c).getBoolean("dev_always_shimmer",false);}
+    public static void setDeveloperAlwaysShimmer(Context c,boolean on){if(developerUnlocked(c))prefs(c).edit().putBoolean("dev_always_shimmer",on).apply();}
     public static boolean developerUnlocked(Context c){return prefs(c).getBoolean("developer_unlocked",false);}    
     public static void unlockDeveloper(Context c){prefs(c).edit().putBoolean("developer_unlocked",true).apply();}
     public static synchronized boolean toggleDeveloper(Context c){
         boolean next=!developerUnlocked(c);
         SharedPreferences.Editor edit=prefs(c).edit().putBoolean("developer_unlocked",next);
-        if(!next)edit.remove("dev_death_preview");
+        if(!next)edit.remove("dev_death_preview").remove("dev_always_shimmer");
         edit.apply();
         return next;
     }

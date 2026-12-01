@@ -12,6 +12,7 @@ final class ReaderTtsScrollController {
         WordLocation locateWord(int word);
         long navigationEpoch();
         boolean mayFollow(boolean explicitReturn);
+        default String logComponent(){return "TTS_SCROLL";}
         void jumpToAdapterPosition(int position,int offsetPx);
         default boolean jumpToWordLine(int word,int anchorY){return false;}
     }
@@ -27,7 +28,7 @@ final class ReaderTtsScrollController {
     private final LinearLayoutManager layout;
     private final Host host;
     private final int insetTop,insetBottom,tolerancePx,minStep,maxStep;
-    private int targetWord=-1,frameCount=0,stallFrames=0,anchorPercent=61;
+    private int targetWord=-1,frameCount=0,stallFrames=0,edgeStallFrames=0,anchorPercent=61;
     private long targetEpoch=-1L,lastSkipLogAt=0L,animationStartedAt=0L;
     private boolean frameQueued=false,animating=false,explicit=false,disposed=false;
     private final Runnable frame=new Runnable(){@Override public void run(){
@@ -71,7 +72,7 @@ final class ReaderTtsScrollController {
             }
             if(explicit&&Math.abs(loc.adapterPosition-(direction>0?last:first))>2){
                 if(fastReturn(top,bottom))return;
-                ReaderDiagnosticLog.event("TTS_SCROLL","FOLLOW_JUMP_EXPLICIT word="+
+                ReaderDiagnosticLog.event(host.logComponent(),"FOLLOW_JUMP_EXPLICIT word="+
                     targetWord+" adapter="+loc.adapterPosition+" epoch="+targetEpoch);
                 host.jumpToAdapterPosition(loc.adapterPosition,top);
                 // An explicit long jump is followed by the SAME smooth centering.
@@ -85,7 +86,7 @@ final class ReaderTtsScrollController {
         if(remaining==0){finish();return;}
         if(!animating){
             animating=true;animationStartedAt=SystemClock.elapsedRealtime();
-            ReaderDiagnosticLog.event("TTS_SCROLL","FOLLOW_START word="+targetWord+
+            ReaderDiagnosticLog.event(host.logComponent(),"FOLLOW_START word="+targetWord+
                 " epoch="+targetEpoch+" delta_px="+remaining+" anchor_percent="+anchorPercent);
         }
         int step=ReaderTtsScrollPolicy.frameStep(remaining,minStep,maxStep);
@@ -93,8 +94,8 @@ final class ReaderTtsScrollController {
         list.scrollBy(0,step);
         int after=list.computeVerticalScrollOffset();
         if(before==after){
-            if(++stallFrames>=3){logSkip("EDGE_REACHED");finish();return;}
-        }else stallFrames=0;
+            if(++edgeStallFrames>=3){logSkip("EDGE_REACHED");cancel("EDGE_REACHED");return;}
+        }else edgeStallFrames=0;
         frameCount++;
         queueFrame();
     }};
@@ -102,7 +103,7 @@ final class ReaderTtsScrollController {
     private boolean fastReturn(int top,int bottom){
         int anchor=top+Math.max(0,bottom-top)/2;
         if(!host.jumpToWordLine(targetWord,anchor))return false;
-        ReaderDiagnosticLog.event("TTS_SCROLL","RETURN_FAST_POSITION word="+targetWord+
+        ReaderDiagnosticLog.event(host.logComponent(),"RETURN_FAST_POSITION word="+targetWord+
             " target_y="+anchor+" epoch="+targetEpoch);
         cancel("FAST_RETURN_POSITIONED");
         return true;
@@ -125,7 +126,7 @@ final class ReaderTtsScrollController {
             // explicit return before its animation has reached the target.
             boolean keepExplicit=explicit&&animating&&targetEpoch==epoch;
             targetWord=word;targetEpoch=epoch;explicit=explicitReturn||keepExplicit;
-            if(explicitReturn)ReaderDiagnosticLog.event("TTS_SCROLL",
+            if(explicitReturn)ReaderDiagnosticLog.event(host.logComponent(),
                 "RETURN_TO_SPEECH word="+word+" epoch="+epoch);
             WordLocation loc=host.locateWord(word);
             if(loc!=null){
@@ -134,7 +135,7 @@ final class ReaderTtsScrollController {
                         list.getHeight()-insetBottom,tolerancePx,anchorPercent)
                     :ReaderTtsScrollPolicy.shift(loc.centerY,insetTop,
                         list.getHeight()-insetBottom,explicit,tolerancePx)):Integer.MAX_VALUE;
-                if(shift!=0)ReaderDiagnosticLog.event("TTS_SCROLL","FOLLOW_TARGET word="+word+
+                if(shift!=0)ReaderDiagnosticLog.event(host.logComponent(),"FOLLOW_TARGET word="+word+
                     " epoch="+epoch+" target_y="+(insetTop+Math.round((list.getHeight()-insetBottom-insetTop)*
                     (animating?anchorPercent:ReaderTtsScrollPolicy.anchorPercent(loc.centerY,insetTop,
                         list.getHeight()-insetBottom,explicit)) / 100f))+
@@ -151,25 +152,25 @@ final class ReaderTtsScrollController {
         long now=SystemClock.elapsedRealtime();
         if(now-lastSkipLogAt>1000){
             lastSkipLogAt=now;
-            ReaderDiagnosticLog.event("TTS_SCROLL","FOLLOW_SKIPPED reason="+reason+
+            ReaderDiagnosticLog.event(host.logComponent(),"FOLLOW_SKIPPED reason="+reason+
                 " word="+targetWord+" epoch="+targetEpoch);
         }
     }
     private void finish(){
-        if(animating)ReaderDiagnosticLog.event("TTS_SCROLL","FOLLOW_FINISHED word="+
+        if(animating)ReaderDiagnosticLog.event(host.logComponent(),"FOLLOW_FINISHED word="+
             targetWord+" epoch="+targetEpoch+" frames="+frameCount+
             " anchor_percent="+anchorPercent+" remaining_px=0 reason=TARGET_REACHED"+
             " elapsed_ms="+(SystemClock.elapsedRealtime()-animationStartedAt));
-        animating=false;frameCount=0;targetWord=-1;explicit=false;
+        animating=false;frameCount=0;targetWord=-1;explicit=false;edgeStallFrames=0;stallFrames=0;
     }
     void cancel(String reason){
         if(frameQueued){list.removeCallbacks(frame);frameQueued=false;}
         if(targetWord>=0||animating){
-            ReaderDiagnosticLog.event("TTS_SCROLL","FOLLOW_CANCELLED reason="+reason+
+            ReaderDiagnosticLog.event(host.logComponent(),"FOLLOW_CANCELLED reason="+reason+
                 " word="+targetWord+" epoch="+targetEpoch+
                 " elapsed_ms="+(animating?SystemClock.elapsedRealtime()-animationStartedAt:0));
         }
-        animating=false;targetWord=-1;frameCount=0;explicit=false;stallFrames=0;
+        animating=false;targetWord=-1;frameCount=0;explicit=false;stallFrames=0;edgeStallFrames=0;
     }
     void dispose(){cancel("DISPOSE");disposed=true;}
 }

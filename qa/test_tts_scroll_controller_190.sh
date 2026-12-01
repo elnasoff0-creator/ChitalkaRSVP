@@ -17,11 +17,11 @@ JAVA
 cat > "$tmp/src/androidx/recyclerview/widget/RecyclerView.java" <<'JAVA'
 package androidx.recyclerview.widget;
 public class RecyclerView {
- public int scroll=0;
+ public int scroll=0; public boolean frozen=false;
  public java.util.ArrayDeque<Runnable> frames=new java.util.ArrayDeque<>();
  public int getHeight(){return 792;}
  public int computeVerticalScrollOffset(){return scroll;}
- public void scrollBy(int x,int y){scroll+=y;}
+ public void scrollBy(int x,int y){if(!frozen)scroll+=y;}
  public void postOnAnimation(Runnable r){frames.addLast(r);}
  public void removeCallbacks(Runnable r){frames.remove(r);}
  public void pump(){if(!frames.isEmpty())frames.removeFirst().run();}
@@ -29,7 +29,7 @@ public class RecyclerView {
 JAVA
 cat > "$tmp/src/ru/reader/rsvp/ReaderDiagnosticLog.java" <<'JAVA'
 package ru.reader.rsvp;
-final class ReaderDiagnosticLog {static void event(String k,String v){}
+final class ReaderDiagnosticLog {static String lastComponent="";static void event(String k,String v){lastComponent=k;}
 }
 JAVA
 cat > "$tmp/src/ru/reader/rsvp/TestController190.java" <<'JAVA'
@@ -38,13 +38,14 @@ import androidx.recyclerview.widget.RecyclerView;
 import androidx.recyclerview.widget.LinearLayoutManager;
 public class TestController190 {
  static class Host implements ReaderTtsScrollController.Host {
-    final RecyclerView rv;int word=0;long epoch=1;boolean allowed=true;int jumps=0;
+    final RecyclerView rv;int word=0;long epoch=1;boolean allowed=true,cursor=false;int jumps=0;
     Host(RecyclerView rv){this.rv=rv;}
     public ReaderTtsScrollController.WordLocation locateWord(int index){
         return new ReaderTtsScrollController.WordLocation(1,525+(index==0?0:30)-rv.scroll,true);
     }
     public long navigationEpoch(){return epoch;}
     public boolean mayFollow(boolean explicit){return allowed;}
+    public String logComponent(){return cursor?"CURSOR_SCROLL":"TTS_SCROLL";}
     public void jumpToAdapterPosition(int position,int offsetPx){jumps++;}
  }
  static void yes(boolean v,String msg){if(!v)throw new AssertionError(msg);}
@@ -68,6 +69,10 @@ public class TestController190 {
    c.follow(0,false);rv.pump();int prior=rv.scroll;c.cancel("MANUAL_SCROLL");
    while(!rv.frames.isEmpty())rv.pump();
    yes(prior==rv.scroll,"manual touch cancels animation");
+   rv.scroll=0;host.cursor=true;host.allowed=false;c.follow(1,false);yes(rv.frames.isEmpty(),"manual mode does not enqueue frames");
+   host.allowed=true;rv.frozen=true;c.follow(1,false);frames=0;while(!rv.frames.isEmpty()&&frames++<10)rv.pump();yes(rv.frames.isEmpty()&&frames<=3,"edge stalls stop after three frames");
+   yes(ReaderDiagnosticLog.lastComponent.equals("CURSOR_SCROLL"),"cursor diagnostics separate");
+   rv.frozen=false;rv.scroll=0;c.follow(1,false);rv.pump();host.allowed=false;prior=rv.scroll;while(!rv.frames.isEmpty())rv.pump();yes(prior==rv.scroll,"pause stops pending frames");
    c.dispose();yes(rv.frames.isEmpty(),"disposed controller leaves no callbacks");
    System.out.println("PASS: full follow animation, explicit retarget, epoch cancellation, manual scroll");
  }

@@ -237,6 +237,17 @@ public final class ComicReaderActivity extends NavigationActivity {
                     });
                 });
             }
+            @android.webkit.JavascriptInterface public void onNextChapter(int token,int mode){
+                runOnUiThread(()->{
+                    if(token!=generation||!tracking||restoringPage||restoreFailed||comic==null||comic.mode!=mode||isFinishing()||isDestroyed())return;
+                    if(comic.chapter+1>=chapters.size()){
+                        Toast.makeText(ComicReaderActivity.this,"Последняя глава",Toast.LENGTH_SHORT).show();
+                        return;
+                    }
+                    ReaderDiagnosticLog.event("COMIC_GESTURE","NEXT_CHAPTER from="+comic.chapter+" mode="+mode+" token="+token);
+                    navigate(1);
+                });
+            }
             @android.webkit.JavascriptInterface public boolean canRestore(int token){return token==generation&&!restoreInterruptedByTouch&&!restoreFailed;}
             @android.webkit.JavascriptInterface public void onImageReady(int token,int page,int width,int height){
                 if(token==generation)ReaderDiagnosticLog.event("COMIC_IMAGE_DECODED","token="+token+" page="+page+" width="+width+" height="+height);
@@ -617,6 +628,7 @@ public final class ComicReaderActivity extends NavigationActivity {
         html.append("var progressQueued=false;function queueComicProgress(){if(progressQueued)return;progressQueued=true;setTimeout(function(){progressQueued=false;comicProgress()},120)};");
         html.append("window.addEventListener('scroll',queueComicProgress,{passive:true});document.getElementById('pages').addEventListener('scroll',queueComicProgress,{passive:true});");
         html.append("window.addEventListener('touchstart',function(){window.__comicRestoreCancelled=true},{passive:true});");
+        html.append(ComicChapterPull.SCRIPT).append("installChapterPull(").append(mode).append(",").append(token).append(");");
         // Page swipes remain native; an ACTION_UP without movement toggles the floating chrome.
         html.append("restoreWhenReady(").append(targetScroll).append(",").append(targetPage).append(",")
             .append(String.format(Locale.ROOT,"%.6f",targetFraction)).append(",").append(token).append(");");

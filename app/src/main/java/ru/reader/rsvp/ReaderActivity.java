@@ -68,6 +68,16 @@ public class ReaderActivity extends NavigationActivity {
     private LinearLayoutManager layoutManager;
     private ChunkAdapter chunkAdapter;
     private ReaderTtsScrollController ttsScrollController;
+    private ImageButton cursorScrollAction;
+    private boolean cursorAutoScroll=true;
+    private int[] cursorPauses={60,50,120,150};
+    private long cursorTickDue=0L;
+    private int activePortion(){return mode==CURSOR?1:portion;}
+    private void scheduleReadingTick(boolean reset){
+        long delay=delayForPortion(index,Math.min(activePortion(),words.length-index));
+        if(mode==CURSOR){cursorTickDue=CursorReadingPolicy.nextDue(SystemClock.uptimeMillis(),cursorTickDue,delay,reset);handler.postAtTime(ticker,cursorTickDue);}
+        else handler.postDelayed(ticker,delay);
+    }
     private TextView wordView,progressView,speedView;
     private ImageView playIcon,selectWordButton,modeIcon;
     private ImageButton toolbarModeAction,toolbarEngineAction,toolbarVoiceAction,toolbarThemeAction;
@@ -279,11 +289,11 @@ public class ReaderActivity extends NavigationActivity {
         if(!playing||!waitingForStart)return;
         waitingForStart=false;removeCountdownRing();
         handler.removeCallbacks(ticker);
-        handler.postDelayed(ticker,delayForPortion(index,Math.min(portion,words.length-index)));
+        scheduleReadingTick(true);
     }};
     private final Runnable ticker=new Runnable(){@Override public void run(){
         if(!playing||words.length==0)return;
-        int count=Math.min(portion,words.length-index);
+        int count=Math.min(activePortion(),words.length-index);
         if(mode==RSVP||mode==CURSOR)chteicoPendingWords+=Math.max(0,count);
         if(index+count>=words.length){
             if(ChteicoStore.completeBook(ReaderActivity.this,docUri))ChteicoNotifications.milestone(ReaderActivity.this,"Книга завершена!","Чтейцо радуется вашему достижению.");
@@ -295,7 +305,7 @@ public class ReaderActivity extends NavigationActivity {
         refreshHighlight(previous); // The paused RSVP word must never lose its highlight.
         if(mode==CURSOR&&!followSuspended)ensureWordVisible(false);
         updateProgress();saveLight(false);
-        handler.postDelayed(this,delayForPortion(index,Math.min(portion,words.length-index)));
+        scheduleReadingTick(false);
     }};
 
     @Override public void onCreate(Bundle state){super.onCreate(state);
@@ -355,6 +365,7 @@ public class ReaderActivity extends NavigationActivity {
         focusPoint=prefs.getBoolean("rsvp_focus_point",true);focusLinesEnabled=prefs.getBoolean("rsvp_focus_lines",true);
         focusColor=prefs.getInt("rsvp_focus_color",0xffed3030);lineColor=prefs.getInt("rsvp_line_color",0xff915439);
         linePosition=Math.max(0,Math.min(100,prefs.getInt("rsvp_line_position",50)));
+        cursorAutoScroll=prefs.getBoolean(CursorReadingPolicy.AUTO,true);cursorPauses=CursorReadingPolicy.pauses(prefs);
         cursorBackground=prefs.getInt("cursor_background",0xff96583f);cursorText=prefs.getInt("cursor_text",NO_COLOR);
         cursorScale=Math.max(100,Math.min(180,prefs.getInt("cursor_scale",100)));
         sentenceHighlightColor=prefs.getInt("sentence_highlight_color",0xffedca43);
@@ -436,6 +447,9 @@ public class ReaderActivity extends NavigationActivity {
         toolbarModeAction.setContentDescription("Режим чтения: Чтение, Скорочтение, Курсор, Озвучка");
         LinearLayout.LayoutParams toolbarModeLp=new LinearLayout.LayoutParams(dp(44),dp(44));
         toolbarModeLp.leftMargin=dp(5);toolbar.addView(toolbarModeAction,1,toolbarModeLp);
+        cursorScrollAction=icon(cursorAutoScroll?R.drawable.ic_cursor_scroll_auto:R.drawable.ic_cursor_scroll_manual,v->chooseCursorScroll());
+        LinearLayout.LayoutParams cursorScrollLp=new LinearLayout.LayoutParams(dp(44),dp(44));cursorScrollLp.leftMargin=dp(5);
+        toolbar.addView(cursorScrollAction,2,cursorScrollLp);updateCursorScrollAction();
         toolbarModeAction.setBackground(shape(accent(),12));toolbarModeAction.setColorFilter(contrast(accent()));
         // Colored XML VectorDrawable next to the navigation actions; never tint.
         toolbarThemeAction=icon(ReadingThemeCycle.icon(prefs),v->cycleReadingTheme());
@@ -516,6 +530,7 @@ public class ReaderActivity extends NavigationActivity {
                 updateProgress();
             });}else TtsWpm.dialogForReader(this,wpm,value->{
                 wpm=value;if(speedView!=null)speedView.setText(String.valueOf(wpm));saveLight(true);
+                if(playing&&!waitingForStart){handler.removeCallbacks(ticker);scheduleReadingTick(true);}
             });
         });
         toolbarWpm=speedGauge;
@@ -619,15 +634,17 @@ public class ReaderActivity extends NavigationActivity {
                     return ttsWordLocation(word);
                 }
                 @Override public long navigationEpoch(){return viewportNavigationEpoch;}
+                @Override public String logComponent(){return mode==CURSOR?"CURSOR_SCROLL":"TTS_SCROLL";}
                 @Override public boolean mayFollow(boolean explicitReturn){
-                    return mode==TTS&&!readerWasPaused&&textList!=null&&textList.getVisibility()==View.VISIBLE
+                    return (mode==TTS||mode==CURSOR)&&!readerWasPaused&&textList!=null&&textList.getVisibility()==View.VISIBLE
                         &&layoutManager!=null&&chunks!=null&&words.length>0
                         &&!followSuspended&&!userScrolling&&!selectionDragging&&selectionFrom<0
                         &&(!restoringScroll||explicitReturn)
-                        &&(explicitReturn||ttsCurrentlyPlaying());
+                        &&(explicitReturn||(mode==TTS?ttsCurrentlyPlaying():playing&&cursorAutoScroll));
                 }
                 @Override public boolean jumpToWordLine(int word,int targetY){
                     final long epoch=viewportNavigationEpoch;
+                    if(mode==CURSOR)restoringScroll=true;
                     positionReaderAtWord(word,epoch,0,false,true);
                     return true;
                 }
@@ -669,6 +686,7 @@ public class ReaderActivity extends NavigationActivity {
                     chteicoTouch();userScrolling=true;manualViewportMovement=true;followSuspended=true;tocPreviewGeneration++;
                     if(mode==TTS)updateFloatingCaption();
                     if(mode==RSVP){stop();scrollWordAccumulator=0;}
+                    if(mode==CURSOR&&cursorAutoScroll&&playing)stop();
                 }
                 if(state==RecyclerView.SCROLL_STATE_IDLE){
                     userScrolling=false;
@@ -699,7 +717,7 @@ public class ReaderActivity extends NavigationActivity {
                     if(toolbarWpm!=null)toolbarWpm.setVisibility(dy<0&&mode!=NORMAL?View.VISIBLE:View.INVISIBLE);
 
                 }
-                if(userScrolling&&mode==CURSOR&&playing&&!isActiveWordVisible()){
+                if(userScrolling&&mode==CURSOR&&cursorAutoScroll&&playing&&!isActiveWordVisible()){
                     // Do not move the viewport; the reader must press Play explicitly.
                     stop();
                 }
@@ -788,6 +806,7 @@ public class ReaderActivity extends NavigationActivity {
         applySelectionChars(map.starts[at],map.ends[at]);focusedNoteId=0;
         if(textList!=null)textList.stopScroll();viewportNavigationEpoch++;
         if(ttsScrollController!=null)ttsScrollController.cancel("SELECTION");
+        if(mode==CURSOR&&playing)stop();
         updateVisibleAnnotations();
         if(selectionHandles!=null)selectionHandles.invalidate();
         selectionMenuAfterScroll=false;showSelectionMenu();
@@ -1229,6 +1248,10 @@ public class ReaderActivity extends NavigationActivity {
         int old=index;selectedWordActive=true;
         abandonViewportPreview();
         if(mode==TTS)selectTtsWord(tapped);else index=tapped;
+        if(mode==CURSOR){
+            if(ttsScrollController!=null)ttsScrollController.cancel("WORD_SELECTED");
+            if(playing&&!waitingForStart){handler.removeCallbacks(ticker);scheduleReadingTick(true);}
+        }
         refreshHighlight(old);updateProgress();saveLight(true);
         return true;
     }
@@ -1263,16 +1286,16 @@ public class ReaderActivity extends NavigationActivity {
                     decoratingAnnotations=false;
                     renderedAnnotations=annotationPaintVersion;value.invalidate();
                 }
-                if(renderedWord==index&&renderedMode==mode&&renderedPortion==portion
+                if(renderedWord==index&&renderedMode==mode&&renderedPortion==activePortion()
                         &&renderedSelected==selectedWordActive)return;
                 stopWordFade();
                 clearSpans(playbackSpans);value.invalidate();
-                renderedWord=index;renderedMode=mode;renderedPortion=portion;
+                renderedWord=index;renderedMode=mode;renderedPortion=activePortion();
                 renderedSelected=selectedWordActive;
                 if(words.length==0)return;
                 int first=map.clamp(index);
                 if(first<c.startWord||first>=c.endWord)return;
-                int endWord=Math.min(c.endWord-1,Math.min(words.length-1,first+portion-1));
+                int endWord=Math.min(c.endWord-1,Math.min(words.length-1,first+activePortion()-1));
                 int from=map.starts[first]-c.startChar,to=map.ends[endWord]-c.startChar;
                 if(from<0||to>content.length()||to<=from)return;
                 if(mode==CURSOR){
@@ -1445,8 +1468,28 @@ public class ReaderActivity extends NavigationActivity {
             ReaderDiagnosticLog.event("TTS_DETAIL","HIGHLIGHT_ROW_UNAVAILABLE word="+index+" first="+isFirstSpokenWord(index));
         lastHighlightedChunk=current;
     }
+    private void updateCursorScrollAction(){
+        if(cursorScrollAction==null)return;
+        cursorScrollAction.setVisibility(mode==CURSOR?View.VISIBLE:View.GONE);
+        cursorScrollAction.setImageResource(cursorAutoScroll?R.drawable.ic_cursor_scroll_auto:R.drawable.ic_cursor_scroll_manual);
+        int color=cursorAutoScroll?accent():buttonBg();
+        cursorScrollAction.setBackground(shape(color,12));cursorScrollAction.setColorFilter(contrast(color));
+        cursorScrollAction.setContentDescription(cursorAutoScroll?"Автопрокрутка. Выбрать режим прокрутки":"Ручная прокрутка. Выбрать режим прокрутки");
+    }
+    private void chooseCursorScroll(){
+        UiNavigationSheet.showCursorScrollModes(this,cursorAutoScroll?0:1,n->{
+            if(mode!=CURSOR||cursorAutoScroll==(n==0))return;
+            cursorAutoScroll=n==0;prefs.edit().putBoolean(CursorReadingPolicy.AUTO,cursorAutoScroll).apply();
+            viewportNavigationEpoch++;restoringScroll=false;
+            if(ttsScrollController!=null)ttsScrollController.cancel("SCROLL_MODE_CHANGE");
+            if(textList!=null)textList.stopScroll();
+            updateCursorScrollAction();ReaderDiagnosticLog.event("CURSOR_SCROLL","MODE auto="+cursorAutoScroll);
+            if(cursorAutoScroll&&playing&&selectionFrom<0)returnToActiveWord();
+        });
+    }
     private void updateModeUI(){
         if(rsvpPane==null)return;
+        updateCursorScrollAction();
         rsvpPane.setVisibility(mode==RSVP&&playing?View.VISIBLE:View.GONE);
         if(focusLines!=null){focusLines.setVisibility(mode==RSVP&&focusLinesEnabled?View.VISIBLE:View.GONE);focusLines.invalidate();}
         if(modeIcon!=null){modeIcon.setImageResource(modeDrawable());modeIcon.setColorFilter(contrast(buttonBg()));}
@@ -1601,11 +1644,17 @@ public class ReaderActivity extends NavigationActivity {
             showCountdownRing(seconds);
             handler.postDelayed(beginDelayedReading,seconds*1000L);
         }else{
-            handler.postDelayed(ticker,delayForPortion(index,Math.min(portion,words.length-index)));
+            scheduleReadingTick(true);
         }
     }
     private void stop(){
-        playing=false;waitingForStart=false;
+        playing=false;waitingForStart=false;cursorTickDue=0L;
+        if(mode==CURSOR){
+            if(ttsScrollController!=null)ttsScrollController.cancel("PLAYBACK_STOPPED");
+            // Cancel pending explicit positioning as well; do not cancel the user's drag/fling.
+            if(!readerWasPaused){viewportNavigationEpoch++;restoringScroll=false;}
+            if(textList!=null&&!userScrolling)textList.stopScroll();
+        }
         handler.removeCallbacks(ticker);handler.removeCallbacks(beginDelayedReading);
         removeCountdownRing();updatePlayButton();setRsvpContextVisible(true);
         if(rsvpPane!=null)rsvpPane.setVisibility(View.GONE);
@@ -1645,9 +1694,10 @@ public class ReaderActivity extends NavigationActivity {
         super.onWindowFocusChanged(hasFocus);
     }
     private void changeSpeed(int delta){wpm=Math.max(100,Math.min(1000,wpm+delta));if(speedView!=null)speedView.setText(String.valueOf(wpm));saveLight(true);
-        if(playing&&!waitingForStart){handler.removeCallbacks(ticker);handler.postDelayed(ticker,delayForPortion(index,Math.min(portion,words.length-index)));}}
+        if(playing&&!waitingForStart){handler.removeCallbacks(ticker);scheduleReadingTick(true);}}
     private boolean paragraphAfter(int word){return word<words.length-1&&body.substring(map.ends[word],map.starts[word+1]).contains("\n\n");}
     private long delayForPortion(int first,int count){
+        if(mode==CURSOR&&first>=0&&first<words.length)return CursorReadingPolicy.delay(wpm,words[first],cursorPauses[3]>0&&paragraphAfter(first),cursorPauses);
         long base=ReadingWordMap.delayMillis(wpm,count);double extra=0;
         for(int i=first;i<Math.min(words.length,first+count);i++){
             String value=words[i];
@@ -1733,7 +1783,7 @@ public class ReaderActivity extends NavigationActivity {
      */
     private void positionReaderAtWord(int word,long epoch,int attempt,boolean reveal,boolean smoothFinish){
         if(epoch!=viewportNavigationEpoch)return; // Do not reveal the newer RecyclerView.
-        if(readerWasPaused&&mode==TTS&&!reveal)return; // No background speech-follow positioning.
+        if(readerWasPaused&&(mode==TTS||mode==CURSOR)&&!reveal)return; // No background speech-follow positioning.
         if(textList==null||layoutManager==null||chunks==null||words.length==0||isFinishing()){
             if(reveal&&textList!=null){textList.setAlpha(1f);restoringScroll=false;}
             return;
@@ -1771,76 +1821,21 @@ public class ReaderActivity extends NavigationActivity {
         ReaderDiagnosticLog.event("READER_STARTUP","RESTORE_APPLIED word="+clamped+
             " row="+row+" remaining_px="+remaining+" attempts="+attempt);
         if(reveal)ReaderDiagnosticLog.event("READER_STARTUP","RESTORE_COMPLETED word="+clamped);
-        if(smoothFinish&&Math.abs(remaining)>dp(2)&&Math.abs(remaining)<dp(120))
+        if(smoothFinish&&mode!=CURSOR&&Math.abs(remaining)>dp(2)&&Math.abs(remaining)<dp(120))
             textList.smoothScrollBy(0,remaining);
     }
-    /** Center the active line; far-away chapters jump close then settle gently. */
+    /** Shared frame controller for live TTS and cursor; ordinary/RSVP explicit navigation is direct. */
     private void ensureWordVisible(boolean explicitReturn){
         if(mode==RSVP&&playing)return;
-        // Selection always owns the viewport, even if an unrelated Play command
-        // asked to resume follow. Never scroll a dragged Android handle away.
         if(selectionDragging||selectionFrom>=0)return;
         if(!explicitReturn&&followSuspended)return;
-        // TTS has one word-based, frame-coordinated scroller. The legacy
-        // centreActiveVisibleLine path remains for the CURSOR mode only.
-        if(mode==TTS){
-            if(readerWasPaused)return;
+        if(mode==TTS||mode==CURSOR){
+            if(readerWasPaused||(!explicitReturn&&mode==CURSOR&&!cursorAutoScroll))return;
             if(ttsScrollController!=null)ttsScrollController.follow(index,explicitReturn);
             return;
         }
-        if(!explicitReturn&&mode==CURSOR&&isActiveWordVisible())return;
-        if(textList==null||textList.getVisibility()!=View.VISIBLE||layoutManager==null||chunks==null||words.length==0)return;
-        int chunk=chunks.chunkForWord(map.clamp(index));
-        RecyclerView.ViewHolder item=textList.findViewHolderForAdapterPosition(chunk+1);
-        if(!(item instanceof ChunkAdapter.Holder)){
-            if(!explicitReturn && chunk>=layoutManager.findFirstVisibleItemPosition()-1
-                && chunk<=layoutManager.findLastVisibleItemPosition()-1)return;
-            restoringScroll=true;
-            layoutManager.scrollToPositionWithOffset(chunk+1,Math.max(dp(65),textList.getHeight()/2));
-            final long generation=viewportNavigationEpoch;
-            textList.post(()->{
-                if(generation==viewportNavigationEpoch&&!followSuspended&&
-                        selectionFrom<0&&textList!=null
-                        &&textList.getVisibility()==View.VISIBLE)
-                    centerActiveVisibleLine(false);
-                restoringScroll=false;
-            });
-            return;
-        }
-        centerActiveVisibleLine(!explicitReturn);
-    }
-    private void centerActiveVisibleLine(boolean gentle){
-        if(textList==null||layoutManager==null||chunks==null||words.length==0)return;
-        int chunk=chunks.chunkForWord(map.clamp(index));
-        RecyclerView.ViewHolder item=textList.findViewHolderForAdapterPosition(chunk+1);
-        if(!(item instanceof ChunkAdapter.Holder))return;
-        TextView v=((ChunkAdapter.Holder)item).value;
-        android.text.Layout layout=v.getLayout();if(layout==null)return;
-        int offset=Math.max(0,Math.min(v.length(),map.starts[map.clamp(index)]-chunks.get(chunk).startChar));
-        int line=layout.getLineForOffset(offset);
-        int center=item.itemView.getTop()+v.getTotalPaddingTop()
-            +(layout.getLineTop(line)+layout.getLineBottom(line))/2;
-        int viewportCenter=(dp(80)+textList.getHeight()-dp(84))/2;
-        int delta=center-viewportCenter;
-        if(Math.abs(delta)<=dp(9))return;
-        restoringScroll=true;
-        if(Math.abs(delta)>textList.getHeight()*2){
-            // The line's offset INSIDE the same chunk must be subtracted here;
-            // jumping to the chunk's first line repeatedly would loop or flicker.
-            int relativeLineCenter=v.getTotalPaddingTop()
-                +(layout.getLineTop(line)+layout.getLineBottom(line))/2;
-            layoutManager.scrollToPositionWithOffset(chunk+1,viewportCenter-relativeLineCenter);
-            final long generation=viewportNavigationEpoch;
-            textList.post(()->{
-                restoringScroll=false;
-                if(generation==viewportNavigationEpoch&&!followSuspended
-                        &&selectionFrom<0)
-                    centerActiveVisibleLine(true);
-            });
-        }else{
-            textList.smoothScrollBy(0,delta);
-            textList.postDelayed(()->restoringScroll=false,300);
-        }
+        if(explicitReturn&&textList!=null&&layoutManager!=null&&chunks!=null&&words.length>0)
+            positionReaderAtWord(index,viewportNavigationEpoch,0,false,false);
     }
     private void updateFloatingCaption(){
         if(ttsFloatingCaption==null)return;
@@ -2039,7 +2034,7 @@ public class ReaderActivity extends NavigationActivity {
         if(textList==null||layoutManager==null||chunks==null||words.length==0)return;
         // RSVP hides the text viewport during playback: show it for TOC browsing,
         // but NEVER change the saved playing word until an explicit tap.
-        if(mode==RSVP&&playing)stop();
+        if((mode==RSVP||(mode==CURSOR&&cursorAutoScroll))&&playing)stop();
         int target=map.clamp(word),chunk=chunks.chunkForWord(target);
         final long generation=++tocPreviewGeneration;
         viewportNavigationEpoch++;
@@ -2997,7 +2992,7 @@ public class ReaderActivity extends NavigationActivity {
             ||oldHighlightColor!=sentenceHighlightColor||oldHighlightOpacity!=sentenceHighlightOpacity
             ||oldWordColor!=ttsWordHighlightColor||oldWordOpacity!=ttsWordHighlightOpacity||oldWordEnabled!=ttsWordHighlightEnabled||oldFocus!=focusColor||oldLineColor!=lineColor
             ||oldLinePos!=linePosition||oldPoint!=focusPoint||oldLines!=focusLinesEnabled))draw();
-        else if(words.length>0)updateVisibleAnnotations();
+        else if(words.length>0){updateVisibleAnnotations();updateCursorScrollAction();}
         }
         // Arm after any preference-driven redraw has established the new epoch.
         if(mode==TTS){
@@ -3015,7 +3010,7 @@ public class ReaderActivity extends NavigationActivity {
         resumeTtsFollowEpoch=-1L;
         flushChteicoWords();
         if(ttsScrollController!=null)ttsScrollController.cancel("ACTIVITY_PAUSED");
-        if(mode==TTS&&textList!=null&&textList.getAlpha()==1f){
+        if((mode==TTS||mode==CURSOR)&&textList!=null&&textList.getAlpha()==1f){
             viewportNavigationEpoch++;
             restoringScroll=false;
             textList.stopScroll();

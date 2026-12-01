@@ -360,6 +360,12 @@ public class SettingsActivity extends NavigationActivity {
             TextView rewardsHint=text("Только предпросмотр. Реальные достижения и статистика не меняются.",12,false);
             rewardsHint.setTextColor(settingsInk());
             devBox.addView(rewardsHint);
+            android.widget.Switch alwaysShimmer=new android.widget.Switch(this);
+            alwaysShimmer.setText("Всегда мерцающие рыбы");alwaysShimmer.setTextColor(settingsInk());alwaysShimmer.setTextSize(15);
+            alwaysShimmer.setPadding(dp(4),dp(9),dp(4),dp(9));alwaysShimmer.setChecked(ChteicoStore.developerAlwaysShimmer(this));
+            alwaysShimmer.setOnCheckedChangeListener((button,on)->ChteicoStore.setDeveloperAlwaysShimmer(this,on));devBox.addView(alwaysShimmer);
+            TextView shimmerHint=text("Выключено — обычная вероятность мерцания. Включено — все рыбы мерцают; случайные находки не меняются.",12,false);
+            shimmerHint.setTextColor(settingsInk());devBox.addView(shimmerHint);
             list.addView(devBox);gap(12);
         }
         if(ChteicoStore.canName(this)){
@@ -610,6 +616,7 @@ public class SettingsActivity extends NavigationActivity {
         colorSection("Цвет фона","cursor_background",0xff96583f,true);
         colorSection("Цвет текста","cursor_text",NO_COLOR,true);
         percentSlider("Размер выделенного слова","cursor_scale",100,180,100,1);
+        gap(8);list.addView(action("Дополнительные паузы",()->cursorPauses()));
 
         gap(18);
     }
@@ -1240,6 +1247,13 @@ public class SettingsActivity extends NavigationActivity {
     }
     void applyPreview(){if(preview==null)return;preview.setTextColor(fg);preview.setTextSize(ReaderTypography.textSize(size));preview.setTypeface(face());preview.setBackground(rounded(bg,16));ReaderTypography.apply(preview,size,prefs.getInt("reading_line_spacing_percent",100));}
     void changeSize(int delta){size=Math.max(16,Math.min(76,size+delta));put("size",size);sizeValue.setText(String.valueOf(size));applyPreview();}
+    void cursorPauses(){
+        int[] values=CursorReadingPolicy.pauses(prefs);
+        LinearLayout panel=col();panel.setPadding(dp(14),dp(8),dp(14),0);
+        String[] captions={"После знаков пунктуации","На длинных словах (12+ букв)","В конце предложения","Между абзацами"};
+        for(int i=0;i<4;i++)addPauseSlider(panel,captions[i],CursorReadingPolicy.PAUSE_KEYS[i],values[i],CursorReadingPolicy.MAX[i]);
+        new SwipeDialogs.Builder(this).setTitle("Паузы в режиме «Курсор»").setView(panel).setPositiveButton("Готово",null).show();
+    }
     void pauses(){
         LinearLayout panel=col();panel.setPadding(dp(14),dp(8),dp(14),0);
         addPauseSlider(panel,"После знаков пунктуации","pausePunctuationPercent",60,300);

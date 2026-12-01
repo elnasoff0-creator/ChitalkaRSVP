@@ -229,7 +229,7 @@ public final class ChteicoFishingView extends FrameLayout {
         fatigue.reset();
         // Rarity governs base sparkle chance; the best rod retains its +5 pp perk.
         float shimmerChance=Math.min(1f,SHIMMER_CHANCES[rarity]+(ChteicoStore.fishingRodEquipped(getContext())==4?.05f:0f));
-        shimmering=!hookedBoot&&(ChteicoStore.developerUnlocked(getContext())||random.nextFloat()<shimmerChance);
+        shimmering=!hookedBoot&&(ChteicoStore.developerAlwaysShimmer(getContext())||random.nextFloat()<shimmerChance);
         hookedMassKg=hookedBoot?0f:FISH_MASS_MIN_KG[rarity]+random.nextFloat()*(FISH_MASS_MAX_KG[rarity]-FISH_MASS_MIN_KG[rarity]);
         phase=BITE;held=false;biteNeedsRelease=true;biteStartedMs=now;
         biteMessage.setText(hookedBoot?"Что-то зацепилось!":"Рыба клюнула!");

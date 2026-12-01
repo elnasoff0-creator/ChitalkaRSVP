@@ -40,6 +40,8 @@ ChteicoStore.unlockDeveloper(c3);ChteicoStore.setDeveloperDeathPreview(c3,true);
 p3.edit().putLong("last_fed_at",now-m-1000).putLong("last_app_visit_at",now-m-1000).apply();ChteicoStore.checkLife(c3,true);
 eq(ChteicoStore.dead(c3)&&ChteicoStore.fishingChoicePending(c3)&&!ChteicoStore.developerDeathPreview(c3),"real death still works");
 ChteicoStore.resetPet(c3);eq(!p3.contains("dev_death_preview")&&ChteicoStore.visualStage(c3)==ChteicoStore.EGG,"real reset clears preview");
+Context c4=new Context();ChteicoStore.setDeveloperAlwaysShimmer(c4,true);eq(!ChteicoStore.developerAlwaysShimmer(c4),"locked shimmer ignored");
+ChteicoStore.unlockDeveloper(c4);eq(!ChteicoStore.developerAlwaysShimmer(c4),"default normal chances");ChteicoStore.setDeveloperAlwaysShimmer(c4,true);eq(ChteicoStore.developerAlwaysShimmer(c4),"opt-in persists");ChteicoStore.setDeveloperAlwaysShimmer(c4,false);eq(!ChteicoStore.developerAlwaysShimmer(c4),"disable override");ChteicoStore.setDeveloperAlwaysShimmer(c4,true);ChteicoStore.toggleDeveloper(c4);eq(!ChteicoStore.developerAlwaysShimmer(c4),"developer locked");ChteicoStore.unlockDeveloper(c4);eq(!ChteicoStore.developerAlwaysShimmer(c4),"unlock does not force shimmer");System.out.println("PASS: independently gated developer shimmer toggle");
 System.out.println("PASS: developer grave preview preserves all existing keys, restores true stage, allows feeding, clears on disable/reset, real death unchanged");}}
 '''}
 with tempfile.TemporaryDirectory() as tmp:

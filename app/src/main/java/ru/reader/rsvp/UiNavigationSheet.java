@@ -176,6 +176,24 @@ final class UiNavigationSheet {
         }
         sh.show();
     }
+    static void showCursorScrollModes(Activity a,int current,IndexChoice choice){
+        Sheet sh=sheet(a,"Режим прокрутки");
+        int ink=a.getSharedPreferences("reader",0).getInt("fg",0xff30221e),neutral=UiColorScheme.neutral(a);
+        String[] names={"Автопрокрутка","Ручная прокрутка"};
+        String[] notes={"Текст следует за курсором автоматически","Прокрутка текста вручную свайпами"};
+        int[] icons={R.drawable.ic_cursor_scroll_auto,R.drawable.ic_cursor_scroll_manual};
+        for(int i=0;i<2;i++){
+            final int n=i;LinearLayout row=new LinearLayout(a);row.setGravity(Gravity.CENTER_VERTICAL);row.setPadding(dp(a,12),dp(a,10),dp(a,12),dp(a,10));
+            row.setBackground(UiColorScheme.selectionOutline(a,n==current,neutral,15));
+            LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2);lp.bottomMargin=dp(a,8);sh.content.addView(row,lp);
+            ImageView image=new ImageView(a);image.setImageResource(icons[n]);image.setColorFilter(ink);row.addView(image,new LinearLayout.LayoutParams(dp(a,27),dp(a,27)));
+            LinearLayout labels=new LinearLayout(a);labels.setOrientation(LinearLayout.VERTICAL);labels.setPadding(dp(a,12),0,dp(a,6),0);row.addView(labels,new LinearLayout.LayoutParams(0,-2,1));
+            labels.addView(label(a,names[n],17,ink));labels.addView(label(a,notes[n],12,ink));
+            if(n==current)row.addView(label(a,"✓",20,UiColorScheme.accent(a)));
+            row.setOnClickListener(v->{sh.dialog.dismiss();choice.onSelect(n);});
+        }
+        sh.show();
+    }
     /** Comic mode chooser: same active-card treatment as ReaderActivity, from the bottom. */
     static void showComicModes(Activity a,int current,IndexChoice choose){
         Sheet sh=sheet(a,"Режим просмотра");sh.fromTop=true;
