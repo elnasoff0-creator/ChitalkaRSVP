@@ -10,8 +10,8 @@ reader = (java / 'ReaderActivity.java').read_text(encoding='utf-8')
 session = (java / 'TranslatedBookSession.java').read_text(encoding='utf-8')
 imports = '\n'.join(re.findall(r'^import android\.(?:content|text)\.\*;', reader, re.M))
 assert imports.count('import ') == 2, 'Expected both Android wildcard imports'
-copy = re.search(r'\{([^{}]*ClipboardManager cb=.*?setPrimaryClip\(ClipData\.newPlainText\(.*?\)\);)\}', reader).group(1)
-write = re.search(r'private static void write\(File file,(\w+) value\)', session).group(1)
+copy = re.search(r'(android\.content\.ClipboardManager cb=.*?setPrimaryClip\(ClipData\.newPlainText\(.*?\)\);)', reader).group(1).replace('item.value','value')
+write = re.search(r'(?:private )?static void write\(File file,(\w+) value\)', session).group(1)
 assert write == 'String'
 call = re.search(r'write\(mapping,metadata[^;]*\);', session).group()
 assert 'android.content.ClipboardManager cb=(android.content.ClipboardManager)' in copy

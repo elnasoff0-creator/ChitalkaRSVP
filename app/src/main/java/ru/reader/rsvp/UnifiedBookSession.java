@@ -14,6 +14,8 @@ final class UnifiedBookSession {
     final ReadingWordMap words;
     final BookChunkIndex blocks;
     private volatile SpeechIndexes speech;
+    private volatile String contentHash;
+    String contentHash(){String ready=contentHash;if(ready!=null)return ready;synchronized(this){if(contentHash==null)contentHash=TranslationProtocol.hash(book.text);return contentHash;}}
     private static final class SpeechIndexes {
         final java.util.ArrayList<Integer> positions;
         final java.util.ArrayList<SentenceChunks.Chunk> segments;

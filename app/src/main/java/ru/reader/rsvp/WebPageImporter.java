@@ -104,7 +104,7 @@ final class WebPageImporter {
         {if(ReaderDiagnosticLog.enabled()) ReaderDiagnosticLog.event("WEB_IMPORT","START work="+key(normalized).substring(0,12));}
         if(target.isFile()&&target.length()>0){target.setLastModified(System.currentTimeMillis());c.getSharedPreferences("web_pages_v200",0).edit().putString("source:"+uri,normalized).apply();{if(ReaderDiagnosticLog.enabled()) ReaderDiagnosticLog.event("WEB_IMPORT","CACHE_HIT bytes="+target.length());}return uri;}
         String title,html,cover;
-        try(Response r=HTTP.newCall(new Request.Builder().url(normalized).header("User-Agent","PROChitalka/1.11.213").build()).execute()){
+        try(Response r=HTTP.newCall(new Request.Builder().url(normalized).header("User-Agent","PROChitalka/1.11.214").build()).execute()){
             if(!r.isSuccessful())throw new IOException("HTTP "+r.code());ResponseBody body=r.body();if(body==null)throw new IOException("Нет содержимого");
             MediaType type=body.contentType();if(type!=null&&!type.subtype().contains("html"))throw new IOException("Ссылка ведёт не на HTML-страницу");
             Document doc;try(InputStream in=body.byteStream()){doc=Jsoup.parse(new ByteArrayInputStream(readBounded(in,MAX_HTML)),type==null||type.charset()==null?null:type.charset().name(),r.request().url().toString());}

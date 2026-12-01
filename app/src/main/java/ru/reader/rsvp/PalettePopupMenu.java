@@ -1,6 +1,9 @@
 package ru.reader.rsvp;
 
 import android.content.Context;
+import android.app.Dialog;
+import android.view.Window;
+import android.view.WindowManager;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.view.Gravity;
@@ -9,7 +12,6 @@ import android.view.MenuItem;
 import android.view.View;
 import android.widget.LinearLayout;
 import android.widget.PopupMenu;
-import android.widget.PopupWindow;
 import android.widget.ScrollView;
 import android.widget.TextView;
 import java.lang.reflect.InvocationTargetException;
@@ -23,7 +25,9 @@ final class PalettePopupMenu extends PopupMenu {
     private final View anchor;
     private Menu delegated;
     private int nextAutoId=2000000;
-    private PopupWindow surface;
+    private Dialog surface;
+    private OnDismissListener dismissListener;
+    @Override public void setOnDismissListener(OnDismissListener listener){dismissListener=listener;}
     private boolean downloadIcons;
     PalettePopupMenu downloadIcons(){downloadIcons=true;return this;}
     private int actionIcon(String label){
@@ -33,13 +37,15 @@ final class PalettePopupMenu extends PopupMenu {
             case "Открыть / Продолжить": case "Слушать": return R.drawable.ic_play;
             case "Перенести готовые аудиоглавы едиными файлами в аудиотеку": return R.drawable.ic_download_action_folder_input;
             case "Подробнее": return R.drawable.ic_download_action_info;
-            case "Переименовать": return R.drawable.ic_edit_name;
+            case "Копировать": return R.drawable.ic_reader_selection_copy;
+            case "Продолжить перевод": return R.drawable.ic_translate;
+            case "Изменить": case "Переименовать": return R.drawable.ic_edit_name;
             case "В архив": return R.drawable.ic_download_archive;
             case "Путь к файлам": return R.drawable.ic_download_action_folder_tree;
             case "Открыть папку": case "Открыть файлы": return R.drawable.ic_folder_audio;
             case "Экспортировать CBZ главы": case "Перенести в папку": case "Перенести файлы": return R.drawable.ic_download_action_folder_input;
             case "Убрать из библиотеки": case "Убрать из списка": return R.drawable.ic_download_action_list_minus;
-            case "Удалить файл": case "Удалить полностью": case "Удалить скачанные файлы": return R.drawable.ic_download_action_trash;
+            case "Удалить": case "Удалить перевод": case "Удалить файл": case "Удалить полностью": case "Удалить скачанные файлы": return R.drawable.ic_download_action_trash;
             case "Изменить обложку": return R.drawable.ic_drawer_comic;
             case "В очередь / повторить": return R.drawable.ic_downloads;
             case "Открыть готовое": return R.drawable.ic_play;
@@ -78,12 +84,12 @@ final class PalettePopupMenu extends PopupMenu {
     @Override public void show(){
         final Menu menu=super.getMenu();
         if(menu.size()==0||anchor.getWindowToken()==null)return;
+        if(surface!=null)surface.dismiss();
         int bg=UiColorScheme.neutral(context),fg=UiColorScheme.foreground(context);
         int edge=UiColorScheme.blend(bg,fg,.16f);
         GradientDrawable rounded=new GradientDrawable();rounded.setColor(bg);
         rounded.setCornerRadius(dp(16));rounded.setStroke(dp(1),edge);
         LinearLayout actions=new LinearLayout(context);actions.setOrientation(LinearLayout.VERTICAL);
-        actions.setPadding(dp(5),dp(6),dp(5),dp(6));
         int oldGroup=Integer.MIN_VALUE;
         for(int i=0;i<menu.size();i++){
             MenuItem item=menu.getItem(i);if(!item.isVisible())continue;
@@ -94,13 +100,13 @@ final class PalettePopupMenu extends PopupMenu {
             }
             oldGroup=item.getGroupId();
             TextView entry=new TextView(context);entry.setText(item.getTitle());entry.setTextColor(fg);
-            if(downloadIcons){int iconId=actionIcon(item.getTitle().toString());
+            if(downloadIcons||item.getIcon()!=null){int iconId=actionIcon(item.getTitle().toString());
                 if(iconId!=0){android.graphics.drawable.Drawable icon=context.getDrawable(iconId).mutate();
                     int color=iconId==R.drawable.ic_download_action_trash?0xffba4840:iconId==R.drawable.ic_save_local?UiColorScheme.success(context):fg;
-                    icon.setTint(color);icon.setBounds(0,0,dp(19),dp(19));entry.setCompoundDrawables(icon,null,null,null);entry.setCompoundDrawablePadding(dp(12));entry.setTextColor(color);}}
-            entry.setTextSize(15);entry.setGravity(Gravity.CENTER_VERTICAL);
-            entry.setPadding(dp(15),dp(9),dp(15),dp(9));
-            entry.setMinHeight(dp(46));entry.setEnabled(item.isEnabled());
+                    icon.setTint(color);icon.setBounds(0,0,dp(CompactActionMenu.ICON),dp(CompactActionMenu.ICON));entry.setCompoundDrawables(icon,null,null,null);entry.setCompoundDrawablePadding(dp(12));entry.setTextColor(color);}}
+            entry.setTextSize(CompactActionMenu.TEXT);entry.setGravity(Gravity.CENTER_VERTICAL);
+            entry.setPadding(dp(11),dp(7),dp(11),dp(7));
+            entry.setMinHeight(dp(CompactActionMenu.ROW));entry.setEnabled(item.isEnabled());
             if(item.isChecked())entry.setTypeface(Typeface.DEFAULT,Typeface.BOLD);
             if(!item.isEnabled())entry.setAlpha(.42f);
             GradientDrawable hit=new GradientDrawable();
@@ -108,31 +114,28 @@ final class PalettePopupMenu extends PopupMenu {
             hit.setCornerRadius(dp(10));
             android.graphics.drawable.StateListDrawable states=new android.graphics.drawable.StateListDrawable();
             states.addState(new int[]{android.R.attr.state_pressed},hit);
-            states.addState(new int[]{},new GradientDrawable());
+            states.addState(new int[]{},CompactActionMenu.background(context,UiColorScheme.blend(bg,fg,.045f),10));
             entry.setBackground(states);
             entry.setOnClickListener(v->{
                 if(surface!=null)surface.dismiss();
                 menu.performIdentifierAction(item.getItemId(),0);
             });
-            actions.addView(entry,new LinearLayout.LayoutParams(-1,-2));
+            LinearLayout.LayoutParams rowLp=new LinearLayout.LayoutParams(-1,-2);rowLp.bottomMargin=dp(CompactActionMenu.GAP);actions.addView(entry,rowLp);
         }
-        ScrollView scroll=new ScrollView(context);scroll.setFillViewport(false);
-        scroll.setVerticalScrollBarEnabled(false);scroll.addView(actions);
-        scroll.setBackground(rounded);
-        int screenW=context.getResources().getDisplayMetrics().widthPixels;
-        int screenH=context.getResources().getDisplayMetrics().heightPixels;
-        int width=Math.min(dp(320),screenW-dp(24));
-        actions.measure(View.MeasureSpec.makeMeasureSpec(width,View.MeasureSpec.EXACTLY),
-            View.MeasureSpec.makeMeasureSpec(0,View.MeasureSpec.UNSPECIFIED));
-        int height=Math.min(Math.min(actions.getMeasuredHeight(),dp(470)),screenH-dp(76));
-        surface=new PopupWindow(scroll,width,height,true);
-        surface.setBackgroundDrawable(rounded);surface.setElevation(dp(8));
-        surface.setOutsideTouchable(true);surface.setClippingEnabled(true);
-        int[] location=new int[2];anchor.getLocationOnScreen(location);
-        int x=Math.max(dp(8),Math.min(location[0]+anchor.getWidth()-width,screenW-width-dp(8)));
-        int y=location[1]+anchor.getHeight();
-        if(y+height>screenH-dp(16))y=Math.max(dp(8),location[1]-height);
-        surface.showAtLocation(anchor,Gravity.TOP|Gravity.LEFT,x,y);
+        android.graphics.Rect frame=CompactActionMenu.available(anchor);int width=CompactActionMenu.width(context,frame);
+        int listHeight=CompactActionMenu.listHeight(context,frame,actions,width-dp(16),dp(28));
+        SheetDragLayout card=new SheetDragLayout(context);card.setBackground(rounded);card.setPadding(dp(8),dp(7),dp(8),dp(8));
+        View handle=new View(context);handle.setBackground(CompactActionMenu.background(context,edge,4));LinearLayout.LayoutParams hp=new LinearLayout.LayoutParams(dp(34),dp(4));hp.gravity=Gravity.CENTER_HORIZONTAL;hp.bottomMargin=dp(6);card.addView(handle,hp);
+        ScrollView scroll=CompactActionMenu.scroll(context,actions);card.addView(scroll,new LinearLayout.LayoutParams(-1,listHeight));
+        int height=listHeight+dp(25);int[] location=new int[2];anchor.getLocationOnScreen(location);
+        int x=Math.max(frame.left+dp(8),Math.min(location[0]+anchor.getWidth()-width,frame.right-width-dp(8)));
+        int below=frame.bottom-location[1]-anchor.getHeight(),above=location[1]-frame.top;
+        boolean fromTop=below>=height||below>=above;
+        int y=fromTop?location[1]+anchor.getHeight():location[1]-height;y=Math.max(frame.top+dp(4),Math.min(y,frame.bottom-height-dp(4)));
+        Dialog dialog=new Dialog(context);dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);surface=dialog;dialog.setContentView(card);dialog.setCanceledOnTouchOutside(true);card.attach(dialog,fromTop);handle.setOnClickListener(v->dialog.dismiss());
+        Window window=dialog.getWindow();if(window==null){surface=null;return;}window.setBackgroundDrawableResource(android.R.color.transparent);window.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);window.setWindowAnimations(fromTop?R.style.ChitalkaSheetTop:R.style.ChitalkaSheetBottom);
+        WindowManager.LayoutParams p=window.getAttributes();p.gravity=Gravity.TOP|Gravity.LEFT;p.x=x-frame.left;p.y=y-frame.top;p.width=width;p.height=android.view.ViewGroup.LayoutParams.WRAP_CONTENT;p.dimAmount=CompactActionMenu.DIM;window.setAttributes(p);
+        dialog.setOnDismissListener(d->{if(surface==dialog)surface=null;if(dismissListener!=null)dismissListener.onDismiss(this);});dialog.show();
     }
     @Override public void dismiss(){if(surface!=null){surface.dismiss();surface=null;}else super.dismiss();}
 }

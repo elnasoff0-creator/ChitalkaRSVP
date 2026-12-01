@@ -10,7 +10,11 @@ reader=read('ReaderActivity.java')
 version=re.search(r"versionCode\s+(\d+);\s*versionName\s+'([^']+)'",(root/'app/build.gradle').read_text())
 assert version and int(version.group(1))>=18600
 assert 'setTextIsSelectable(false)' in reader
-assert 'setCustomSelectionActionModeCallback' not in reader
+# v214 permits native copy/delete only in a separate inline annotation, never in the main reading text.
+inline=reader.split('private View inlineCard(',1)[1].split('private int selectedStartChar()',1)[0]
+assert inline.count('setCustomSelectionActionModeCallback')==1
+assert reader.count('setCustomSelectionActionModeCallback')==1
+assert 'content.setTextIsSelectable(true)' in inline and 'content.setCustomSelectionActionModeCallback' in inline
 assert 'nativeTextActions(' not in reader
 assert 'activeNativeActionMode' not in reader
 assert 'ReaderTextTouchPolicy touch=new ReaderTextTouchPolicy()' in reader

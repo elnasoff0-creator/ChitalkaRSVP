@@ -173,7 +173,7 @@ public final class EdgeDictionaryActivity extends NavigationActivity {
     }
 
     private void showCsvMenu(View anchor){
-        PopupMenu menu=new PopupMenu(this,anchor);
+        PopupMenu menu=new PalettePopupMenu(this,anchor).downloadIcons();
         menu.getMenu().add("Импорт словаря (.csv)").setOnMenuItemClickListener(item->{
             if(!ioBusy)pickCsvFile();return true;
         });

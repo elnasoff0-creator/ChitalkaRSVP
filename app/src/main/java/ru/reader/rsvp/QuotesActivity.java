@@ -107,7 +107,7 @@ public final class QuotesActivity extends NavigationActivity {
             }).show();
     }
     private void menu(View anchor,ReaderQuotesStore.Quote quote){
-        PopupMenu menu=new PopupMenu(this,anchor);
+        PopupMenu menu=new PalettePopupMenu(this,anchor).downloadIcons();
         menu.getMenu().add(0,1,0,"Изменить");
         menu.getMenu().add(0,2,1,"Удалить");
         menu.getMenu().add(0,3,2,quote.petEnabled?"Не показывать питомцем":"Показывать питомцем");

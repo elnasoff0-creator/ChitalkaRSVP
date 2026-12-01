@@ -46,7 +46,7 @@ final class CoverImageLoader {
             target.setTag(null);target.setImageDrawable(null);
             target.setVisibility(android.view.View.INVISIBLE);return;
         }
-        String identity=(textBook?"book:":"web:")+url;
+        String identity=(textBook?"book:":"web:")+(textBook?TranslationLinks.canonical(target.getContext(),url):url);
         // RecyclerView may rebind the same image every refresh; keep it without flicker.
         if(identity.equals(target.getTag())&&target.getDrawable()!=null)return;
         target.setTag(null);target.setImageDrawable(null);

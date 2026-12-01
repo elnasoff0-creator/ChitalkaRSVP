@@ -13,11 +13,14 @@ public final class BookChunkIndex {
     }
     private final Chunk[] chunks;
     private final int[] wordToChunk;
-    public BookChunkIndex(String text,ReadingWordMap map,int targetWords){
+    public BookChunkIndex(String text,ReadingWordMap map,int targetWords){this(text,map,targetWords,java.util.Collections.emptySet());}
+    public BookChunkIndex(String text,ReadingWordMap map,int targetWords,java.util.Collection<Integer> forcedChars){
         if(text==null)text="";
         int count=map.size();
         wordToChunk=new int[count];
         List<Chunk> result=new ArrayList<>();
+        java.util.TreeSet<Integer> forced=new java.util.TreeSet<>();
+        for(int offset:forcedChars){int lo=0,hi=count;while(lo<hi){int m=(lo+hi)>>>1;if(map.starts[m]<offset)lo=m+1;else hi=m;}if(lo>0&&lo<count)forced.add(lo);}
         int word=0;
         int target=Math.max(80,Math.min(1200,targetWords));
         while(word<count){
@@ -31,6 +34,7 @@ public final class BookChunkIndex {
                     }
                 }
             }
+            Integer boundary=forced.higher(word);if(boundary!=null&&boundary<end)end=boundary;
             if(end<=word)end=Math.min(count,word+target);
             int first=map.starts[word];
             int last=end<count?map.starts[end]:text.length();

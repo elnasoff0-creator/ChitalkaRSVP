@@ -226,6 +226,8 @@ public class MainActivity extends NavigationActivity {
         screen = 0;
         currentUri = prefs.getString("uri", "");
         if(WebPageImporter.temporary(this,currentUri)&&!WebPageImporter.available(this,currentUri))currentUri="";
+        TranslationLinks.migrateLibrary(this);
+        String canonical=TranslationLinks.canonical(this,currentUri);if(!canonical.equals(currentUri)&&TranslationLinks.sourceAvailable(this,canonical))currentUri=canonical;
         String data = prefs.getString("library", "[]");
         library.clear();
         try {
@@ -836,13 +838,14 @@ public class MainActivity extends NavigationActivity {
         return button;
     }
     private String readingResumeStats(BookMeta m){
-        String chapter=prefs.getString("book_shared_chapter:"+m.uri,m.chapter==null?"":m.chapter).trim();
+        String activeUri=TranslationLinks.resume(this,m.uri);boolean translated=!activeUri.equals(m.uri);
+        String chapter=prefs.getString("book_shared_chapter:"+activeUri,m.chapter==null?"":m.chapter).trim();
         if(chapter.isEmpty())chapter="Глава не указана";
-        int current=Math.max(1,UnifiedReadingProgress.read(prefs,m.uri,m.index)+1);
-        int total=prefs.getInt("book_words:"+m.uri,m.wordCount>0?m.wordCount:(currentUri.equals(m.uri)?words.length:0));
+        int current=Math.max(1,UnifiedReadingProgress.read(prefs,activeUri,translated?0:m.index)+1);
+        int total=prefs.getInt("book_words:"+activeUri,translated?0:m.wordCount>0?m.wordCount:(currentUri.equals(m.uri)?words.length:0));
         String position=total>0?"Поз. "+Math.min(current,total)+"/"+total:"Поз. "+current;
         int percent=total>0?(int)Math.min(100,(long)current*100/total):Math.max(0,Math.min(100,m.progress));
-        return chapter+" · "+position+" · "+percent+"%";
+        return (translated?"Перевод · ":"")+chapter+" · "+position+" · "+percent+"%";
     }
     View continueCard(BookMeta m) {
         LinearLayout card=row();card.setGravity(Gravity.CENTER_VERTICAL);
@@ -892,7 +895,8 @@ public class MainActivity extends NavigationActivity {
             auth.setEllipsize(TextUtils.TruncateAt.END);
             info.addView(auth);
         }
-        TextView percent=text((m.format.toLowerCase(java.util.Locale.ROOT).matches("txt|docx|odt")?m.format.toUpperCase(java.util.Locale.ROOT)+" · ":"")+(finished ? "Завершено · " : "") + m.progress+"% прочитано",12,false);
+        String activeUri=TranslationLinks.resume(this,m.uri);int shownProgress=m.progress;if(!activeUri.equals(m.uri)){int total=prefs.getInt("book_words:"+activeUri,0);if(total>0)shownProgress=Math.min(100,(int)((UnifiedReadingProgress.read(prefs,activeUri,0)+1L)*100/total));}
+        TextView percent=text((TranslationLinks.hasTranslation(this,m.uri)?"Перевод · ":"")+(m.format.toLowerCase(java.util.Locale.ROOT).matches("txt|docx|odt")?m.format.toUpperCase(java.util.Locale.ROOT)+" · ":"") + shownProgress+"% прочитано",12,false);
         percent.setTextColor(finished ? subduedText() : faintText());
         info.addView(percent);
         row.addView(info,infoLp);
@@ -1862,7 +1866,7 @@ public class MainActivity extends NavigationActivity {
             stop();
             saveAll();
             Intent reader = new Intent(this, ReaderActivity.class);
-            reader.putExtra("book_uri", uriString);
+            reader.putExtra("book_uri", reset?uriString:TranslationLinks.resume(this,uriString));
             reader.putExtra("reset", reset);
             startActivity(reader);
             return;

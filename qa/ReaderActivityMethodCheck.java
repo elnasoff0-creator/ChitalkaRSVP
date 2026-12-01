@@ -12,7 +12,7 @@ public final class ReaderActivityMethodCheck {
     private static final Set<String> INHERITED = Set.of(
         "bindService", "findViewById", "getContentResolver", "getHeight", "getIntent",
         // Android Activity/Context methods inherited through NavigationActivity.
-        "getApplicationContext", "finish", "isDestroyed", "isFinishing",
+        "getApplicationContext", "getDrawable", "finish", "isDestroyed", "isFinishing",
         "getResources", "getSharedPreferences", "getWidth", "postInvalidateDelayed",
         "runOnUiThread", "setClickable", "setContentView", "setFocusable",
         "setImportantForAccessibility", "startActivity", "startActivityForResult",

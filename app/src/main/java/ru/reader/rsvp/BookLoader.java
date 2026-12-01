@@ -140,7 +140,8 @@ public class BookLoader {
             return ranobeHtml(markup,fallback);
         HtmlReading r=readHtml(readingBody(markup));
         String label=original.selectFirst("meta[name=prochitalka-web]")!=null&&!original.title().trim().isEmpty()?original.title().trim():fallback;
-        return new Book(label,"",r.text,BookChapterIndex.build(r.headings,r.text.length()));
+        org.jsoup.nodes.Element translationMarker=original.selectFirst("meta[name=prochitalka-web][content=translation]");org.jsoup.nodes.Element authorMeta=translationMarker==null?null:original.selectFirst("meta[name=author]");
+        return new Book(label,authorMeta==null?"":authorMeta.attr("content"),r.text,BookChapterIndex.build(r.headings,r.text.length()));
     }
 
     static String xmlText(Element el) {

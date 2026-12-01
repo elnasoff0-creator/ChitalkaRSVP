@@ -13,6 +13,18 @@ import java.util.zip.*;
 public class CoverLoader {
     static File target(Context ctx,String uri){return new File(ctx.getCacheDir(),"cover_"+Integer.toHexString(uri.hashCode())+".img");}
     static byte[] get(Context ctx,String uri){
+        TranslationLinks.Entry variant=TranslationLinks.entry(ctx,uri);
+        String source=variant==null?uri:variant.source;
+        byte[] bytes=getOriginal(ctx,source);
+        File copy=translationCover(ctx,source);
+        if(bytes!=null&&bytes.length>0){if(variant!=null||copy.isFile())try{persistTranslationCover(copy,bytes);}catch(Exception ignored){}return bytes;}
+        try{if(copy.isFile()&&copy.length()>0&&copy.length()<16*1024*1024)try(FileInputStream in=new FileInputStream(copy)){return BookLoader.readAll(in);}}catch(Exception ignored){}
+        return null;
+    }
+    private static File translationCover(Context ctx,String source){return new File(new File(ctx.getFilesDir(),"TranslationCoversV1"),TranslationProtocol.hash(source)+".img");}
+    static void persistForTranslation(Context ctx,String source){try{byte[] bytes=getOriginal(ctx,source);if(bytes!=null&&bytes.length>0)persistTranslationCover(translationCover(ctx,source),bytes);}catch(Exception ignored){}}
+    private static void persistTranslationCover(File file,byte[] bytes)throws IOException{if(bytes.length>15*1024*1024)return;File dir=file.getParentFile();if(!dir.isDirectory()&&!dir.mkdirs())return;File temp=File.createTempFile("cover-",".pending",dir);try{try(FileOutputStream out=new FileOutputStream(temp)){out.write(bytes);}temp.renameTo(file);}finally{temp.delete();}}
+    private static byte[] getOriginal(Context ctx,String uri){
         try{
             File custom=target(ctx,uri);
             if(ctx.getSharedPreferences("reader",0).getBoolean("custom_cover:"+uri,false)&&custom.isFile()){try(FileInputStream in=new FileInputStream(custom)){return BookLoader.readAll(in);}}

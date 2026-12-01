@@ -13,9 +13,17 @@ final class TranslationManager {
     private static final Lane GOOGLE=new Lane(new GoogleTranslateEngine()),YANDEX=new Lane(new YandexTranslateEngine());
     private static void enter(Lane lane,boolean interactive,BooleanSupplier cancel)throws Exception{synchronized(lane){if(interactive)lane.foreground++;try{while(lane.busy||(!interactive&&lane.foreground>0)){TranslationHttpClient.check(cancel);lane.wait(200);}TranslationHttpClient.check(cancel);lane.busy=true;}finally{if(interactive)lane.foreground--;}}}
     private static void leave(Lane lane){synchronized(lane){lane.busy=false;lane.notifyAll();}}
-    static String translate(Context context,TranslationSettings settings,String text,boolean interactive,BooleanSupplier cancel)throws Exception{
+    interface Partial { void update(String value); }
+    static String cached(Context c,TranslationSettings settings,String text){
         if(text.trim().isEmpty()||settings.source.equals(settings.target))return text;
-        TranslationHttpClient.check(cancel);TranslationCache cache=new TranslationCache(context);String key=TranslationProtocol.key(settings.provider,settings.source,settings.target,settings.glossary,text);String ready=cache.get(key);if(ready!=null)return ready;
+        return new TranslationCache(c).get(TranslationProtocol.key(settings.provider,settings.source,settings.target,settings.glossary,text));
+    }
+    static String translate(Context context,TranslationSettings settings,String text,boolean interactive,BooleanSupplier cancel)throws Exception{
+        return translate(context,settings,text,interactive,cancel,null);
+    }
+    static String translate(Context context,TranslationSettings settings,String text,boolean interactive,BooleanSupplier cancel,Partial partial)throws Exception{
+        if(text.trim().isEmpty()||settings.source.equals(settings.target))return text;
+        TranslationHttpClient.check(cancel);TranslationCache cache=new TranslationCache(context);String key=TranslationProtocol.key(settings.provider,settings.source,settings.target,settings.glossary,text);String ready=cache.get(key);if(ready!=null){if(partial!=null)partial.update(ready);return ready;}
         Lane lane=settings.provider.equals("yandex")?YANDEX:GOOGLE;StringBuilder result=new StringBuilder();
         for(String fragment:TranslationProtocol.split(text,lane.engine.maxChars())){
             TranslationHttpClient.check(cancel);if(fragment.trim().isEmpty()){result.append(fragment);continue;}
@@ -30,7 +38,7 @@ final class TranslationManager {
                     if(part.trim().isEmpty())throw new IOException("Получен пустой перевод");int a=fragment.indexOf(trimmed);part=fragment.substring(0,a)+part+fragment.substring(a+trimmed.length());cache.put(fragmentKey,part);
                 }
             }finally{leave(lane);}}
-            result.append(part);
+            result.append(part);if(partial!=null)partial.update(TranslationGlossary.apply(result.toString(),settings.glossary));
         }
         // Glossary is a literal post-translation replacement list (source column = machine output).
         String translated=TranslationGlossary.apply(result.toString(),settings.glossary);cache.put(key,translated);return translated;
