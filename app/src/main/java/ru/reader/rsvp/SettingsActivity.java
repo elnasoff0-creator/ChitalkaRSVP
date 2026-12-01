@@ -81,27 +81,41 @@ public class SettingsActivity extends NavigationActivity {
         try{String name=ReaderFontLibrary.importFont(this,data.getData());prefs.edit().putString(ReaderFontLibrary.KEY,name).apply();draw();}
         catch(Exception ex){android.widget.Toast.makeText(this,ex.getMessage(),android.widget.Toast.LENGTH_LONG).show();}
     }
-    private void fontDialog(){
+    private void fontDialog(View anchor){
         java.util.ArrayList<String> names=ReaderFontLibrary.names(this);
-        android.widget.ScrollView scroll=new android.widget.ScrollView(this);
-        android.widget.LinearLayout body=new android.widget.LinearLayout(this);body.setOrientation(1);
-        body.setPadding(dp(12),dp(6),dp(12),dp(6));scroll.addView(body);
-        android.app.AlertDialog dlg=new RoundedDialogs.Builder(this).setTitle("Выбрать шрифт")
-            .setView(scroll).setNegativeButton("Закрыть",null).create();
-        for(String name:names){android.widget.TextView choice=text(name+" · Аа Бб 123",17,false);
-            choice.setTypeface(ReaderFontLibrary.preview(this,name));
-            choice.setPadding(dp(14),dp(11),dp(14),dp(11));body.addView(choice);
-            choice.setOnClickListener(v->{prefs.edit().putString(ReaderFontLibrary.KEY,name).apply();dlg.dismiss();draw();});
-            if(!java.util.Arrays.asList(ReaderFontLibrary.NAMES).contains(name))choice.setOnLongClickListener(v->{
-                new RoundedDialogs.Builder(this).setTitle("Удалить шрифт?").setMessage(name)
-                    .setNegativeButton("Отмена",null).setPositiveButton("Удалить",(d,w)->{
-                        new java.io.File(ReaderFontLibrary.folder(this),name).delete();
-                        if(ReaderFontLibrary.choice(this,prefs).equals(name))prefs.edit().remove(ReaderFontLibrary.KEY).apply();
-                        dlg.dismiss();draw();
-                    }).show();return true;
-            });
-        }
-        dlg.show();
+        String selected=ReaderFontLibrary.choice(this,prefs);
+        android.widget.ListPopupWindow popup=new android.widget.ListPopupWindow(this);
+        popup.setAnchorView(anchor);popup.setModal(true);popup.setBackgroundDrawable(rounded(cardColor(),12));
+        android.graphics.Rect visible=new android.graphics.Rect();anchor.getWindowVisibleDisplayFrame(visible);
+        popup.setWidth(Math.min(anchor.getWidth(),Math.max(dp(80),visible.width()-dp(16))));
+        popup.setHeight(-2);popup.setInputMethodMode(android.widget.ListPopupWindow.INPUT_METHOD_NOT_NEEDED);
+        popup.setAdapter(new android.widget.BaseAdapter(){
+            public int getCount(){return names.size()+2;}public Object getItem(int i){return i>=2?names.get(i-2):null;}public long getItemId(int i){return i;}
+            public boolean areAllItemsEnabled(){return false;}public boolean isEnabled(int i){return i!=1;}
+            public View getView(int i,View unused,android.view.ViewGroup parent){
+                if(i==1){View line=new View(SettingsActivity.this);line.setBackgroundColor(UiColorScheme.blend(cardColor(),settingsInk(),.25f));line.setLayoutParams(new android.widget.AbsListView.LayoutParams(-1,dp(1)));return line;}
+                String name=i==0?"Добавить шрифт TTF / OTF":names.get(i-2);
+                LinearLayout row=new LinearLayout(SettingsActivity.this);row.setGravity(Gravity.CENTER_VERTICAL);row.setPadding(dp(12),dp(8),dp(12),dp(8));row.setMinimumHeight(dp(48));
+                LinearLayout words=col();TextView title=text(name,15,i==0);words.addView(title);
+                if(i>=2){TextView sample=text("Аа Бб 123",16,false);sample.setTypeface(ReaderFontLibrary.preview(SettingsActivity.this,name));words.addView(sample);}
+                row.addView(words,new LinearLayout.LayoutParams(0,-2,1));
+                if(i>=2&&name.equals(selected)){TextView tick=text("✓",20,true);row.addView(tick);}
+                return row;
+            }
+        });
+        popup.setOnItemClickListener((parent,view,position,id)->{popup.dismiss();if(position==0){pickFont();return;}if(position>=2){prefs.edit().putString(ReaderFontLibrary.KEY,names.get(position-2)).apply();draw();}});
+        popup.show();
+        if(popup.getListView()!=null)popup.getListView().setOnItemLongClickListener((parent,view,position,id)->{
+            if(position<2)return false;String name=names.get(position-2);
+            if(java.util.Arrays.asList(ReaderFontLibrary.NAMES).contains(name))return true;
+            popup.dismiss();new RoundedDialogs.Builder(this).setTitle("Удалить шрифт?").setMessage(name)
+                .setNegativeButton("Отмена",null).setPositiveButton("Удалить",(d,w)->{
+                    if(!new java.io.File(ReaderFontLibrary.folder(this),name).delete()){android.widget.Toast.makeText(this,"Не удалось удалить шрифт",android.widget.Toast.LENGTH_SHORT).show();return;}
+                    if(ReaderFontLibrary.choice(this,prefs).equals(name))prefs.edit().remove(ReaderFontLibrary.KEY).apply();draw();
+                }).show();return true;
+        });
+        View.OnAttachStateChangeListener detach=new View.OnAttachStateChangeListener(){public void onViewAttachedToWindow(View v){}public void onViewDetachedFromWindow(View v){popup.dismiss();}};
+        anchor.addOnAttachStateChangeListener(detach);popup.setOnDismissListener(()->anchor.removeOnAttachStateChangeListener(detach));
     }
     private void drawSelectedTab(int index){
         if(settingsScroll!=null&&shownTab>=0)sectionScroll[shownTab]=settingsScroll.getScrollY();
@@ -165,48 +179,54 @@ public class SettingsActivity extends NavigationActivity {
         appearanceColor("Цвет фона","bg",bg,bg,null,backgrounds);
         appearanceColor("Цвет текста","fg",fg,fg,null,textColors);
         appearanceColor("Цвет фоновых подложек","panel_color",prefs.getInt("panel_color",NO_COLOR),cardColor(),"Стандартный",backgrounds);
-        headerWithHelp("Цвет выделения");drawUiColorScheme();
-        headerWithHelp("Цвет обычных кнопок");buttonPalette(false);
-        headerWithHelp("Цвет акцентных кнопок · Play, режимы","Цвет акцентных кнопок");buttonPalette(true);
-        drawAppearancePreview();
-        gap(16);
+        drawUiColorScheme();
+        buttonPalette(false);
+        buttonPalette(true);
         // All SAF destinations and maintenance actions live at the very bottom
         // of General; selected persisted tree URIs are not changed.
         drawDownloadFoldersSection();
         // Diagnostics are accessible only from the developer drawer.
     }
     /** Shared typography controls now belong exclusively to the Reading tab. */
+    private ImageView typographyIcon(int resource){
+        ImageView icon=new ImageView(this);icon.setImageResource(resource);icon.setColorFilter(settingsInk());icon.setScaleType(ImageView.ScaleType.CENTER_INSIDE);return icon;
+    }
+    private LinearLayout typographyRow(int resource){
+        LinearLayout row=new LinearLayout(this);row.setGravity(Gravity.CENTER_VERTICAL);row.setPadding(dp(6),dp(3),dp(6),dp(3));
+        LinearLayout.LayoutParams iconLp=new LinearLayout.LayoutParams(dp(24),dp(24));iconLp.rightMargin=dp(8);row.addView(typographyIcon(resource),iconLp);return row;
+    }
+    private View sizeControl(String symbol,int delta){
+        android.widget.FrameLayout target=new android.widget.FrameLayout(this);target.setMinimumWidth(dp(48));target.setMinimumHeight(dp(48));target.setFocusable(true);
+        TextView button=text(symbol,20,true);button.setGravity(Gravity.CENTER);button.setTextColor(contrast(buttonFill()));button.setBackground(rounded(buttonFill(),10));
+        android.widget.FrameLayout.LayoutParams visual=new android.widget.FrameLayout.LayoutParams(dp(36),dp(36),Gravity.CENTER);target.addView(button,visual);
+        target.setContentDescription(delta<0?"Уменьшить размер шрифта":"Увеличить размер шрифта");target.setOnClickListener(v->changeSize(delta));return target;
+    }
     private void drawTypographySettings(){
-        preview=new TextView(this);preview.setText("Предпросмотр текста");preview.setGravity(Gravity.CENTER);preview.setLineSpacing(dp(5),1.18f);preview.setPadding(dp(19),dp(21),dp(19),dp(21));preview.setMinimumHeight(dp(90));LinearLayout.LayoutParams previewLp=new LinearLayout.LayoutParams(-1,-2);previewLp.topMargin=dp(6);list.addView(preview,previewLp);applyPreview();
-        header("Шрифт");
-        list.addView(action(ReaderFontLibrary.choice(this,prefs)+"   ▾",this::fontDialog));
-        gap(9);
-        list.addView(action("＋ Добавить шрифт TTF / OTF",this::pickFont));
-        gap(9);header("Размер шрифта");
-        LinearLayout sizing=new LinearLayout(this);sizing.setGravity(Gravity.CENTER_VERTICAL);
-        Button minus=new Button(this);minus.setText("−");minus.setAllCaps(false);minus.setBackground(rounded(buttonFill(),14));minus.setTextColor(contrast(buttonFill()));minus.setOnClickListener(v->changeSize(-2));minus.setMinHeight(dp(54));sizing.addView(minus,new LinearLayout.LayoutParams(dp(70),-2));
-        sizeValue=text(String.valueOf(size),20,true);sizeValue.setGravity(Gravity.CENTER);sizeValue.setMinimumHeight(dp(54));sizing.addView(sizeValue,new LinearLayout.LayoutParams(0,-2,1));
-        Button plus=new Button(this);plus.setText("+");plus.setAllCaps(false);plus.setBackground(rounded(buttonFill(),14));plus.setTextColor(contrast(buttonFill()));plus.setOnClickListener(v->changeSize(2));plus.setMinHeight(dp(54));sizing.addView(plus,new LinearLayout.LayoutParams(dp(70),-2));
-        list.addView(sizing);
-        header("Межстрочный интервал");
-        final int percent=Math.max(80,Math.min(200,prefs.getInt("reading_line_spacing_percent",100)));
-        TextView lineLabel=text(lineSpacingLabel(percent),15,false);
-        lineLabel.setPadding(dp(4),dp(6),0,dp(2));list.addView(lineLabel);
-        SeekBar spacing=new SeekBar(this);
-        spacing.setMax(24);spacing.setProgress((percent-80)/5);
-        list.addView(spacing);
+        preview=new TextView(this);preview.setText("Предпросмотр текста\nМежстрочный интервал");preview.setGravity(Gravity.CENTER);
+        preview.setPadding(dp(12),dp(10),dp(12),dp(10));list.addView(preview,new LinearLayout.LayoutParams(-1,-2));applyPreview();
+        LinearLayout sizing=typographyRow(R.drawable.ic_reading_font_size);sizing.addView(text("Размер шрифта",15,false),new LinearLayout.LayoutParams(0,-2,1));
+        sizing.addView(sizeControl("−",-2),new LinearLayout.LayoutParams(dp(48),dp(48)));
+        sizeValue=text(String.valueOf(size),16,true);sizeValue.setGravity(Gravity.CENTER);sizeValue.setMinWidth(dp(30));sizing.addView(sizeValue,new LinearLayout.LayoutParams(-2,-2));
+        sizing.addView(sizeControl("+",2),new LinearLayout.LayoutParams(dp(48),dp(48)));list.addView(sizing);
+        LinearLayout fontRow=typographyRow(R.drawable.ic_reading_font);fontRow.setBackground(outlined(cardColor(),12));fontRow.setMinimumHeight(dp(48));
+        fontRow.addView(text("Шрифт",15,false),new LinearLayout.LayoutParams(0,-2,1));TextView choice=text(ReaderFontLibrary.choice(this,prefs),14,false);
+        choice.setGravity(Gravity.END);choice.setMaxLines(2);choice.setEllipsize(android.text.TextUtils.TruncateAt.END);fontRow.addView(choice,new LinearLayout.LayoutParams(0,-2,2));
+        TextView arrow=text(" ▾",18,false);fontRow.addView(arrow);fontRow.setContentDescription("Шрифт: "+ReaderFontLibrary.choice(this,prefs)+". Выбрать");fontRow.setFocusable(true);fontRow.setOnClickListener(v->fontDialog(fontRow));addColorRow(fontRow);
+        final int percent=ReaderTypography.clampSpacing(prefs.getInt("reading_line_spacing_percent",100));
+        LinearLayout spacingRow=typographyRow(R.drawable.ic_reading_line_spacing);spacingRow.addView(text("Межстрочный интервал",15,false),new LinearLayout.LayoutParams(0,-2,1));
+        TextView lineLabel=text(lineSpacingLabel(percent),15,true);spacingRow.addView(lineLabel);list.addView(spacingRow);
+        SeekBar spacing=new SeekBar(this);spacing.setMax(30);spacing.setProgress((percent-50)/5);list.addView(spacing);
         spacing.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener(){
             @Override public void onProgressChanged(SeekBar bar,int step,boolean user){
-                int value=80+Math.max(0,Math.min(24,step))*5;
-                lineLabel.setText(lineSpacingLabel(value));
-                if(user){prefs.edit().putInt("reading_line_spacing_percent",value).apply();applyPreview();}
+                int value=50+Math.max(0,Math.min(30,step))*5;lineLabel.setText(lineSpacingLabel(value));
+                if(user){put("reading_line_spacing_percent",value);applyPreview();}
             }
             @Override public void onStartTrackingTouch(SeekBar bar){}
             @Override public void onStopTrackingTouch(SeekBar bar){}
         });
     }
     private static String lineSpacingLabel(int percent){
-        return String.format(java.util.Locale.forLanguageTag("ru-RU"),"Межстрочный интервал: %.2f×",percent/100f);
+        return String.format(java.util.Locale.forLanguageTag("ru-RU"),"%.2f×",percent/100f);
     }
     private void readingSectionDivider(){
         gap(15);
@@ -456,11 +476,9 @@ public class SettingsActivity extends NavigationActivity {
         spinner.setBackground(rounded(cardColor(),12));
     }
     void drawRsvpSettings(){
-        header("Общие настройки чтения");
         drawTypographySettings();
         drawAnnotationSettings();
         readingSectionDivider();
-        header("Режимы чтения");
         int current=Math.max(0,Math.min(3,prefs.getInt("reading_mode",prefs.getBoolean("rsvp",true)?1:0)));
         modeSelector=col();list.addView(modeSelector,new LinearLayout.LayoutParams(-1,-2));
         gap(10);
@@ -493,9 +511,9 @@ public class SettingsActivity extends NavigationActivity {
     }
     /** One palette and opacity for the sentence background in both reader TTS screens. */
     void drawHighlightSettings(){
-        headerWithHelp("Подсветка текста (Highlight)","Подсветка текста");
+        headerWithHelp("Подсветка текста");
         colorSection("Цвет подсветки предложения","sentence_highlight_color",0xffedca43,true);
-        percentSlider("Прозрачность фона предложения","sentence_highlight_opacity",0,100,50,5);
+        transparencySlider("Прозрачность фона предложения","sentence_highlight_opacity",50);
         gap(8);
         header("Подсветка текущего слова TTS");
         android.widget.Switch wordToggle=new android.widget.Switch(this);
@@ -503,22 +521,25 @@ public class SettingsActivity extends NavigationActivity {
         wordToggle.setChecked(prefs.getBoolean("tts_word_highlight_enabled",true));list.addView(wordToggle);
         wordToggle.setOnCheckedChangeListener((button,on)->{prefs.edit().putBoolean("tts_word_highlight_enabled",on).apply();draw();});
         colorSection("Цвет подсветки слова TTS","tts_word_highlight_color",0xffffda00,true);
-        percentSlider("Непрозрачность слова TTS","tts_word_highlight_opacity",5,100,100,5);
-        ttsWordPreview=text("Пример: озвучиваемое слово выделено цветом",15,false);
+        transparencySlider("Прозрачность подсветки слова TTS","tts_word_highlight_opacity",100);
+        ttsWordPreview=highlightPreview(15,false);
         updateWordHighlightPreview();
         ttsWordPreview.setPadding(dp(8),dp(12),dp(8),dp(12));list.addView(ttsWordPreview);
         list.addView(action("Сбросить подсветку слова TTS",()->{
             prefs.edit().remove("tts_word_highlight_color").remove("tts_word_highlight_opacity").remove("tts_word_highlight_enabled").apply();draw();
         }));
     }
-    /** Live preview: paint-only changes, no TextView layout or book position changes. */
+    private TextView highlightPreview(int sp,boolean bold){TextView v=new ReaderHighlightTextView(this);v.setTextSize(sp);v.setTextColor(settingsInk());v.setTypeface(Typeface.DEFAULT,bold?Typeface.BOLD:Typeface.NORMAL);return v;}
+    /** Live preview: paint-only changes, no book position changes. */
     private void updateWordHighlightPreview(){
         if(ttsWordPreview==null)return;
         android.text.SpannableString sample=new android.text.SpannableString("Пример: озвучиваемое слово выделено цветом");
         int from=sample.toString().indexOf("слово");
-        if(prefs.getBoolean("tts_word_highlight_enabled",true)&&prefs.getInt("tts_word_highlight_color",0xffffda00)!=NO_COLOR&&from>=0)
-            sample.setSpan(new ReaderWordHighlightSpan(prefs.getInt("tts_word_highlight_color",0xffffda00),
-                prefs.getInt("tts_word_highlight_opacity",100)),from,from+5,android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        int sentence=ColorValue.opacity(prefs.getInt("sentence_highlight_color",0xffedca43),prefs.getInt("sentence_highlight_opacity",50));
+        if(sentence!=0)sample.setSpan(new ReaderBackgroundSpan(sentence),0,sample.length(),android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        if(prefs.getBoolean("tts_word_highlight_enabled",true)&&prefs.getInt("tts_word_highlight_color",0xffffda00)!=NO_COLOR&&from>=0){
+            ReaderWordHighlightSpan word=new ReaderWordHighlightSpan(prefs.getInt("tts_word_highlight_color",0xffffda00),prefs.getInt("tts_word_highlight_opacity",100));word.useCanvas();sample.setSpan(word,from,from+5,android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        }
         ttsWordPreview.setText(sample);
     }
     /** Text notes and user color marks do not share the temporary TTS word highlight. */
@@ -535,14 +556,14 @@ public class SettingsActivity extends NavigationActivity {
             }
             list.addView(row,new LinearLayout.LayoutParams(-1,-2));
         }
-        percentSlider("Непрозрачность пользовательских выделений","annotation_opacity",15,95,38,1);
-        annotationPreview=text("",16,false);annotationPreview.setPadding(dp(9),dp(10),dp(9),dp(10));list.addView(annotationPreview);updateAnnotationPreview();
+        transparencySlider("Прозрачность выделений","annotation_opacity",38);
+        annotationPreview=highlightPreview(16,false);annotationPreview.setPadding(dp(9),dp(10),dp(9),dp(10));list.addView(annotationPreview);updateAnnotationPreview();
     }
     private void updateAnnotationPreview(){
         if(annotationPreview==null)return;
         String[] parts={"Выделение","цитата","заметка","важное"};int[] defaults={0xffe8d46b,0xff8ccba4,0xff8ab4ec,0xffe3a6c8};
         android.text.SpannableStringBuilder sample=new android.text.SpannableStringBuilder();
-        for(int i=0;i<4;i++){if(i>0)sample.append("  ");int start=sample.length();sample.append(parts[i]);sample.setSpan(new android.text.style.BackgroundColorSpan(ColorValue.opacity(prefs.getInt("annotation_color_"+i,defaults[i]),prefs.getInt("annotation_opacity",38))),start,sample.length(),android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);}
+        for(int i=0;i<4;i++){if(i>0)sample.append("  ");int start=sample.length();sample.append(parts[i]);sample.setSpan(new ReaderBackgroundSpan(ColorValue.opacity(prefs.getInt("annotation_color_"+i,defaults[i]),prefs.getInt("annotation_opacity",38))),start,sample.length(),android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);}
         annotationPreview.setText(sample);
     }
     void addStartDelaySetting(int mode){
@@ -605,13 +626,13 @@ public class SettingsActivity extends NavigationActivity {
         header("Оформление слова");
         colorSection("Цвет текста слова",RsvpAppearance.WORD_TEXT,NO_COLOR,true);
         colorSection("Фон слова",RsvpAppearance.WORD_BG,NO_COLOR,true);
-        rsvpPreview=text("",26,true);rsvpPreview.setGravity(Gravity.CENTER);rsvpPreview.setPadding(dp(8),dp(12),dp(8),dp(12));list.addView(rsvpPreview);
+        rsvpPreview=highlightPreview(26,true);rsvpPreview.setGravity(Gravity.CENTER);rsvpPreview.setPadding(dp(8),dp(12),dp(8),dp(12));list.addView(rsvpPreview);
         header("Выбранное слово на паузе");
         colorSection("Цвет текста на паузе",RsvpAppearance.PAUSE_TEXT,0xff915439,true);
         colorSection("Фон слова на паузе",RsvpAppearance.PAUSE_BG,0xffffc94e,true);
-        percentSlider("Непрозрачность фона",RsvpAppearance.PAUSE_OPACITY,0,100,40,1);
+        transparencySlider("Прозрачность фона",RsvpAppearance.PAUSE_OPACITY,40);
         percentSlider("Увеличение слова",RsvpAppearance.PAUSE_SCALE,100,180,110,1);
-        rsvpPausedPreview=text("",16,false);rsvpPausedPreview.setPadding(dp(6),dp(10),dp(6),dp(10));list.addView(rsvpPausedPreview);updateRsvpPreview();
+        rsvpPausedPreview=highlightPreview(16,false);rsvpPausedPreview.setPadding(dp(6),dp(10),dp(6),dp(10));list.addView(rsvpPausedPreview);updateRsvpPreview();
 
         headerWithHelp("Точка фокусировки","Скоростное чтение — фокус");
         addFocusSwitch("Выделять опорную букву слова", "rsvp_focus_point",true);
@@ -640,12 +661,12 @@ public class SettingsActivity extends NavigationActivity {
         if(rsvpPreview==null||rsvpPausedPreview==null)return;
         RsvpAppearance a=new RsvpAppearance(prefs);String word="скорость";
         android.text.SpannableString active=new android.text.SpannableString(word);
-        if(a.wordBg!=NO_COLOR)active.setSpan(new android.text.style.BackgroundColorSpan(a.wordBg),0,word.length(),android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        if(a.wordBg!=NO_COLOR)active.setSpan(new ReaderBackgroundSpan(a.wordBg),0,word.length(),android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
         int focus=prefs.getInt("rsvp_focus_color",0xffed3030);int orp=ReadingWordMap.orp(word.length());
         if(prefs.getBoolean("rsvp_focus_point",true)&&focus!=NO_COLOR&&orp>=0&&orp<word.length())active.setSpan(new android.text.style.ForegroundColorSpan(focus),orp,orp+1,android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
         rsvpPreview.setTextColor(a.wordText==NO_COLOR?fg:a.wordText);rsvpPreview.setText(active);
         android.text.SpannableString paused=new android.text.SpannableString("Он продолжил чтение с прежнего места.");int start=paused.toString().indexOf("чтение"),end=start+6;
-        if(a.pauseBg!=NO_COLOR&&a.pauseOpacity>0)paused.setSpan(new android.text.style.BackgroundColorSpan(ColorValue.opacity(a.pauseBg,a.pauseOpacity)),start,end,android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        if(a.pauseBg!=NO_COLOR&&a.pauseOpacity>0)paused.setSpan(new ReaderBackgroundSpan(ColorValue.opacity(a.pauseBg,a.pauseOpacity)),start,end,android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
         if(a.pauseText!=NO_COLOR)paused.setSpan(new android.text.style.ForegroundColorSpan(a.pauseText),start,end,android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
         if(a.pauseScale>100)paused.setSpan(new android.text.style.RelativeSizeSpan(a.pauseScale/100f),start,end,android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
         rsvpPausedPreview.setTextColor(fg);rsvpPausedPreview.setText(paused);
@@ -655,6 +676,21 @@ public class SettingsActivity extends NavigationActivity {
         int selected=prefs.getInt(key,fallback);
         int[] old={0xffff1212,0xffff9100,0xffffdf00,0xff00dd28,0xff1150e8,0xffe000e0,0xff915439,0xff30221e,fallback};
         addColorRow(new ColorPickerUi(this,cardColor()).color(caption,selected,fallback,allowNone?("rsvp_line_color".equals(key)?"Цвет темы":"Без цвета"):null,old,false,color->{put(key,color);draw();}));
+    }
+    private void transparencySlider(String title,String key,int fallback){
+        int initial=ReaderTypography.complement(prefs.getInt(key,fallback));
+        TextView label=text(title+": "+initial+"%",15,false);label.setPadding(0,dp(4),0,0);list.addView(label);
+        SeekBar seek=new SeekBar(this);seek.setMax(100);seek.setProgress(initial);list.addView(seek);
+        seek.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener(){
+            public void onProgressChanged(SeekBar bar,int value,boolean user){
+                label.setText(title+": "+value+"%");if(!user)return;
+                put(key,ReaderTypography.complement(value)); // retain old persisted opacity values
+                if("tts_word_highlight_opacity".equals(key)||"sentence_highlight_opacity".equals(key))updateWordHighlightPreview();
+                if("annotation_opacity".equals(key))updateAnnotationPreview();
+                if(RsvpAppearance.PAUSE_OPACITY.equals(key))updateRsvpPreview();
+            }
+            public void onStartTrackingTouch(SeekBar bar){}public void onStopTrackingTouch(SeekBar bar){}
+        });
     }
     void percentSlider(String title,String key,int min,int max,int fallback,int step){
         final int initial=Math.max(min,Math.min(max,prefs.getInt(key,fallback)));
@@ -1027,6 +1063,23 @@ public class SettingsActivity extends NavigationActivity {
         new SwipeDialogs.Builder(this).setMessage("Системные настройки синтеза речи недоступны на этом устройстве.")
                 .setPositiveButton("OK",null).show();
     }
+    private void addDownloadFolder(String menuId,int request,String key){
+        String name=DrawerMenuStore.name(this,menuId);boolean granted=DownloadFolderPicker.granted(this,key);
+        String path=DownloadFolderPicker.displayTreePath(this,key);LinearLayout row=new LinearLayout(this);row.setGravity(Gravity.CENTER_VERTICAL);
+        int fill=buttonFill(),ink=contrast(fill);row.setBackground(rounded(fill,15));row.setPadding(dp(12),dp(9),dp(12),dp(9));row.setMinimumHeight(dp(48));
+        ImageView icon=new ImageView(this);icon.setImageResource(DrawerMenuStore.icon(menuId,this));icon.setColorFilter(ink);icon.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
+        LinearLayout.LayoutParams iconLp=new LinearLayout.LayoutParams(dp(28),dp(28));iconLp.rightMargin=dp(12);row.addView(icon,iconLp);
+        LinearLayout words=col();TextView label=text(name+":",16,true);label.setTextColor(ink);words.addView(label);
+        TextView directory=text(path,13,false);directory.setTextColor(ink);directory.setMaxLines(2);directory.setEllipsize(android.text.TextUtils.TruncateAt.END);words.addView(directory);
+        row.addView(words,new LinearLayout.LayoutParams(0,-2,1));
+        if(granted){TextView tick=text("✓",23,true);tick.setTextColor(UiColorScheme.success(this));tick.setGravity(Gravity.CENTER);tick.setContentDescription("Доступ предоставлен");row.addView(tick,new LinearLayout.LayoutParams(dp(28),-2));}
+        else if(DownloadFolderPicker.selected(this,key)!=null){TextView warning=text("!",20,true);warning.setTextColor(UiColorScheme.error(this));warning.setContentDescription("Требуется доступ");row.addView(warning,new LinearLayout.LayoutParams(dp(24),-2));}
+        row.setContentDescription(name+": "+path+(granted?". Доступ предоставлен":". Требуется выбрать папку или разрешить доступ"));row.setFocusable(true);row.setOnClickListener(v->DownloadFolderPicker.choose(this,request,key));
+        row.setOnLongClickListener(v->{new RoundedDialogs.Builder(this).setTitle(name).setMessage(directory.getText()).setPositiveButton("Закрыть",null).show();return true;});
+        DownloadFolderPicker.resolveDisplayTreePath(this,key,resolved->{if(row.isAttachedToWindow()){directory.setText(resolved);row.setContentDescription(name+": "+resolved+(granted?". Доступ предоставлен":". Требуется доступ"));}});
+        LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2);lp.setMargins(0,dp(3),0,dp(3));list.addView(row,lp);
+        String error=DownloadFolderPicker.lastIssue(this,key);if(!error.isEmpty())list.addView(text("Ошибка "+name+": "+error,12,false));
+    }
     private void drawDownloadFoldersSection(){
         gap(12);
         View separator=new View(this);
@@ -1034,16 +1087,9 @@ public class SettingsActivity extends NavigationActivity {
         list.addView(separator,new LinearLayout.LayoutParams(-1,dp(1)));
         gap(5);
         header("Папки загрузок");
-        list.addView(action("Книги · "+DownloadFolderPicker.summary(this,DownloadFolderPicker.BOOK),R.drawable.ic_folder_audio,
-            ()->DownloadFolderPicker.choose(this,DownloadFolderPicker.BOOK_REQUEST,DownloadFolderPicker.BOOK)));
-        list.addView(action("Комиксы · "+DownloadFolderPicker.summary(this,DownloadFolderPicker.MANGA),R.drawable.ic_folder_audio,
-            ()->DownloadFolderPicker.choose(this,DownloadFolderPicker.MANGA_REQUEST,DownloadFolderPicker.MANGA)));
-        list.addView(action("Аудиокниги · "+DownloadFolderPicker.summary(this,DownloadFolderPicker.AUDIO),R.drawable.ic_folder_audio,
-            ()->DownloadFolderPicker.choose(this,DownloadFolderPicker.AUDIO_REQUEST,DownloadFolderPicker.AUDIO)));
-        for(String key:new String[]{DownloadFolderPicker.BOOK,DownloadFolderPicker.MANGA,DownloadFolderPicker.AUDIO}){
-            String error=DownloadFolderPicker.lastIssue(this,key);
-            if(!error.isEmpty())list.addView(text("Ошибка "+DownloadFolderPicker.label(key)+": "+error,12,false));
-        }
+        addDownloadFolder("reading",DownloadFolderPicker.BOOK_REQUEST,DownloadFolderPicker.BOOK);
+        addDownloadFolder("comic",DownloadFolderPicker.MANGA_REQUEST,DownloadFolderPicker.MANGA);
+        addDownloadFolder("audio",DownloadFolderPicker.AUDIO_REQUEST,DownloadFolderPicker.AUDIO);
         list.addView(action("Повторить сохранение готовых файлов",R.drawable.ic_folder_audio,()->{
             new SwipeDialogs.Builder(this).setTitle("Повторное сохранение")
                 .setMessage("Перепроверить готовые MP3, CBZ и HTML-книги и сохранить их в выбранные папки книг, комиксов и аудиокниг? Исходники не удаляются. Большая библиотека потребует времени и свободного места.")
@@ -1178,19 +1224,21 @@ public class SettingsActivity extends NavigationActivity {
         addColorRow(picker.selector("Схема выделения",UiColorScheme.displayName(this)+" · "+ColorValue.hex(accent),accent,0,false,choices));
         TextView selected=text("✓  Выбранная глава — образец",15,true);int surface=UiColorScheme.neutral(this);
         selected.setTextColor(contrast(surface));GradientDrawable selectedOutline=rounded(surface,10);selectedOutline.setStroke(dp(4),accent);selected.setBackground(selectedOutline);
-        selected.setPadding(dp(12),dp(12),dp(12),dp(12));list.addView(selected,new LinearLayout.LayoutParams(-1,-2));
+        selected.setPadding(dp(10),dp(8),dp(10),dp(8));addSampleWithHelp(selected,"Цвет выделения");
     }
     void buttonPalette(boolean primary){
         appearanceColor(primary?"Цвет акцентных кнопок":"Цвет обычных кнопок",primary?"button_accent_color":"button_color",primary?accentButtonColor:buttonColor,primary?ReaderButtonColors.accent(this,0xffa26949):cardColor(),"Стандартный",accentColors);
+        int fill=primary?ReaderButtonColors.accent(this,0xffa26949):buttonFill();TextView sample=text(primary?"Акцентная кнопка":"Обычная кнопка",15,true);
+        sample.setGravity(Gravity.CENTER);sample.setTextColor(contrast(fill));sample.setBackground(rounded(fill,10));sample.setPadding(dp(8),dp(8),dp(8),dp(8));
+        addSampleWithHelp(sample,primary?"Цвет акцентных кнопок":"Цвет обычных кнопок");
     }
-    private void drawAppearancePreview(){
-        LinearLayout frame=col();frame.setPadding(dp(9),dp(10),dp(9),dp(10));frame.setBackground(outlined(bg,12));
-        TextView sample=new TextView(this);sample.setText("Предпросмотр оформления");sample.setTextColor(fg);sample.setTextSize(15);sample.setPadding(dp(8),dp(8),dp(8),dp(8));frame.addView(sample);
-        LinearLayout row=new LinearLayout(this);row.setGravity(Gravity.CENTER_VERTICAL);int[] fills={buttonFill(),ReaderButtonColors.accent(this,0xffa26949)};String[] names={"Обычная кнопка","Акцентная кнопка"};
-        for(int i=0;i<2;i++){TextView button=text(names[i],13,true);button.setTextColor(contrast(fills[i]));button.setBackground(rounded(fills[i],10));button.setGravity(Gravity.CENTER);button.setPadding(dp(6),dp(8),dp(6),dp(8));LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,-2,1);lp.setMargins(dp(2),dp(2),dp(2),dp(2));row.addView(button,lp);}
-        frame.addView(row,new LinearLayout.LayoutParams(-1,-2));addColorRow(frame);
+    private void addSampleWithHelp(View sample,String section){
+        LinearLayout row=new LinearLayout(this);row.setGravity(Gravity.CENTER_VERTICAL);row.addView(sample,new LinearLayout.LayoutParams(0,-2,1));
+        ImageView help=new ImageView(this);help.setImageResource(R.drawable.ic_info_help);help.setColorFilter(settingsInk());help.setScaleType(ImageView.ScaleType.CENTER_INSIDE);help.setPadding(dp(12),dp(12),dp(12),dp(12));
+        help.setContentDescription("Справка: "+section);help.setFocusable(true);help.setOnClickListener(v->startActivity(new Intent(this,ActivityInfo.class).putExtra("help_section",section)));
+        row.addView(help,new LinearLayout.LayoutParams(dp(48),dp(48)));list.addView(row,new LinearLayout.LayoutParams(-1,-2));
     }
-    void applyPreview(){if(preview==null)return;preview.setTextColor(fg);preview.setTextSize(Math.max(16,(int)(size*.60f)));preview.setTypeface(face());preview.setBackground(rounded(ReadingThemeCycle.isDark(bg)?0xff31343a:0xfffff9f1,20));preview.setLineSpacing(dp(5),1.18f*Math.max(.8f,Math.min(2f,prefs.getInt("reading_line_spacing_percent",100)/100f)));}
+    void applyPreview(){if(preview==null)return;preview.setTextColor(fg);preview.setTextSize(ReaderTypography.textSize(size));preview.setTypeface(face());preview.setBackground(rounded(bg,16));ReaderTypography.apply(preview,size,prefs.getInt("reading_line_spacing_percent",100));}
     void changeSize(int delta){size=Math.max(16,Math.min(76,size+delta));put("size",size);sizeValue.setText(String.valueOf(size));applyPreview();}
     void pauses(){
         LinearLayout panel=col();panel.setPadding(dp(14),dp(8),dp(14),0);

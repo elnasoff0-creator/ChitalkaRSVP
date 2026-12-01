@@ -70,7 +70,8 @@ final class ColorPickerUi {
         for(java.util.Map.Entry<Integer,String> e:all.entrySet()){
             int color=e.getKey();options.add(new Choice(e.getValue(),color,0,color==selected,true,()->commit.accept(color)));
         }
-        options.add(new Choice("Пользовательский цвет…",0,0,false,false,()->rgbDialog(selected==0?initial:selected,commit)));
+        options.add(0,new Choice("Пользовательский цвет…",0,R.drawable.ic_reading_theme_custom,false,false,()->rgbDialog(selected==0?initial:selected,commit)));
+        options.add(1,new Choice("",0,0,false,false,null));
     }
     View selector(String label,String value,int color,int icon,boolean compact,List<Choice> options){
         boolean stacked=compact||c.getResources().getConfiguration().screenWidthDp<340||c.getResources().getConfiguration().fontScale>1.3f;
@@ -95,8 +96,9 @@ final class ColorPickerUi {
         popup.setHeight(ViewGroup.LayoutParams.WRAP_CONTENT);
         popup.setAdapter(new BaseAdapter(){
             public int getCount(){return options.size();}public Object getItem(int i){return options.get(i);}public long getItemId(int i){return i;}
+            public boolean areAllItemsEnabled(){return false;}public boolean isEnabled(int i){return options.get(i).action!=null;}
             public View getView(int i,View unused,ViewGroup parent){
-                Choice choice=options.get(i);LinearLayout item=row();item.setMinimumHeight(dp(48));item.setPadding(dp(11),dp(7),dp(11),dp(7));
+                Choice choice=options.get(i);if(choice.action==null){View line=new View(c);line.setBackgroundColor(UiColorScheme.blend(surface,ink,.25f));line.setLayoutParams(new android.widget.AbsListView.LayoutParams(-1,dp(1)));return line;}LinearLayout item=row();item.setMinimumHeight(dp(48));item.setPadding(dp(11),dp(7),dp(11),dp(7));
                 if(choice.selected)item.setBackground(shape(UiColorScheme.blend(surface,UiColorScheme.accent(c),.16f),8,false));
                 if(choice.icon!=0){ImageView icon=new ImageView(c);setIcon(icon,choice.icon);icon.setScaleType(ImageView.ScaleType.CENTER_INSIDE);item.addView(icon,new LinearLayout.LayoutParams(dp(24),dp(24)));}
                 else item.addView(swatch(choice.color),new LinearLayout.LayoutParams(dp(23),dp(23)));
@@ -109,7 +111,7 @@ final class ColorPickerUi {
         });
                 View.OnAttachStateChangeListener detach=new View.OnAttachStateChangeListener(){public void onViewAttachedToWindow(View v){}public void onViewDetachedFromWindow(View v){popup.dismiss();}};
         anchor.addOnAttachStateChangeListener(detach);popup.setOnDismissListener(()->anchor.removeOnAttachStateChangeListener(detach));
-        popup.setOnItemClickListener((parent,view,position,id)->{popup.dismiss();options.get(position).action.run();});popup.show();
+        popup.setOnItemClickListener((parent,view,position,id)->{Runnable action=options.get(position).action;if(action!=null){popup.dismiss();action.run();}});popup.show();
     }
     private void rgbDialog(int initial,IntConsumer commit){
         final int[] color={initial==0?0xffa26949:initial};final boolean[] syncing={false};

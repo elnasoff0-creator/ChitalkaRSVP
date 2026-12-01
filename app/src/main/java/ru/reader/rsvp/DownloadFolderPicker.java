@@ -95,6 +95,23 @@ final class DownloadFolderPicker {
         }catch(Exception ignored){}
         return folder+(granted?" · разрешена":" · требуется доступ");
     }
+    /** Fast settings-only path. Do not query a remote SAF provider on the UI thread. */
+    static String displayTreePath(Context c,String key){
+        Uri tree=selected(c,key);if(tree==null)return "Папка не выбрана";
+        try{String id=DocumentsContract.getTreeDocumentId(tree);if(id!=null&&"com.android.externalstorage.documents".equals(tree.getAuthority())){
+            int colon=id.indexOf(':');if(colon>=0){String volume=id.substring(0,colon);String root="primary".equalsIgnoreCase(volume)?"":volume;
+                String path=id.substring(colon+1).replace('\\','/');return root+"/"+path;}
+        }}catch(Exception ignored){}
+        return "Выбранная папка";
+    }
+    /** Opaque providers may expose only a folder name. Resolve it off the main thread. */
+    static void resolveDisplayTreePath(Activity activity,String key,java.util.function.Consumer<String> callback){
+        Uri expected=selected(activity,key);if(expected==null||!"Выбранная папка".equals(displayTreePath(activity,key)))return;
+        VERIFY.execute(()->{String name=null;
+            try{DocumentFile tree=DocumentFile.fromTreeUri(activity.getApplicationContext(),expected);if(tree!=null)name=tree.getName();}catch(Exception ignored){}
+            final String path=name==null||name.trim().isEmpty()?"Выбранная папка":"…/"+name;
+            activity.runOnUiThread(()->{if(!activity.isFinishing()&&!activity.isDestroyed()&&expected.equals(selected(activity,key)))callback.accept(path);});});
+    }
     /** SAF tree display path: folder names only, never media filenames or raw content URIs.
      * The UI ellipsizes at START, leaving the important final directories readable.
      */

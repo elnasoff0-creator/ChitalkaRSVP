@@ -347,7 +347,7 @@ public class ReaderActivity extends NavigationActivity {
     }
     private void readPreferences(){
         wpm=prefs.getInt("wpm",350);portion=ReadingWordMap.portion(prefs.getInt("rsvp_portion",1));
-        lineSpacingPercent=Math.max(80,Math.min(200,prefs.getInt("reading_line_spacing_percent",100)));
+        lineSpacingPercent=ReaderTypography.clampSpacing(prefs.getInt("reading_line_spacing_percent",100));
         size=prefs.getInt("size",36);bg=prefs.getInt("bg",0xfff3e7d5);fg=prefs.getInt("fg",0xff30221e);font=prefs.getInt("font",1);
         mode=prefs.getInt("reading_mode",prefs.getBoolean("rsvp",true)?RSVP:NORMAL);mode=Math.max(0,Math.min(3,mode));
         rsvpScrollWords=prefs.getBoolean("rsvp_scroll_words",false);
@@ -360,7 +360,7 @@ public class ReaderActivity extends NavigationActivity {
         sentenceHighlightColor=prefs.getInt("sentence_highlight_color",0xffedca43);
         sentenceHighlightOpacity=Math.max(0,Math.min(100,prefs.getInt("sentence_highlight_opacity",50)));
         ttsWordHighlightColor=prefs.getInt("tts_word_highlight_color",0xffffda00);
-        ttsWordHighlightOpacity=Math.max(5,Math.min(100,prefs.getInt("tts_word_highlight_opacity",100)));
+        ttsWordHighlightOpacity=Math.max(0,Math.min(100,prefs.getInt("tts_word_highlight_opacity",100)));
         ttsWordHighlightEnabled=prefs.getBoolean("tts_word_highlight_enabled",true);
         rsvpAppearance=new RsvpAppearance(prefs);
         normalSelectText=prefs.getInt("normal_select_text",0xff915439);
@@ -594,7 +594,7 @@ public class ReaderActivity extends NavigationActivity {
         readingFrame=column();readingFrame.setBackgroundColor(bg);
         readingFrame.setPadding(0,0,0,0);
         LinearLayout.LayoutParams frameLp=new LinearLayout.LayoutParams(-1,0,1);root.addView(readingFrame,frameLp);
-        rsvpPane=new FrameLayout(this);wordView=text("",size);wordView.setGravity(Gravity.CENTER);
+        rsvpPane=new FrameLayout(this);wordView=new ReaderHighlightTextView(this);wordView.setTextSize(size);wordView.setTextColor(fg);wordView.setGravity(Gravity.CENTER);
         rsvpPane.addView(wordView,new FrameLayout.LayoutParams(-1,-1));
         focusLines=new FocusLinesView(this);focusLines.setClickable(false);
         rsvpPane.addView(focusLines,new FrameLayout.LayoutParams(-1,-1));
@@ -827,7 +827,7 @@ public class ReaderActivity extends NavigationActivity {
         }
     }
     private void renderAnnotations(ChunkAdapter.Holder holder,BookChunkIndex.Chunk chunk){
-        int opacity=Math.max(15,Math.min(95,prefs.getInt("annotation_opacity",38)));
+        int opacity=Math.max(0,Math.min(100,prefs.getInt("annotation_opacity",38)));
         int first=chunk.startChar,last=chunk.endChar;
         java.util.ArrayList<Integer> noteEnds=new java.util.ArrayList<>();
         java.util.ArrayList<Integer> bookmarkStarts=new java.util.ArrayList<>();
@@ -837,8 +837,8 @@ public class ReaderActivity extends NavigationActivity {
             int b=annotation.toChar>a?annotation.toChar:map.ends[map.clamp(annotation.toWord-1)];
             if(a>=last||b<=first)continue;
             int start=Math.max(a,first)-first,end=Math.min(b,last)-first;
-            if(annotation.color!=0){int color=(annotation.color&0x00ffffff)|(((opacity*255)/100)<<24);
-                holder.span(new BackgroundColorSpan(color),start,end);}
+            if(annotation.color!=0){int color=ColorValue.opacity(annotation.color,opacity);
+                holder.span(new ReaderBackgroundSpan(color),start,end);}
             if(!annotation.note.isEmpty()){
                 holder.span(new UnderlineSpan(),start,end);
                 // First line of the annotated fragment. End offsets previously shifted
@@ -859,7 +859,7 @@ public class ReaderActivity extends NavigationActivity {
         }
         if(selectionFrom>=0&&selectionTo>=selectionFrom&&selectionTo<map.size()){
             int a=selectedStartChar(),b=selectedEndChar();
-            if(a<last&&b>first)holder.span(new BackgroundColorSpan((UiColorScheme.accent(this)&0x00ffffff)|0x66000000),
+            if(a<last&&b>first)holder.span(new ReaderBackgroundSpan((UiColorScheme.accent(this)&0x00ffffff)|0x66000000),
                 Math.max(a,first)-first,Math.min(b,last)-first);
         }
     }
@@ -1261,12 +1261,12 @@ public class ReaderActivity extends NavigationActivity {
                     decoratingAnnotations=true;
                     renderAnnotations(this,c);
                     decoratingAnnotations=false;
-                    renderedAnnotations=annotationPaintVersion;
+                    renderedAnnotations=annotationPaintVersion;value.invalidate();
                 }
                 if(renderedWord==index&&renderedMode==mode&&renderedPortion==portion
                         &&renderedSelected==selectedWordActive)return;
                 stopWordFade();
-                clearSpans(playbackSpans);
+                clearSpans(playbackSpans);value.invalidate();
                 renderedWord=index;renderedMode=mode;renderedPortion=portion;
                 renderedSelected=selectedWordActive;
                 if(words.length==0)return;
@@ -1276,7 +1276,7 @@ public class ReaderActivity extends NavigationActivity {
                 int from=map.starts[first]-c.startChar,to=map.ends[endWord]-c.startChar;
                 if(from<0||to>content.length()||to<=from)return;
                 if(mode==CURSOR){
-                    if(cursorBackground!=NO_COLOR)span(new BackgroundColorSpan(cursorBackground),from,to);
+                    if(cursorBackground!=NO_COLOR)span(new ReaderBackgroundSpan(cursorBackground),from,to);
                     if(cursorText!=NO_COLOR)span(new ForegroundColorSpan(cursorText),from,to);
                     if(cursorScale>100)span(new RelativeSizeSpan(cursorScale/100f),from,to);
                 }else if(mode==TTS){
@@ -1287,14 +1287,14 @@ public class ReaderActivity extends NavigationActivity {
                         if(sentenceTo>sentenceFrom&&sentenceHighlightColor!=NO_COLOR){
                             int alpha=(sentenceHighlightOpacity*255+50)/100;
                             int shade=(sentenceHighlightColor&0x00ffffff)|(alpha<<24);
-                            span(new BackgroundColorSpan(shade),sentenceFrom,sentenceTo);
+                            span(new ReaderBackgroundSpan(shade),sentenceFrom,sentenceTo);
                         }
                     }
                     // The word is stronger than the sentence background, using
                     // exact TTS range start when the engine provides WordBoundary.
                     if(ttsWordHighlightEnabled&&ttsWordHighlightColor!=NO_COLOR){
                     ReaderWordHighlightSpan word=new ReaderWordHighlightSpan(ttsWordHighlightColor,ttsWordHighlightOpacity);
-                    span(word,from,to);
+                    word.useCanvas();span(word,from,to);
                     if(ReaderDiagnosticLog.detailedTts()&&lastLoggedHighlight!=first){
                         lastLoggedHighlight=first;
                         ReaderDiagnosticLog.event("TTS_DETAIL","HIGHLIGHT_APPLIED word="+first+" first="+isFirstSpokenWord(first)+" duration_ms="+highlightDurationMs);
@@ -1317,7 +1317,7 @@ public class ReaderActivity extends NavigationActivity {
                     }
                 }else if(mode==RSVP){
                     int selectedEnd=map.ends[first]-c.startChar;
-                    if(rsvpAppearance.pauseBg!=NO_COLOR&&rsvpAppearance.pauseOpacity>0)span(new BackgroundColorSpan(ColorValue.opacity(rsvpAppearance.pauseBg,rsvpAppearance.pauseOpacity)),from,selectedEnd);
+                    if(rsvpAppearance.pauseBg!=NO_COLOR&&rsvpAppearance.pauseOpacity>0)span(new ReaderBackgroundSpan(ColorValue.opacity(rsvpAppearance.pauseBg,rsvpAppearance.pauseOpacity)),from,selectedEnd);
                     if(rsvpAppearance.pauseText!=NO_COLOR)span(new ForegroundColorSpan(rsvpAppearance.pauseText),from,selectedEnd);
                     if(rsvpAppearance.pauseScale>100)span(new RelativeSizeSpan(rsvpAppearance.pauseScale/100f),from,selectedEnd);
                 }else if(mode==NORMAL&&selecting&&selectedWordActive){
@@ -1338,8 +1338,8 @@ public class ReaderActivity extends NavigationActivity {
                 headerSlot.setLayoutParams(new RecyclerView.LayoutParams(-1,-2));
                 return new Holder(headerSlot);}
             ReaderMarginMarksTextView item=new ReaderMarginMarksTextView(ReaderActivity.this);
-            item.setTextSize(Math.max(12,(int)(size*.60f)));item.setTextColor(fg);item.setTypeface(type());
-            item.setLineSpacing(dp(Math.max(8,size/3)),1.12f*lineSpacingPercent/100f);
+            item.setTextSize(ReaderTypography.textSize(size));item.setTextColor(fg);item.setTypeface(type());
+            ReaderTypography.apply(item,size,lineSpacingPercent);
             // Reserve a constant left gutter for annotations; total horizontal padding
             // stays 49 dp as before, preserving line wrapping regardless of marks.
             item.setPadding(dp(24),dp(7),dp(25),dp(7));
@@ -1664,7 +1664,7 @@ public class ReaderActivity extends NavigationActivity {
         for(int i=0;i<count;i++){if(i>0)display.append(' ');display.append(words[index+i]);}
         SpannableString span=new SpannableString(display.toString());
         wordView.setTextColor(rsvpAppearance.wordText==NO_COLOR?fg:rsvpAppearance.wordText);
-        if(rsvpAppearance.wordBg!=NO_COLOR&&span.length()>0)span.setSpan(new BackgroundColorSpan(rsvpAppearance.wordBg),0,span.length(),Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        if(rsvpAppearance.wordBg!=NO_COLOR&&span.length()>0)span.setSpan(new ReaderBackgroundSpan(rsvpAppearance.wordBg),0,span.length(),Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
         if(focusPoint&&focusColor!=NO_COLOR){
             int chosen=Math.max(0,(count-1)/2),start=0;
             for(int i=0;i<chosen;i++)start+=words[index+i].length()+1;

@@ -17,7 +17,7 @@ assert 'headerWithHelp("Редактирование меню");' in settings
 assert 'addHelpIcon("Редактирование меню")' not in settings
 assert 'audioLink(R.drawable.ic_downloads,"Папка Book' not in settings
 assert 'Выберите каждую существующую папку отдельно через Android 16' not in settings
-for title in ('Книги', 'Комиксы', 'Аудиокниги', 'Папки загрузок',
+for title in ('DrawerMenuStore.name(this,menuId)', 'DrawerMenuStore.icon(menuId,this)', 'Папки загрузок',
               'Повторить сохранение готовых файлов', 'Проверить и очистить дубликаты'):
     assert title in settings,title
 for s in ('BOOK_REQUEST','MANGA_REQUEST','AUDIO_REQUEST','CategorySafRecovery.restore',

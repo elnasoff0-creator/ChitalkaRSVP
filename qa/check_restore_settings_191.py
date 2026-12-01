@@ -7,15 +7,15 @@ comic=java('ComicReaderActivity.java')
 lib=java('ComicLibrary.java')
 manga=java('MangaLibStorage.java')
 config=(r/'app/build.gradle').read_text()
-assert "versionCode 20700; versionName '1.11.207-beta'" in config
+assert "versionCode 20800; versionName '1.11.208-beta'" in config
 # On the General tab typography must not appear; on Reading tab the whole block is first.
 general=settings.split('if(currentTab==4){drawChteicoSettings();return;}',1)[1].split('private void drawTypographySettings',1)[0]
 assert 'preview=new TextView(this)' not in general
 reading=settings.split('void drawRsvpSettings(){',1)[1].split('void drawHighlightSettings()',1)[0]
-assert reading.index('drawTypographySettings();') < reading.index('readingSectionDivider();') < reading.index('header("Режимы чтения");')
+assert reading.index('drawTypographySettings();') < reading.index('readingSectionDivider();') < reading.index('modeSelector=col()')
 block=settings.split('private void drawTypographySettings(){',1)[1].split('private static String lineSpacingLabel',1)[0]
-assert block.index('preview=new TextView(this)')<block.index('header("Шрифт")')<block.index('Добавить шрифт')<block.index('header("Размер шрифта")')<block.index('header("Межстрочный интервал")')
-assert 'setLineSpacing(dp(Math.max(8,size/3)),1.12f*lineSpacingPercent/100f)' in reader
+assert block.index('preview=new TextView(this)')<block.index('text("Размер шрифта"')<block.index('text("Шрифт"')<block.index('text("Межстрочный интервал"')
+assert 'ReaderTypography.apply(item,size,lineSpacingPercent)' in reader
 assert 'oldLineSpacing!=lineSpacingPercent' in reader
 # A fresh ReaderActivity must not restore the old manual viewport on top of the speech index.
 assert 'viewportWord=-1;followSuspended=false;' in reader

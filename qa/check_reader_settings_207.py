@@ -9,7 +9,8 @@ j=root/'app/src/main/java/ru/reader/rsvp'
 source=lambda n:(j/(n+'.java')).read_text()
 s=source('SettingsActivity');r=source('ReaderActivity');c=source('ColorPickerUi');ui=source('UiColorScheme')
 reading=s.split('void drawRsvpSettings(){',1)[1].split('private void renderModeSelector',1)[0]
-assert reading.index('drawTypographySettings();')<reading.index('drawAnnotationSettings();')<reading.index('readingSectionDivider();')<reading.index('header("Режимы чтения");')
+assert reading.index('drawTypographySettings();')<reading.index('drawAnnotationSettings();')<reading.index('readingSectionDivider();')<reading.index('modeSelector=col()')
+assert 'Общие настройки чтения' not in reading and 'Режимы чтения' not in reading
 mode=s.split('private void renderModeSettings(',1)[1].split('void drawHighlightSettings()',1)[0]
 assert 'if(current==3){drawHighlightSettings();return;}' in mode and 'drawAnnotationSettings' not in mode
 assert 'list=modeSettings;list.removeAllViews()' in mode and 'finally{list=outer;}' in mode

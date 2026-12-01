@@ -1,3 +1,9 @@
+=== python3 qa/check_reader_ui_208.py EXIT=0 ===
+Note: /tmp/tmpmhzu1zgb/ru/reader/rsvp/ReaderUi208Test.java uses unchecked or unsafe operations.
+Note: Recompile with -Xlint:unchecked for details.
+PASS: 101 opacity inversions, legacy spacing, safe minimum, simulated multiline baseline geometry, blank/transparent ranges and fade (Android doubles)
+PASS: layout, menu-derived folders, help samples, font popup, first RGB option, transparency and highlight wiring (source)
+
 === python3 qa/check_reader_settings_207.py EXIT=0 ===
 PASS: 768 channel edits, 4096 HEX round trips, black/none distinction, validation and opacity
 PASS: actual RSVP migration, independence, preference reload, no-color and scale bounds (JVM preferences double)
@@ -5,19 +11,19 @@ PASS: independent explicit panel/ordinary/primary/selection colors and standard 
 PASS: common/mode layout, native dropdowns, four slots, independent RSVP/TTS, RGB callbacks/tint protection and Wi-Fi help wiring (source)
 
 === bash qa/check_java_syntax.sh EXIT=0 ===
-PASS: parsed 252 Java files (syntax only, no Android type checks)
+PASS: parsed 255 Java files (syntax only, no Android type checks)
 
 === bash qa/check_reader_methods.sh EXIT=0 ===
 warning: [options] system modules path not set in conjunction with -source 17
 PASS: ReaderActivity handlers exist and all unqualified calls resolve structurally
 
-=== python3 qa/check_release_version_207.py EXIT=0 ===
-PASS: v1.11.207-beta accepted in both stages
-PASS: v1.11.207 accepted in both stages
-PASS: v1.11.206-beta rejected in both stages
+=== python3 qa/check_release_version_208.py EXIT=0 ===
+PASS: v1.11.208-beta accepted in both stages
+PASS: v1.11.208 accepted in both stages
+PASS: v1.11.207-beta rejected in both stages
 PASS: v1.11.204-beta-hotfix rejected in both stages
-PASS: v1.11.207-beta-hotfix rejected in both stages
-PASS: v1.11.2070-beta rejected in both stages
+PASS: v1.11.208-beta-hotfix rejected in both stages
+PASS: v1.11.2080-beta rejected in both stages
 PASS: manifest, README, log version and unchanged timing map format
 
 === python3 qa/check_restore_settings_191.py EXIT=0 ===
@@ -28,7 +34,6 @@ PASS: v192 Web Transfer lifecycle, browser UI, SAF, tabs, TTS word settings, cle
 
 === python3 qa/check_web_transfer_ui_193.py EXIT=0 ===
 PASS: v193 toolbar, shared Wi-Fi download history, cancellation, help, SAF, browser IDs and CLEAN docs
-
 
 === bash qa/typecheck_web_transfer_activity_193.sh EXIT=0 ===
 PASS: WebTransferActivity Android API typecheck using isolated javac stubs
@@ -97,7 +102,7 @@ PASS: WordBoundary refresh delay is bounded, prompt and audio-speed-aware
 PASS: actual restore JS waits for decode, acknowledges once, rejects cancelled or broken image (simulated DOM)
 
 === python3 qa/test_chteico_lifecycle_196.py EXIT=0 ===
-Note: /tmp/tmp86_rxhkx/android/content/SharedPreferences.java uses unchecked or unsafe operations.
+Note: /tmp/tmpouz3u5hl/android/content/SharedPreferences.java uses unchecked or unsafe operations.
 Note: Recompile with -Xlint:unchecked for details.
 PASS: actual store migration, mood boundaries, death, feeding guard, farewell and independent fishing choices
 PASS: developer grave preview preserves all existing keys, restores true stage, allows feeding, clears on disable/reset, real death unchanged
@@ -118,5 +123,34 @@ PASS: unique XML structures, drawable references, common trash, theme stroke, ap
 === bash qa/test_reader_text_reanchor_197.sh EXIT=0 ===
 PASS: word and character anchors after removal, nearest surviving passage, repeated text
 
+=== python3 qa/check_v182_contracts.py EXIT=0 ===
+PASS: v182 version, UI, SAF, Edge image, Ranobes URL, sentence-safe wiring and XML
 
-NOTE: initial help-text assertion expected the literal phrase; help wording corrected and original check rerun. No assertion removed.
+=== bash qa/test_edge_prefetch_planner.sh EXIT=0 ===
+PASS: Quickify-inspired six-candidate limit, char budget, count limit
+
+=== bash qa/check_edge_serial_playback.sh EXIT=0 ===
+PASS: candidate prefetch, end-of-track continuation, reusable sockets, adaptive whole-sentence groups
+
+
+=== RETEST python3 qa/check_reader_ui_208.py EXIT=0 ===
+Note: /tmp/tmpxvu7mox3/ru/reader/rsvp/ReaderUi208Test.java uses unchecked or unsafe operations.
+Note: Recompile with -Xlint:unchecked for details.
+PASS: 101 opacity inversions, legacy spacing, safe minimum, simulated multiline baseline geometry, blank/transparent ranges and fade (Android doubles)
+PASS: layout, menu-derived folders, help samples, font popup, first RGB option, transparency and highlight wiring (source)
+
+=== RETEST bash qa/check_java_syntax.sh EXIT=0 ===
+PASS: parsed 255 Java files (syntax only, no Android type checks)
+
+=== RETEST bash qa/check_reader_methods.sh EXIT=0 ===
+warning: [options] system modules path not set in conjunction with -source 17
+PASS: ReaderActivity handlers exist and all unqualified calls resolve structurally
+
+=== RETEST python3 qa/check_reader_settings_207.py EXIT=0 ===
+PASS: 768 channel edits, 4096 HEX round trips, black/none distinction, validation and opacity
+PASS: actual RSVP migration, independence, preference reload, no-color and scale bounds (JVM preferences double)
+PASS: independent explicit panel/ordinary/primary/selection colors and standard inheritance (actual palette functions)
+PASS: common/mode layout, native dropdowns, four slots, independent RSVP/TTS, RGB callbacks/tint protection and Wi-Fi help wiring (source)
+
+=== RETEST bash qa/test_reader_selection_navigation_185.sh EXIT=0 ===
+PASS: v185 selection geometry, crossing, UTF-16, manual TTS seek and stale callbacks

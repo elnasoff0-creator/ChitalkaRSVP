@@ -11,7 +11,7 @@ import java.util.HashMap;
 import java.util.Map;
 
 /** Reader's gutter is inside this TextView, so marks are never clipped by the text Layout. */
-final class ReaderMarginMarksTextView extends TextView {
+final class ReaderMarginMarksTextView extends ReaderHighlightTextView {
     private int[] notes=new int[0], bookmarks=new int[0];
     private int accent;
     private final int markSize, gutterInset;
