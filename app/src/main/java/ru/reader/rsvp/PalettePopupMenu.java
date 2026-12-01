@@ -33,7 +33,7 @@ final class PalettePopupMenu extends PopupMenu {
             case "Открыть / Продолжить": case "Слушать": return R.drawable.ic_play;
             case "Перенести готовые аудиоглавы едиными файлами в аудиотеку": return R.drawable.ic_download_action_folder_input;
             case "Подробнее": return R.drawable.ic_download_action_info;
-            case "Переименовать": return R.drawable.ic_download_action_pencil;
+            case "Переименовать": return R.drawable.ic_edit_name;
             case "В архив": return R.drawable.ic_download_archive;
             case "Путь к файлам": return R.drawable.ic_download_action_folder_tree;
             case "Открыть папку": case "Открыть файлы": return R.drawable.ic_folder_audio;
@@ -43,7 +43,7 @@ final class PalettePopupMenu extends PopupMenu {
             case "Изменить обложку": return R.drawable.ic_drawer_comic;
             case "В очередь / повторить": return R.drawable.ic_downloads;
             case "Открыть готовое": return R.drawable.ic_play;
-            case "Переозвучить главу": return R.drawable.ic_download_restore;
+            case "Переозвучить главу": return R.drawable.ic_log_refresh;
             case "Сохранить готовые MP3": case "Сохранить локально": return R.drawable.ic_save_local;
             case "Открыть оригинал в браузере": return R.drawable.ic_import_link;
             case "Wi-Fi облако": return R.drawable.ic_wifi_transfer;

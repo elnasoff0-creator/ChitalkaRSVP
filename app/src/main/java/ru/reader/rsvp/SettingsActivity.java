@@ -99,7 +99,7 @@ public class SettingsActivity extends NavigationActivity {
                 LinearLayout words=col();TextView title=text(name,15,i==0);words.addView(title);
                 if(i>=2){TextView sample=text("Аа Бб 123",16,false);sample.setTypeface(ReaderFontLibrary.preview(SettingsActivity.this,name));words.addView(sample);}
                 row.addView(words,new LinearLayout.LayoutParams(0,-2,1));
-                if(i>=2&&name.equals(selected)){TextView tick=text("✓",20,true);row.addView(tick);}
+                if(i>=2&&name.equals(selected)){row.addView(SelectionMark.view(SettingsActivity.this,UiColorScheme.accent(SettingsActivity.this),"Выбрано"));}
                 return row;
             }
         });
@@ -1079,7 +1079,7 @@ public class SettingsActivity extends NavigationActivity {
         LinearLayout words=col();TextView label=text(name+":",16,true);label.setTextColor(ink);words.addView(label);
         TextView directory=text(path,13,false);directory.setTextColor(ink);directory.setMaxLines(2);directory.setEllipsize(android.text.TextUtils.TruncateAt.END);words.addView(directory);
         row.addView(words,new LinearLayout.LayoutParams(0,-2,1));
-        if(granted){TextView tick=text("✓",23,true);tick.setTextColor(UiColorScheme.success(this));tick.setGravity(Gravity.CENTER);tick.setContentDescription("Доступ предоставлен");row.addView(tick,new LinearLayout.LayoutParams(dp(28),-2));}
+        if(granted){row.addView(SelectionMark.view(this,UiColorScheme.success(this),"Доступ предоставлен"));}
         else if(DownloadFolderPicker.selected(this,key)!=null){TextView warning=text("!",20,true);warning.setTextColor(UiColorScheme.error(this));warning.setContentDescription("Требуется доступ");row.addView(warning,new LinearLayout.LayoutParams(dp(24),-2));}
         row.setContentDescription(name+": "+path+(granted?". Доступ предоставлен":". Требуется выбрать папку или разрешить доступ"));row.setFocusable(true);row.setOnClickListener(v->DownloadFolderPicker.choose(this,request,key));
         row.setOnLongClickListener(v->{new RoundedDialogs.Builder(this).setTitle(name).setMessage(directory.getText()).setPositiveButton("Закрыть",null).show();return true;});
@@ -1097,7 +1097,7 @@ public class SettingsActivity extends NavigationActivity {
         addDownloadFolder("reading",DownloadFolderPicker.BOOK_REQUEST,DownloadFolderPicker.BOOK);
         addDownloadFolder("comic",DownloadFolderPicker.MANGA_REQUEST,DownloadFolderPicker.MANGA);
         addDownloadFolder("audio",DownloadFolderPicker.AUDIO_REQUEST,DownloadFolderPicker.AUDIO);
-        list.addView(action("Повторить сохранение готовых файлов",R.drawable.ic_folder_audio,()->{
+        list.addView(action("Повторить сохранение готовых файлов",R.drawable.ic_save_local,()->{
             new SwipeDialogs.Builder(this).setTitle("Повторное сохранение")
                 .setMessage("Перепроверить готовые MP3, CBZ и HTML-книги и сохранить их в выбранные папки книг, комиксов и аудиокниг? Исходники не удаляются. Большая библиотека потребует времени и свободного места.")
                 .setNegativeButton("Отмена",null)
@@ -1114,7 +1114,7 @@ public class SettingsActivity extends NavigationActivity {
                     },"saf-recovery-v165").start();
                 }).show();
         }));
-        list.addView(action("Проверить и очистить дубликаты",R.drawable.ic_folder_audio,()->{
+        list.addView(action("Проверить и очистить дубликаты",R.drawable.ic_log_refresh,()->{
             android.widget.Toast.makeText(this,"Проверяем аудиофайлы…",android.widget.Toast.LENGTH_SHORT).show();
             new Thread(()->{
                 AudioSafDuplicates.Report scan=AudioSafDuplicates.inspect(getApplicationContext(),false);
@@ -1229,8 +1229,8 @@ public class SettingsActivity extends NavigationActivity {
         ColorPickerUi picker=new ColorPickerUi(this,cardColor());
         picker.appendColorChoices(choices,"custom".equals(mode)?accent:0,accent,color->{prefs.edit().putInt(UiColorScheme.KEY_CUSTOM,color).putString(UiColorScheme.KEY_MODE,"custom").apply();draw();});
         addColorRow(picker.selector("Схема выделения",UiColorScheme.displayName(this)+" · "+ColorValue.hex(accent),accent,0,false,choices));
-        TextView selected=text("✓  Выбранная глава — образец",15,true);int surface=UiColorScheme.neutral(this);
-        selected.setTextColor(contrast(surface));GradientDrawable selectedOutline=rounded(surface,10);selectedOutline.setStroke(dp(4),accent);selected.setBackground(selectedOutline);
+        TextView selected=text("Выбранная глава — образец",15,true);int surface=UiColorScheme.neutral(this);
+        SelectionMark.attach(selected,accent,true);selected.setTextColor(contrast(surface));GradientDrawable selectedOutline=rounded(surface,10);selectedOutline.setStroke(dp(4),accent);selected.setBackground(selectedOutline);
         selected.setPadding(dp(10),dp(8),dp(10),dp(8));addSampleWithHelp(selected,"Цвет выделения");
     }
     void buttonPalette(boolean primary){

@@ -80,7 +80,7 @@ class V167(unittest.TestCase):
    self.assertNotRegex(f.read_text(encoding='utf8'),r'new\s+(?:android\.app\.)?AlertDialog\.Builder\(')
  def test_manager_previous_features(self):
   mgr=source('UnifiedDownloadManagerActivity.java')
-  for expr in ('R.drawable.ic_autoload','TextView progressTitle=text("Общий прогресс"','control(selected)','downloadAll(selected)','fileMenu(','folderRequest(key)','DownloadFolderPicker.directoryPath(this,key)','R.drawable.ic_folder_audio','selectedRows("delete")'):
+  for expr in ('R.drawable.ic_downloads','TextView progressTitle=text("Общий прогресс"','control(selected)','downloadAll(selected)','fileMenu(','folderRequest(key)','DownloadFolderPicker.directoryPath(this,key)','R.drawable.ic_folder_audio','selectedRows("delete")'):
    self.assertIn(expr,mgr)
  def test_saf_categories_stable(self):
   s=source('DownloadFolderPicker.java')

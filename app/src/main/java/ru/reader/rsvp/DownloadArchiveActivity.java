@@ -240,7 +240,7 @@ public final class DownloadArchiveActivity extends NavigationActivity {
             LinearLayout.LayoutParams subLp=new LinearLayout.LayoutParams(-1,-2);subLp.topMargin=dp(5);card.addView(sub,subLp);
             LinearLayout actions=new LinearLayout(DownloadArchiveActivity.this);actions.setGravity(Gravity.CENTER_VERTICAL);
             LinearLayout.LayoutParams ap=new LinearLayout.LayoutParams(-1,dp(46));ap.topMargin=dp(9);card.addView(actions,ap);
-            ImageView restore=image(R.drawable.ic_download_restore,"Восстановить");
+            ImageView restore=image(R.drawable.ic_log_refresh,"Восстановить");
             actions.addView(restore,new LinearLayout.LayoutParams(dp(46),dp(46)));
             TextView restoreText=text("Восстановить",13,true);restoreText.setGravity(Gravity.CENTER_VERTICAL);
             LinearLayout.LayoutParams rsp=new LinearLayout.LayoutParams(0,-1,1);rsp.leftMargin=dp(7);actions.addView(restoreText,rsp);

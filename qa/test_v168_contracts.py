@@ -61,7 +61,7 @@ class Release168(unittest.TestCase):
   self.assertIn('caption.setTextColor(muted)',m)
   self.assertIn('path.setMaxLines(2)',m)
   self.assertIn('fitPathToTwoLines',m)
-  self.assertIn('R.drawable.ic_autoload',m)
+  self.assertIn('R.drawable.ic_downloads',m)
   self.assertIn('actionIcon(R.drawable.ic_folder_audio',m)
  def test_popup_honors_runtime_palette(self):
   t=source('PalettePopupMenu.java')

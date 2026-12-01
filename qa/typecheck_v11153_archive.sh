@@ -121,7 +121,7 @@ base=Path(sys.argv[1]);src={
 'ru/reader/rsvp/NavigationActivity.java':'''package ru.reader.rsvp;
  public class NavigationActivity extends android.app.Activity{}''',
 'ru/reader/rsvp/R.java':'''package ru.reader.rsvp;public class R{
- public static class drawable{public static final int ic_download_restore=1;
+ public static class drawable{public static final int ic_log_refresh=1;
  public static final int ic_download_archive_delete=2;public static final int ic_download_archive_clear=3;}}
 ''',
 'ru/reader/rsvp/SafeSystemBars.java':'''package ru.reader.rsvp;public class SafeSystemBars{

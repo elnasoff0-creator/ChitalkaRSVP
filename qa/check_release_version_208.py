@@ -5,20 +5,20 @@ root=Path(__file__).resolve().parents[1]
 version=(root/'app/build.gradle').read_text()
 name=re.search(r"versionName '([^']+)'",version).group(1)
 code=int(re.search(r'versionCode (\d+)',version).group(1))
-assert (name,code)==('1.11.209-beta',20900)
+assert (name,code)==('1.11.210-beta',21000)
 workflow=(root/'.github/workflows/release.yml').read_text()
 # Run the actual shell checks from both stages, not a separately implemented predicate.
 signing=workflow.split('          base_version="${app_version%%-*}"',1)[1].split('          release_apk=',1)[0]
 signing='base_version="${app_version%%-*}"\n'+signing
 publishing=workflow.split('          apk_version="${RELEASE_APK#ChitalkaRSVP-v}"',1)[1].split('          if gh release view',1)[0]
 publishing='apk_version="${RELEASE_APK#ChitalkaRSVP-v}"\n'+publishing
-for tag,expected in [('v1.11.209-beta',True),('v1.11.209',True),('v1.11.208-beta',False),('v1.11.204-beta-hotfix',False),('v1.11.209-beta-hotfix',False),('v1.11.2090-beta',False)]:
+for tag,expected in [('v1.11.210-beta',True),('v1.11.210',True),('v1.11.209-beta',False),('v1.11.204-beta-hotfix',False),('v1.11.210-beta-hotfix',False),('v1.11.2100-beta',False)]:
  for script,setup in [(signing,f'app_version={name}; GITHUB_REF=refs/tags/{tag}; GITHUB_REF_NAME={tag}\n'),(publishing,f'RELEASE_APK=ChitalkaRSVP-v{name}.apk; tag={tag}\n')]:
   p=subprocess.run(['bash','-euo','pipefail','-c',setup+script],capture_output=True,text=True)
   assert (p.returncode==0)==expected,(tag,p.returncode,p.stdout,p.stderr)
  print('PASS:',tag,'accepted' if expected else 'rejected','in both stages')
-assert '1.11.209-beta' in (root/'README.md').read_text()
+assert '1.11.210-beta' in (root/'README.md').read_text()
 log=(root/'app/src/main/java/ru/reader/rsvp/ReaderDiagnosticLog.java').read_text()
-assert '1.11.209-beta' in log and 'PROChitalka-v1.11.209-log-' in log
+assert '1.11.210-beta' in log and 'PROChitalka-v1.11.210-log-' in log
 assert 'v204|' in (root/'app/src/main/java/ru/reader/rsvp/EdgeSpeechTextTransform.java').read_text(), 'cache mapping version must not change'
 print('PASS: manifest, README, log version and unchanged timing map format')

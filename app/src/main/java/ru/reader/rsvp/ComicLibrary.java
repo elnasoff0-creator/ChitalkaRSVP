@@ -22,19 +22,19 @@ import java.util.zip.ZipInputStream;
 /** SAF comic library supporting HTML folders, image folders and CBZ/CBR archives. */
 final class ComicLibrary {
     static final class Comic {
-        String uri="",title="",kind="auto",chapterId="";int chapter=0,mode=1,scroll=0,page=0,chapterTotal=0,pageTotal=0;double pageFraction=-1;long opened=0;
+        String uri="",title="",kind="auto",chapterId="";int chapter=0,mode=1,scroll=0,page=0,chapterTotal=0,pageTotal=0;double pageFraction=-1;long opened=0;boolean pendingChapterEnd=false;
         ArrayList<Integer> pageCounts=new ArrayList<>();
-        int progressPercent(){return ComicProgressMath.percent(pageCounts,chapter,page,chapterTotal);}
+        int progressPercent(){if(pendingChapterEnd)return -1;return ComicProgressMath.percent(pageCounts,chapter,page,chapterTotal);}
         String compactProgress(){
             int files=chapterTotal,number=files>0?Math.min(files,chapter+1):chapter+1;
             int pages=pageTotal>0?pageTotal:(chapter>=0&&chapter<pageCounts.size()?pageCounts.get(chapter):0);
-            String progress=(files>0?number+"/"+files:"Файл "+number)+" · Стр "+(page+1)+(pages>0?"/"+pages:"");
+            String progress=(files>0?number+"/"+files:"Файл "+number)+" · Стр "+(pendingChapterEnd?"…":String.valueOf(page+1))+(pages>0?"/"+pages:"");
             int percent=progressPercent();return progress+(percent>=0?" · "+percent+"%":"");
         }
         JSONObject json(){JSONObject o=new JSONObject();try{o.put("uri",uri).put("title",title).put("kind",kind).put("chapter",chapter).put("mode",mode).put("scroll",scroll).put("page",page).put("chapterTotal",chapterTotal)
-            .put("pageTotal",pageTotal).put("opened",opened).put("chapterId",chapterId).put("pageFraction",pageFraction);
+            .put("pageTotal",pageTotal).put("opened",opened).put("chapterId",chapterId).put("pageFraction",pageFraction).put("pendingChapterEnd",pendingChapterEnd);
             JSONArray counts=new JSONArray();for(Integer count:pageCounts)counts.put(count);o.put("pageCounts",counts);}catch(Exception ignored){}return o;}
-        static Comic read(JSONObject o){Comic c=new Comic();c.uri=o.optString("uri","");c.title=o.optString("title","");c.kind=o.optString("kind","auto");c.chapter=o.optInt("chapter",0);c.mode=o.optInt("mode",1);c.scroll=o.optInt("scroll",0);c.page=o.optInt("page",0);c.chapterTotal=o.optInt("chapterTotal",0);c.pageTotal=o.optInt("pageTotal",0);c.opened=o.optLong("opened",0);c.chapterId=o.optString("chapterId","");c.pageFraction=o.optDouble("pageFraction",-1);JSONArray counts=o.optJSONArray("pageCounts");
+        static Comic read(JSONObject o){Comic c=new Comic();c.uri=o.optString("uri","");c.title=o.optString("title","");c.kind=o.optString("kind","auto");c.chapter=o.optInt("chapter",0);c.mode=o.optInt("mode",1);c.scroll=o.optInt("scroll",0);c.page=o.optInt("page",0);c.chapterTotal=o.optInt("chapterTotal",0);c.pageTotal=o.optInt("pageTotal",0);c.opened=o.optLong("opened",0);c.chapterId=o.optString("chapterId","");c.pageFraction=o.optDouble("pageFraction",-1);c.pendingChapterEnd=o.optBoolean("pendingChapterEnd",false);JSONArray counts=o.optJSONArray("pageCounts");
             if(counts!=null)for(int i=0;i<counts.length();i++)c.pageCounts.add(counts.optInt(i,-1));return c;}
     }
     static final class Chapter {

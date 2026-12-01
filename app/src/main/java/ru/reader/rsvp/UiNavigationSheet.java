@@ -115,7 +115,7 @@ final class UiNavigationSheet {
             line.addView(text,new LinearLayout.LayoutParams(0,-2,1f));
             TextView name=label(a,names[i],17,ink);text.addView(name);
             TextView sub=label(a,captions[i],12,ink);sub.setAlpha(.72f);text.addView(sub);
-            if(i==current){TextView check=label(a,"✓",19,UiColorScheme.accent(a));line.addView(check);}
+            if(i==current){line.addView(SelectionMark.view(a,UiColorScheme.accent(a),"Выбрано"));}
             line.setOnClickListener(v->{sh.dialog.dismiss();choice.onSelect(option);});
         }
         sh.show();
@@ -149,7 +149,7 @@ final class UiNavigationSheet {
             destination.addView(row,rp);
             TextView label=label(a,labels[i],17,ink);
             row.addView(label,new LinearLayout.LayoutParams(0,-2,1));
-            if(position==selected)row.addView(label(a,"✓",20,UiColorScheme.accent(a)));
+            if(position==selected)row.addView(SelectionMark.view(a,UiColorScheme.accent(a),"Выбрано"));
             row.setOnClickListener(v->{sh.dialog.dismiss();choice.onSelect(position);});
         }
         sh.show();
@@ -189,7 +189,7 @@ final class UiNavigationSheet {
             ImageView image=new ImageView(a);image.setImageResource(icons[n]);image.setColorFilter(ink);row.addView(image,new LinearLayout.LayoutParams(dp(a,27),dp(a,27)));
             LinearLayout labels=new LinearLayout(a);labels.setOrientation(LinearLayout.VERTICAL);labels.setPadding(dp(a,12),0,dp(a,6),0);row.addView(labels,new LinearLayout.LayoutParams(0,-2,1));
             labels.addView(label(a,names[n],17,ink));labels.addView(label(a,notes[n],12,ink));
-            if(n==current)row.addView(label(a,"✓",20,UiColorScheme.accent(a)));
+            if(n==current)row.addView(SelectionMark.view(a,UiColorScheme.accent(a),"Выбрано"));
             row.setOnClickListener(v->{sh.dialog.dismiss();choice.onSelect(n);});
         }
         sh.show();
@@ -212,7 +212,7 @@ final class UiNavigationSheet {
             LinearLayout labels=new LinearLayout(a);labels.setOrientation(LinearLayout.VERTICAL);labels.setPadding(dp(a,14),0,0,0);
             row.addView(labels,new LinearLayout.LayoutParams(0,-2,1));
             labels.addView(label(a,titles[i],17,fg));TextView sub=label(a,info[i],12,fg);sub.setAlpha(.72f);labels.addView(sub);
-            if(current==i)row.addView(label(a,"✓",20,UiColorScheme.accent(a)));
+            if(current==i)row.addView(SelectionMark.view(a,UiColorScheme.accent(a),"Выбрано"));
             row.setOnClickListener(v->{sh.dialog.dismiss();choose.onSelect(n);});
         }
         sh.show();
@@ -237,7 +237,7 @@ final class UiNavigationSheet {
             LinearLayout text=new LinearLayout(a);text.setOrientation(LinearLayout.VERTICAL);text.setPadding(dp(a,14),0,0,0);
             row.addView(text,new LinearLayout.LayoutParams(0,-2,1));
             text.addView(label(a,labels[i],17,ink));TextView note=label(a,notes[i],12,ink);note.setAlpha(.72f);text.addView(note);
-            if(i==current)row.addView(label(a,"✓",20,UiColorScheme.accent(a)));
+            if(i==current)row.addView(SelectionMark.view(a,UiColorScheme.accent(a),"Выбрано"));
             row.setOnClickListener(v->{sh.dialog.dismiss();choose.onSelect(n);});
         }
         sh.show();

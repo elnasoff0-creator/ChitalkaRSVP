@@ -102,7 +102,8 @@ public final class MangaLibSearchActivity extends NavigationActivity {
             }catch(Exception e){runOnUiThread(()->{if(token==generation)showError("Поиск: "+e.getMessage());});}
         });
     }
-    private void addRow(String title,Runnable action){TextView t=label(title,15,false);t.setPadding(dp(14),dp(14),dp(14),dp(14));t.setBackground(panel());
+    private void addRow(String title,Runnable action){addRow(title,action,false);}
+    private void addRow(String title,Runnable action,boolean completed){TextView t=label(title,15,false);if(completed){SelectionMark.attach(t,UiColorScheme.success(this),false);t.setContentDescription(title+". Готово");}t.setPadding(dp(14),dp(14),dp(14),dp(14));t.setBackground(panel());
         LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2);lp.bottomMargin=dp(9);list.addView(t,lp);t.setOnClickListener(v->action.run());}
     private void loadChapters(MangaLibApi.Title title){int token=++generation;loading("Загрузка глав: "+title.title);
         executor.execute(()->{
@@ -112,8 +113,8 @@ public final class MangaLibSearchActivity extends NavigationActivity {
                     addRow("Выбрать главы для скачивания (CBZ)",()->selectChapters(title,chapters));
                     for(MangaLibApi.Chapter c:chapters){
                         MangaLibStorage.Job old=MangaLibStorage.find(this,title.slug+"|"+c.key());
-                        String suffix=old!=null&&"complete".equals(old.status)?"  ✓":old!=null&&"running".equals(old.status)?"  …":"";
-                        addRow(c.display()+suffix,()->queue(title,java.util.Collections.singletonList(c)));
+                        String suffix=old!=null&&"complete".equals(old.status)?"":old!=null&&"running".equals(old.status)?"  …":"";
+                        addRow(c.display()+suffix,()->queue(title,java.util.Collections.singletonList(c)),old!=null&&"complete".equals(old.status));
                     }
                 });
             }catch(Exception e){runOnUiThread(()->{if(token==generation)showError("Главы: "+e.getMessage());});}
@@ -122,9 +123,9 @@ public final class MangaLibSearchActivity extends NavigationActivity {
     private void selectChapters(MangaLibApi.Title title,List<MangaLibApi.Chapter> chapters){
         if(chapters.isEmpty())return;
         if(chapters.size()>1000){Toast.makeText(this,"Слишком много глав для одного списка",Toast.LENGTH_LONG).show();return;}
-        String[] names=new String[chapters.size()];boolean[] checked=new boolean[chapters.size()];
+        CharSequence[] names=new CharSequence[chapters.size()];boolean[] checked=new boolean[chapters.size()];
         for(int i=0;i<chapters.size();i++){names[i]=chapters.get(i).display();MangaLibStorage.Job j=MangaLibStorage.find(this,title.slug+"|"+chapters.get(i).key());
-            names[i]+=j!=null&&"complete".equals(j.status)?" ✓":"";
+            names[i]=SelectionMark.completedLabel(this,chapters.get(i).display(),j!=null&&"complete".equals(j.status));
         }
         new SwipeDialogs.Builder(this).setTitle("Главы · "+title.title)
             .setMultiChoiceItems(names,checked,(d,index,value)->checked[index]=value)

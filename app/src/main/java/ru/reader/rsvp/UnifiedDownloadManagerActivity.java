@@ -210,7 +210,7 @@ public final class UnifiedDownloadManagerActivity extends NavigationActivity {
         TextView progressTitle=text("Общий прогресс",14,true);
         LinearLayout.LayoutParams middle=new LinearLayout.LayoutParams(0,-2,1);middle.leftMargin=dp(10);progressLine.addView(progressTitle,middle);
         percent=text("0%",15,true);progressLine.addView(percent);
-        allIcon=actionIcon(R.drawable.ic_autoload,"Скачать всё",()->{if(selected!=null)downloadAll(selected);});
+        allIcon=actionIcon(R.drawable.ic_downloads,"Скачать всё",()->{if(selected!=null)downloadAll(selected);});
         LinearLayout.LayoutParams full=new LinearLayout.LayoutParams(dp(44),dp(44));full.leftMargin=dp(10);progressLine.addView(allIcon,full);
         progress=new AnimatedDownloadProgressBar(this);progress.setMax(100);
         UiColorScheme.tintProgress(progress,this);
@@ -483,7 +483,7 @@ public final class UnifiedDownloadManagerActivity extends NavigationActivity {
         boolean remaining=!i.ready||i.total==0||i.done<i.total;
         DownloadButtonFeedback.apply(allIcon,ReaderButtonColors.neutral(this,panel),accent,
             allPreparationPending||(showPause&&remaining),12);
-        LoadingPlayIcon.show(allIcon,allPreparationPending,R.drawable.ic_autoload);
+        LoadingPlayIcon.show(allIcon,allPreparationPending,R.drawable.ic_downloads);
         allIcon.setEnabled(remaining&&!allPreparationPending);
         allIcon.setAlpha(remaining?1f:.35f);
     }

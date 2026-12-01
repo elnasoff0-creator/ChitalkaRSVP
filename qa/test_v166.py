@@ -36,7 +36,7 @@ class V166(unittest.TestCase):
   text=source('UnifiedDownloadManagerActivity.java')
   self.assertIn('R.drawable.ic_play',text)
   self.assertIn('R.drawable.ic_pause',text)
-  self.assertIn('R.drawable.ic_autoload',text)
+  self.assertIn('R.drawable.ic_downloads',text)
   self.assertIn('TextView progressTitle=text("Общий прогресс"',text)
   self.assertLess(text.index('progressLine.addView(playPause'),text.index('progressTitle'))
   self.assertLess(text.index('percent=text('),text.index('allIcon=actionIcon'))

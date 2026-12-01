@@ -105,7 +105,7 @@ final class ColorPickerUi {
                 LinearLayout words=column();words.setPadding(dp(10),0,dp(5),0);words.addView(text(choice.label,15));
                 if(choice.showHex)words.addView(text(ColorValue.hex(choice.color),12));
                 item.addView(words,new LinearLayout.LayoutParams(0,-2,1));
-                if(choice.selected){TextView tick=text("✓",18);tick.setTypeface(Typeface.DEFAULT,Typeface.BOLD);item.addView(tick);}
+                if(choice.selected){item.addView(SelectionMark.view(c,UiColorScheme.accent(c),"Выбрано"));}
                 return item;
             }
         });

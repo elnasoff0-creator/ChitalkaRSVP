@@ -55,7 +55,7 @@ public final class ComicReaderActivity extends NavigationActivity {
     private float gestureStartX, gestureStartY;
     private long gestureStartedAt;
     private int restoringScroll=0,restoringIndex=0;
-    private volatile int generation=0;private final ArrayList<PageAsset> currentAssets=new ArrayList<>();
+    private volatile int generation=0;private int assetsChapter=-1;private final ArrayList<PageAsset> currentAssets=new ArrayList<>();
     private boolean lastPositionKnown=false;
     private long lastPositionCheckpointAt=0;
     private volatile boolean restoreInterruptedByTouch=false;
@@ -200,7 +200,7 @@ public final class ComicReaderActivity extends NavigationActivity {
             @android.webkit.JavascriptInterface public void onPositionChanged(int token,int page,int offset,double fraction){
                 runOnUiThread(()->{
                     if(token!=generation||restoringPage||comic==null||isFinishing()||isDestroyed())return;
-                    int count; synchronized(currentAssets){count=currentAssets.size();}
+                    int count; synchronized(currentAssets){count=assetsChapter==comic.chapter?currentAssets.size():0;}
                     if(page<0||page>=count)return;
                     int before=comic.page;
                     comic.page=page;comic.scroll=Math.max(0,offset);
@@ -237,15 +237,15 @@ public final class ComicReaderActivity extends NavigationActivity {
                     });
                 });
             }
-            @android.webkit.JavascriptInterface public void onNextChapter(int token,int mode){
+            @android.webkit.JavascriptInterface public void onChapterPullReady(int token,int mode,int direction){
+                runOnUiThread(()->{if(canTransition(token,mode,direction)&&web!=null)
+                    web.performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK);});
+            }
+            @android.webkit.JavascriptInterface public void onChapterTransition(int token,int mode,int direction){
                 runOnUiThread(()->{
-                    if(token!=generation||!tracking||restoringPage||restoreFailed||comic==null||comic.mode!=mode||isFinishing()||isDestroyed())return;
-                    if(comic.chapter+1>=chapters.size()){
-                        Toast.makeText(ComicReaderActivity.this,"Последняя глава",Toast.LENGTH_SHORT).show();
-                        return;
-                    }
-                    ReaderDiagnosticLog.event("COMIC_GESTURE","NEXT_CHAPTER from="+comic.chapter+" mode="+mode+" token="+token);
-                    navigate(1);
+                    if(!canTransition(token,mode,direction))return;
+                    ReaderDiagnosticLog.event("COMIC_GESTURE",(direction==1?"NEXT_CHAPTER":"PREVIOUS_CHAPTER")+" from="+comic.chapter+" mode="+mode+" token="+token);
+                    navigate(direction);
                 });
             }
             @android.webkit.JavascriptInterface public boolean canRestore(int token){return token==generation&&!restoreInterruptedByTouch&&!restoreFailed;}
@@ -434,7 +434,7 @@ public final class ComicReaderActivity extends NavigationActivity {
     private void updateModeIcon(){if(modeAction!=null){modeAction.setImageResource(comic.mode==0?R.drawable.ic_comic_mode_pages:R.drawable.ic_comic_mode_feed);modeAction.setContentDescription(comic.mode==0?"Режим Страницы":"Режим Лента");}}
     private void updateChapterButton(){
         if(chapterTitle==null||comic==null)return;
-        int total=chapters.size(),count; synchronized(currentAssets){count=currentAssets.size();}
+        int total=chapters.size(),count; synchronized(currentAssets){count=assetsChapter==comic.chapter?currentAssets.size():0;}
         comic.chapterTotal=total;
         if(count>0){
             comic.pageTotal=count;
@@ -443,7 +443,7 @@ public final class ComicReaderActivity extends NavigationActivity {
         }
         String name=total>0?chapters.get(Math.max(0,Math.min(comic.chapter,total-1))).title:"Оглавление";
         int fileNumber=total==0?0:comic.chapter+1;
-        chapterTitle.setText(fileNumber+"/"+total+" · Стр "+(comic.page+1)+(comic.pageTotal>0?"/"+comic.pageTotal:""));
+        chapterTitle.setText(fileNumber+"/"+total+" · Стр "+(comic.pendingChapterEnd?"…":String.valueOf(comic.page+1))+(comic.pageTotal>0?"/"+comic.pageTotal:""));
         // Upper toolbar contains only the title and actual filename, never 1/4 statistics.
         if(comicHeading!=null)comicHeading.setText(comic.title+(name.isEmpty()?"":" · "+name));
     }
@@ -452,12 +452,24 @@ public final class ComicReaderActivity extends NavigationActivity {
     private static String guessMime(String path){String lower=path.toLowerCase(Locale.ROOT); if(lower.endsWith(".png")) return "image/png"; if(lower.endsWith(".webp")) return "image/webp"; if(lower.endsWith(".gif")) return "image/gif"; if(lower.endsWith(".bmp")) return "image/bmp"; if(lower.endsWith(".avif")) return "image/avif"; return "image/jpeg";}
     private TextView button(String text,int fg){TextView v=new TextView(this); v.setText(text); v.setTextColor(fg); v.setGravity(Gravity.CENTER); v.setTextSize(15); v.setPadding(dp(9),dp(7),dp(9),dp(7)); return v;}
     private void persist(){comic.opened=System.currentTimeMillis(); ComicLibrary.save(this,comic);}    
-    private void navigate(int delta){int target=comic.chapter+delta; if(target>=0&&target<chapters.size()){comic.chapter=target; comic.scroll=0;comic.page=0;comic.pageFraction=0; loadChapter();}}
+    private boolean canTransition(int token,int mode,int direction){
+        if(token!=generation||!tracking||restoringPage||restoreFailed||comic==null||comic.mode!=mode||isFinishing()||isDestroyed()||(direction!=1&&direction!=-1))return false;
+        int target=comic.chapter+direction;return target>=0&&target<chapters.size();
+    }
+    private void navigate(int delta){
+        int target=comic.chapter+delta;if(target<0||target>=chapters.size())return;
+        comic.chapter=target;comic.scroll=0;
+        // Resolve actual last page from prepared assets, not an outdated chapter count.
+        comic.pendingChapterEnd=delta<0;comic.page=0;comic.pageFraction=delta<0&&comic.mode!=0?1:0;
+        if(delta<0)getSharedPreferences("reader",0).edit().putBoolean("comic_anchor_v175:"+comic.uri,true).apply();
+        loadChapter();
+        if(comicLoading!=null)comicLoading.setText(delta<0?"Открывается предыдущая глава…":"Открывается следующая глава…");
+    }
     private void contents(){
         String[] titles=new String[chapters.size()];int[] counts=new int[chapters.size()];
         for(int i=0;i<chapters.size();i++){titles[i]=chapters.get(i).title;counts[i]=ComicLibrary.chapterPages(chapters.get(i));}
         int pages; synchronized(currentAssets){pages=currentAssets.size();}
-        UiNavigationSheet.showComicChapters(this,titles,counts,comic.chapter,comic.page,pages,n->{comic.chapter=n;comic.page=0;comic.scroll=0;comic.pageFraction=0;loadChapter();});
+        UiNavigationSheet.showComicChapters(this,titles,counts,comic.chapter,comic.page,pages,n->{comic.chapter=n;comic.pendingChapterEnd=false;comic.page=0;comic.scroll=0;comic.pageFraction=0;loadChapter();});
     }
 
     private void loadChapter(){
@@ -471,14 +483,16 @@ public final class ComicReaderActivity extends NavigationActivity {
         comic.chapter=Math.max(0,Math.min(comic.chapter,chapters.size()-1));
         // Retain existing assets until the prepared replacement is ready.
         comic.pageTotal=comic.chapter<comic.pageCounts.size()?Math.max(0,comic.pageCounts.get(comic.chapter)):0;
-        persist();updateChapterButton();
         final ComicLibrary.Chapter chapter=chapters.get(comic.chapter);final int token=++generation;
         comic.chapterId=chapter.identity();
-        final int previousScroll=comic.scroll,previousPage=comic.page,mode=comic.mode;
+        updateChapterButton();
+        final int previousScroll=comic.scroll,previousPage=comic.pendingChapterEnd?Integer.MAX_VALUE:comic.page,mode=comic.mode;
+        final boolean hasPrev=comic.chapter>0,hasNext=comic.chapter+1<chapters.size();
+        final int accent=ReaderButtonColors.accent(this,0xff915439),surface=UiColorScheme.neutral(this);
         final double previousFraction=ComicRestorePolicy.clampFraction(comic.pageFraction);
         restoringScroll=previousScroll;restoringIndex=previousPage;restoringFraction=ComicRestorePolicy.clampFraction(comic.pageFraction);
         restoringToken=token;restoringPage=true;restoreInterruptedByTouch=false;restoreAttempt=0;restoreFailed=false;visualPending=false;
-        if(comicLoading!=null){comicLoading.setOnClickListener(null);comicLoading.setClickable(false);comicLoading.setText("Загрузка страницы…");comicLoading.setVisibility(View.VISIBLE);}
+        if(comicLoading!=null){comicLoading.setOnClickListener(null);comicLoading.setClickable(false);comicLoading.setText(previousPage==Integer.MAX_VALUE?"Открывается предыдущая глава…":"Загрузка страницы…");comicLoading.setVisibility(View.VISIBLE);}
         ReaderDiagnosticLog.event("COMIC_OPEN_START","token="+token+" chapter="+comic.chapter+" page="+previousPage);
         ReaderDiagnosticLog.event("COMIC_RESTORE","POSITION_LOADED chapter="+comic.chapter+
             " page="+previousPage+" scroll="+previousScroll+" token="+token);
@@ -488,12 +502,13 @@ public final class ComicReaderActivity extends NavigationActivity {
         web.setAlpha(1f);
         new Thread(() -> {
             try {
-                PreparedChapter ready=buildChapterHtml(chapter,mode,token,previousPage,previousScroll,previousFraction);
+                PreparedChapter ready=buildChapterHtml(chapter,mode,token,previousPage,previousScroll,previousFraction,hasPrev,hasNext,accent,surface);
                 runOnUiThread(() -> {if(token!=generation||isFinishing())return;
                     generations.put(token,ready.assets);
                     // Keep only the current and immediately previous generation.
                     for(Integer old:generations.keySet())if(old<token-1)generations.remove(old);
-                    synchronized(currentAssets){currentAssets.clear();currentAssets.addAll(ready.assets);}
+                    synchronized(currentAssets){currentAssets.clear();currentAssets.addAll(ready.assets);assetsChapter=comic.chapter;}
+                    if(previousPage==Integer.MAX_VALUE){comic.page=ready.assets.size()-1;comic.pendingChapterEnd=false;restoringIndex=comic.page;persist();}
                     updateChapterButton();
                     ReaderDiagnosticLog.event("COMIC_ASSETS_READY","token="+token+" count="+ready.assets.size());
                     web.loadDataWithBaseURL("https://comic.local/chapter/"+token+"/",ready.html,"text/html","UTF-8",null);
@@ -507,7 +522,7 @@ public final class ComicReaderActivity extends NavigationActivity {
         },"comic-open").start();
     }
 
-    private PreparedChapter buildChapterHtml(ComicLibrary.Chapter chapter,int mode,int token,int targetPage,int targetScroll,double targetFraction) throws Exception {
+    private PreparedChapter buildChapterHtml(ComicLibrary.Chapter chapter,int mode,int token,int targetPage,int targetScroll,double targetFraction,boolean hasPrev,boolean hasNext,int accent,int surface) throws Exception {
         ArrayList<PageAsset> assets="html".equals(chapter.type)
             ?prepareHtmlAssets(chapter):prepareImageAssets(chapter);
         if(assets.isEmpty())throw new java.io.IOException("Нет изображений");
@@ -518,7 +533,7 @@ public final class ComicReaderActivity extends NavigationActivity {
             PageAsset a=assets.get(i);
             if(a.localFile!=null||(mode!=0&&i<=target+2)||Math.abs(i-target)<=2)readImageBounds(a);
         }
-        return new PreparedChapter(renderCurrentAssets(assets,mode,token,target,targetScroll,targetFraction),assets);
+        return new PreparedChapter(renderCurrentAssets(assets,mode,token,target,targetScroll,targetFraction,hasPrev,hasNext,accent,surface),assets);
     }
     private void readImageBounds(PageAsset asset){
         if(asset.width>0&&asset.height>0)return;
@@ -576,7 +591,8 @@ public final class ComicReaderActivity extends NavigationActivity {
         }
         return pages;
     }
-    private String renderCurrentAssets(ArrayList<PageAsset> pages,int mode,int token,int targetPage,int targetScroll,double targetFraction){
+    private static String cssColor(int color){return String.format(Locale.ROOT,"#%06X",color&0xffffff);}
+    private String renderCurrentAssets(ArrayList<PageAsset> pages,int mode,int token,int targetPage,int targetScroll,double targetFraction,boolean hasPrev,boolean hasNext,int accent,int surface){
         StringBuilder html=new StringBuilder();
         html.append("<html><head><meta name='viewport' content='width=device-width, initial-scale=1, minimum-scale=1, maximum-scale=5, user-scalable=yes'>");
         int bg=getSharedPreferences("reader",0).getInt("bg",0xfff3e7d5);
@@ -628,7 +644,10 @@ public final class ComicReaderActivity extends NavigationActivity {
         html.append("var progressQueued=false;function queueComicProgress(){if(progressQueued)return;progressQueued=true;setTimeout(function(){progressQueued=false;comicProgress()},120)};");
         html.append("window.addEventListener('scroll',queueComicProgress,{passive:true});document.getElementById('pages').addEventListener('scroll',queueComicProgress,{passive:true});");
         html.append("window.addEventListener('touchstart',function(){window.__comicRestoreCancelled=true},{passive:true});");
-        html.append(ComicChapterPull.SCRIPT).append("installChapterPull(").append(mode).append(",").append(token).append(");");
+        html.append(ComicChapterPull.SCRIPT).append("installChapterPull(").append(mode).append(",").append(token)
+            .append(",").append(hasPrev).append(",").append(hasNext).append(",'").append(cssColor(accent)).append("','")
+            .append(cssColor(ReaderButtonColors.contrastingText(accent))).append("','").append(cssColor(surface)).append("','")
+            .append(cssColor(ReaderButtonColors.contrastingText(surface))).append("');");
         // Page swipes remain native; an ACTION_UP without movement toggles the floating chrome.
         html.append("restoreWhenReady(").append(targetScroll).append(",").append(targetPage).append(",")
             .append(String.format(Locale.ROOT,"%.6f",targetFraction)).append(",").append(token).append(");");

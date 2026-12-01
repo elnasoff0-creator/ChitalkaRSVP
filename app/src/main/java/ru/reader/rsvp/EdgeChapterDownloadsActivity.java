@@ -348,7 +348,7 @@ public final class EdgeChapterDownloadsActivity extends NavigationActivity {
             finalize.setContentDescription("Завершить сохранение без повторной озвучки");
             LinearLayout.LayoutParams fp=new LinearLayout.LayoutParams(-2,dp(38));fp.leftMargin=dp(6);
             finalize.setPadding(dp(8),0,dp(8),0);actions.addView(finalize,fp);
-            ImageView reload=actionIcon(R.drawable.ic_download_restore,"Перезагрузить главу",()->{});
+            ImageView reload=actionIcon(R.drawable.ic_log_refresh,"Перезагрузить главу",()->{});
             LinearLayout.LayoutParams rr=new LinearLayout.LayoutParams(dp(38),dp(38));rr.leftMargin=dp(8);actions.addView(reload,rr);
             ImageView delete=actionIcon(R.drawable.ic_download_action_trash,"Удалить главу",()->{});
             LinearLayout.LayoutParams dd=new LinearLayout.LayoutParams(dp(38),dp(38));dd.leftMargin=dp(8);actions.addView(delete,dd);

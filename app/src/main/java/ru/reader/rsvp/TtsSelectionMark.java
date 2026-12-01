@@ -7,7 +7,7 @@ final class TtsSelectionMark {
     private TtsSelectionMark(){}
     static ImageView view(Context context,boolean chosen){
         ImageView icon=new ImageView(context);
-        if(chosen)icon.setImageResource(R.drawable.ic_tts_selected_circle);
+        if(chosen){icon.setImageResource(R.drawable.ic_download_chapter_complete);icon.setColorFilter(UiColorScheme.accent(context));}
         else icon.setVisibility(View.INVISIBLE);
         icon.setContentDescription(chosen?"Выбрано":"");
         return icon;

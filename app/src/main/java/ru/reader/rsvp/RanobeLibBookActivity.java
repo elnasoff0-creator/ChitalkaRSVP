@@ -144,8 +144,8 @@ public final class RanobeLibBookActivity extends NavigationActivity {
         toggle.setOnClickListener(v->{if(expanded.contains(volume))expanded.remove(volume);else expanded.add(volume);redraw();});
         if(open){int limit=Math.min(list.size(),120);
             for(int i=0;i<limit;i++){RanobeLibApi.Chapter chapter=list.get(i);RanobeLibStorage.Job old=currentJobs.get(slug+"|"+chapter.key());
-                String state=old==null?"":("complete".equals(old.status)?" ✓":"running".equals(old.status)?" …":"failed".equals(old.status)?" !":"blocked".equals(old.status)?" ⛔":"");
-                TextView line=label(chapter.display()+state,13,false);line.setPadding(dp(5),dp(11),dp(5),dp(11));block.addView(line);
+                String state=old==null?"":("complete".equals(old.status)?"":"running".equals(old.status)?" …":"failed".equals(old.status)?" !":"blocked".equals(old.status)?" ⛔":"");
+                TextView line=label(chapter.display()+state,13,false);line.setPadding(dp(5),dp(11),dp(5),dp(11));if(old!=null&&"complete".equals(old.status)){SelectionMark.attach(line,UiColorScheme.success(this),false);line.setContentDescription(chapter.display()+". Готово");}block.addView(line);
                 line.setOnClickListener(v->confirm("Скачать главу?",chapter.fullTitle(),java.util.Collections.singletonList(chapter)));
             }
             if(list.size()>limit)block.addView(label("Остальные "+(list.size()-limit)+" глав доступны через выбор диапазона и скачивание тома.",12,false));
@@ -169,10 +169,10 @@ public final class RanobeLibBookActivity extends NavigationActivity {
                     }catch(Exception error){Toast.makeText(this,"Введите корректные номера главы",Toast.LENGTH_LONG).show();}
                 }).show();return;
         }
-        String[] names=new String[list.size()];boolean[] selection=new boolean[list.size()];
+        CharSequence[] names=new CharSequence[list.size()];boolean[] selection=new boolean[list.size()];
         for(int i=0;i<list.size();i++){RanobeLibApi.Chapter chapter=list.get(i);
             RanobeLibStorage.Job job=currentJobs.get(slug+"|"+chapter.key());
-            names[i]=chapter.display()+(job!=null&&"complete".equals(job.status)?" ✓":"");
+            names[i]=SelectionMark.completedLabel(this,chapter.display(),job!=null&&"complete".equals(job.status));
         }
         new SwipeDialogs.Builder(this).setTitle("Том "+volume+" · Выбор глав")
             .setMultiChoiceItems(names,selection,(dialog,position,checked)->selection[position]=checked)

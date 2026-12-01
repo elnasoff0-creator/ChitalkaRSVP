@@ -27,7 +27,7 @@ assert 'EdgeChapterArchive.deleteSavedBook' in delete
 assert 'BookImportManager.remove(c,job,false)' in delete
 assert 'LinkDownloadStore.remove' in delete
 assert 'MangaLibStorage.put' in delete
-for name in ('ic_download_archive','ic_download_restore','ic_download_archive_clear','ic_download_archive_delete','ic_edge_merge_chapter'):
+for name in ('ic_download_archive','ic_log_refresh','ic_download_archive_clear','ic_download_archive_delete','ic_edge_merge_chapter'):
     f=root/'app/src/main/res/drawable'/f'{name}.xml'
     e=ET.parse(f).getroot();a='{http://schemas.android.com/apk/res/android}'
     assert e.get(a+'width')=='24dp' and e.get(a+'height')=='24dp',name

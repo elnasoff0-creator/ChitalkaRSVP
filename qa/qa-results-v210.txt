@@ -1,0 +1,159 @@
+python3 qa/check_v203_contracts.py
+exit=0 elapsed=1.13s
+PASS: v203 retained XML, no retry resource, icon routing, comic ready/cancel wiring, web reset, prompt, version and clean README (structural)
+PASS: pet settings last reset action, common red trash and text, confirmation and existing death guard (structural)
+
+python3 qa/check_drawable_duplicates_200.py
+exit=0 elapsed=1.04s
+PASS: unique XML structures, drawable references, common trash, theme stroke, approved menu and link
+
+python3 qa/check_reader_ui_208.py
+exit=0 elapsed=2.56s
+Note: /tmp/tmp94nrxnuc/ru/reader/rsvp/ReaderUi208Test.java uses unchecked or unsafe operations.
+Note: Recompile with -Xlint:unchecked for details.
+PASS: 101 opacity inversions, legacy spacing, safe minimum, simulated multiline baseline geometry, blank/transparent ranges and fade (Android doubles)
+PASS: layout, menu-derived folders, help samples, font popup, first RGB option, transparency and highlight wiring (source)
+
+python3 qa/test_comic_first_frame_203.py
+exit=0 elapsed=1.07s
+PASS: actual restore JS waits for decode, acknowledges once, rejects cancelled or broken image (simulated DOM)
+
+bash qa/test_reader_and_comic_restore_191.sh
+exit=0 elapsed=2.14s
+PASS stable chapter IDs, fraction and fast-return routing
+PASS source integration: reading tab, position restoration, comic cancellation and logging
+
+bash qa/test_tts_scroll_controller_190.sh
+exit=0 elapsed=1.79s
+PASS: full follow animation, explicit retarget, epoch cancellation, manual scroll
+
+bash qa/test_tts_mapping_204.sh
+exit=0 elapsed=3.40s
+PASS: incremental mapping equals full alignment for prefixes, lookahead and reordered metadata
+PASS: coverage excludes separators and ignored words, distinguishes grouped ranges, validates new/legacy timing, repairs raw metadata, stages/commits pair and rolls back interrupted publication
+PASS: compound, repeated first word, one/many ranges, accents, punctuation, regex/context/ignore, map compatibility and legacy cache (JVM, JSON double)
+
+bash qa/test_reader_log_feature.sh
+exit=0 elapsed=4.21s
+PASS: local diagnostic log persists, redacts URLs, rotates, exports, clears
+PASS: settings, manifest, FileProvider, Edge event instrumentation, no READ_LOGS
+
+python3 qa/check_reader_settings_207.py
+exit=0 elapsed=3.21s
+PASS: 768 channel edits, 4096 HEX round trips, black/none distinction, validation and opacity
+PASS: actual RSVP migration, independence, preference reload, no-color and scale bounds (JVM preferences double)
+PASS: independent explicit panel/ordinary/primary/selection colors and standard inheritance (actual palette functions)
+PASS: common/mode layout, native dropdowns, four slots, independent RSVP/TTS, RGB callbacks/tint protection and Wi-Fi help wiring (source)
+
+python3 qa/check_performance_hotfix_204.py
+exit=1 elapsed=1.46s
+Traceback (most recent call last):
+  File "/mnt/data/build210/qa/check_performance_hotfix_204.py", line 32, in <module>
+    assert 'CURSOR SCROLL & COMIC GESTURES' in log
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError
+
+python3 qa/check_v190_contracts.py
+exit=0 elapsed=1.29s
+PASS: version 193, scrolling lifecycle, Android CSV SAF UI, SQLite migration, atomic import, CLEAN docs
+
+python3 qa/check_web_transfer_ui_193.py
+exit=0 elapsed=1.32s
+PASS: v193 toolbar, shared Wi-Fi download history, cancellation, help, SAF, browser IDs and CLEAN docs
+
+python3 qa/test_chteico_lifecycle_196.py
+exit=0 elapsed=2.82s
+Note: /tmp/tmp3_cnx147/android/content/SharedPreferences.java uses unchecked or unsafe operations.
+Note: Recompile with -Xlint:unchecked for details.
+PASS: actual store migration, mood boundaries, death, feeding guard, farewell and independent fishing choices
+PASS: independently gated developer shimmer toggle
+PASS: developer grave preview preserves all existing keys, restores true stage, allows feeding, clears on disable/reset, real death unchanged
+PASS: UI source wiring (not Android rendering)
+PASS: developer preview selector, grave drawable, live refresh, lifecycle UI still uses real stage (structural)
+
+python3 qa/check_comic_icons_210.py
+exit=0 elapsed=1.47s
+PASS: four bidirectional actual JS scenarios, edge, threshold, hint, haptic, missing chapter, short/fast/reversed/pinch/cancel/zoom, single firing (DOM doubles)
+PASS: 11 exact supplied XMLs, removed duplicate references, unified marks, chapter direction and restoration wiring
+
+python3 qa/check_cursor_comic_209.py
+exit=0 elapsed=2.52s
+PASS: actual cursor policy, 901 WPM values, pause migration and independent edits, deadlines
+PASS: shared controller, cursor toolbar and independent pauses, chapter generation guard, developer switch (source)
+
+python3 qa/check_release_version_208.py
+exit=0 elapsed=1.44s
+PASS: v1.11.210-beta accepted in both stages
+PASS: v1.11.210 accepted in both stages
+PASS: v1.11.209-beta rejected in both stages
+PASS: v1.11.204-beta-hotfix rejected in both stages
+PASS: v1.11.210-beta-hotfix rejected in both stages
+PASS: v1.11.2100-beta rejected in both stages
+PASS: manifest, README, log version and unchanged timing map format
+
+bash qa/check_java_syntax.sh
+exit=0 elapsed=1.81s
+PASS: parsed 258 Java files (syntax only, no Android type checks)
+
+After updating expected build label, additional tests and rerun:
+python3 qa/check_v201_contracts.py
+exit=0 elapsed=1.19s
+PASS: exact supplied sepia XML, XML parse, comic aspect-ratio, library menu, web marker, version
+
+python3 qa/check_v202_contracts.py
+exit=0 elapsed=1.31s
+PASS: v202 structural contracts; runtime not implied
+
+python3 qa/check_v204_contracts.py
+exit=0 elapsed=2.54s
+PASS: failed-current playlist detaches; failed ahead leaves current (JVM player double)
+PASS: v204 structural contracts
+
+python3 qa/check_timing_hotfix_204.py
+exit=0 elapsed=1.33s
+PASS: guarded targeted repair, cache scan accounting, lexical diagnostics, SAF manifest commit ordering (structural checks)
+
+python3 qa/check_performance_hotfix_204.py
+exit=0 elapsed=1.29s
+PASS: background batched logging and timing probes, indexed lookup, exclusive repair publication, audio-first gating, background index serialization (structural)
+
+python3 qa/test_tts_foreground_resume_203.py
+exit=0 elapsed=2.15s
+PASS: foreground direct jump, confirmed timing, normal follow, manual selection, stale epoch and unchanged position (extracted Java branch, viewport stub)
+
+bash qa/test_edge_priority.sh
+exit=0 elapsed=8.07s
+PASS: four bulk slots, reader and prefetch preemption, headroom, repair, cooldown and reduced rate after 429
+
+bash qa/test_edge_speech_files.sh
+exit=0 elapsed=1.06s
+PASS: four concurrent disk spools, valid publication, invalid rejection, cancellation cleanup
+PASS: complete MP3 accepted, partial not published, invalid MP3 rejected
+
+bash qa/test_edge_429_silent.sh
+exit=0 elapsed=1.08s
+PASS: Retry-After HTTP 429 cooldown; no foreground Toast
+
+bash qa/test_edge_transitions_183.sh
+exit=0 elapsed=1.38s
+PASS: parallel live MP3, immediate next audio, bounded stall, cancellation
+
+bash qa/test_edge_prefetch_planner.sh
+exit=0 elapsed=0.70s
+PASS: Quickify-inspired six-candidate limit, char budget, count limit
+
+bash qa/test_tts_dictionary_csv_190.sh
+exit=0 elapsed=1.17s
+PASS: CSV roundtrip, BOM, literal/regex, accent, formulas, notes, import modes, duplicates, error lines
+
+bash qa/test_reader_selection_navigation_185.sh
+exit=0 elapsed=1.07s
+PASS: v185 selection geometry, crossing, UTF-16, manual TTS seek and stale callbacks
+
+bash qa/test_word_boundary_refresh_186.sh
+exit=0 elapsed=0.80s
+PASS: WordBoundary refresh delay is bounded, prompt and audio-speed-aware
+
+python3 qa/check_v192_contracts.py
+exit=0 elapsed=0.88s
+PASS: v192 Web Transfer lifecycle, browser UI, SAF, tabs, TTS word settings, clean docs and XML
