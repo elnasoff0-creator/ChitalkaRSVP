@@ -42,7 +42,7 @@ final class TranslatedBookSession {
         }
         if(ranges.length()==0)throw new IOException("Нет текста для перевода");doc.outputSettings().prettyPrint(false);String markup=doc.outerHtml();BookLoader.Book loaded=BookLoader.htmlBook(markup,name);
         if(!loaded.text.equals(expected.toString()))throw new IOException("Структура перевода не совпала с индексом; исходник не изменён");
-        TranslationHttpClient.check(cancelled);JSONObject metadata=new JSONObject().put("source",book.uri).put("sourceHash",hash).put("provider",settings.provider).put("target",settings.target).put("ranges",ranges);write(out,markup);write(mapping,metadata);
+        TranslationHttpClient.check(cancelled);JSONObject metadata=new JSONObject().put("source",book.uri).put("sourceHash",hash).put("provider",settings.provider).put("target",settings.target).put("ranges",ranges);write(out,markup);write(mapping,metadata.toString());
         String uri=Uri.fromFile(out).toString();BookTitleStore.renameText(c,uri,name);return new Result(uri,ReadingWordMap.parse(loaded.text).atCharacter(map(ranges,character,false)));
     }
 }

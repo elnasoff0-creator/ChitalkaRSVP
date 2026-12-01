@@ -1,0 +1,12 @@
+PASS: negative control reproduces ambiguous ClipboardManager and JSONObject/String mismatch
+PASS: corrected expressions compile with Java 17 language/API target (isolated API doubles)
+PASS: parsed 279 Java files (syntax only, no Android type checks)
+PASS: translation keys, UTF-16 boundaries, glossary, selection visibility/order, adaptive and legacy grouping, candidate windows
+PASS: v213 routes, no ML Kit, menu, common translation, live/bulk Edge layout, XML (static only)
+PASS: v1.11.213-beta accepted in both stages
+PASS: v1.11.213 accepted in both stages
+PASS: v1.11.212-beta rejected in both stages
+PASS: v1.11.204-beta-hotfix rejected in both stages
+PASS: v1.11.213-beta-hotfix rejected in both stages
+PASS: v1.11.2130-beta rejected in both stages
+PASS: manifest, README, log version and unchanged timing map format
