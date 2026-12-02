@@ -31,7 +31,7 @@ final class UiNavigationSheet {
         final Dialog dialog;
         final LinearLayout content;
         Sheet(Dialog dialog,LinearLayout content){this.dialog=dialog;this.content=content;}
-        boolean fromTop,compact;
+        boolean fromTop;
         void show(){Window window=dialog.getWindow();if(window==null)return;
             window.setWindowAnimations(fromTop?R.style.ChitalkaSheetTop:R.style.ChitalkaSheetBottom);
             if(content instanceof SheetDragLayout)((SheetDragLayout)content).attach(dialog,fromTop);
@@ -42,7 +42,6 @@ final class UiNavigationSheet {
             p.width=ViewGroup.LayoutParams.MATCH_PARENT;
             p.height=ViewGroup.LayoutParams.WRAP_CONTENT;
             p.dimAmount=.38f;
-            if(compact){p.gravity|=Gravity.RIGHT;p.width=CompactActionMenu.width(content.getContext(),CompactActionMenu.available(((Activity)content.getContext()).getWindow().getDecorView()));p.x=dp((Activity)content.getContext(),8);p.y=dp((Activity)content.getContext(),8);p.dimAmount=CompactActionMenu.DIM;}
             window.setAttributes(p);
             dialog.show(); // Do not recenter or resize after the opening animation starts.
         }
@@ -156,23 +155,24 @@ final class UiNavigationSheet {
         sh.show();
     }
     /** Icon actions share the exact same stable top sheet as the reading-mode picker. */
-    static void showActions(Activity a,String heading,String[] names,int[] icons,IndexChoice choice){
+    static void showActions(Activity a,View anchor,String heading,String[] names,int[] icons,IndexChoice choice){
         if(names.length!=icons.length)throw new IllegalArgumentException("Action icons mismatch");
-        Sheet sh=sheet(a,heading);sh.fromTop=true;sh.compact=true;
         int ink=UiColorScheme.foreground(a),neutral=UiColorScheme.neutral(a);
-        sh.content.setPadding(dp(a,8),dp(a,7),dp(a,8),dp(a,8));sh.content.setBackground(shape(a,UiColorScheme.background(a),CompactActionMenu.RADIUS));
-        TextView header=(TextView)sh.content.getChildAt(1);header.setTextSize(CompactActionMenu.HEADING);LinearLayout.LayoutParams hp=new LinearLayout.LayoutParams(-1,-2);hp.setMargins(dp(a,6),dp(a,6),dp(a,6),dp(a,6));header.setLayoutParams(hp);
+        SheetDragLayout card=new SheetDragLayout(a);card.setPadding(dp(a,8),dp(a,7),dp(a,8),dp(a,8));card.setBackground(shape(a,UiColorScheme.background(a),CompactActionMenu.RADIUS));
+        View handle=new View(a);handle.setBackground(shape(a,UiColorScheme.blend(neutral,ink,.2f),4));LinearLayout.LayoutParams handleLp=new LinearLayout.LayoutParams(dp(a,34),dp(a,4));handleLp.gravity=Gravity.CENTER_HORIZONTAL;card.addView(handle,handleLp);
+        TextView header=label(a,heading,CompactActionMenu.HEADING,ink);header.setTypeface(Typeface.DEFAULT,Typeface.BOLD);LinearLayout.LayoutParams hp=new LinearLayout.LayoutParams(-1,-2);hp.setMargins(dp(a,6),dp(a,6),dp(a,6),dp(a,6));card.addView(header,hp);
         LinearLayout rows=new LinearLayout(a);rows.setOrientation(LinearLayout.VERTICAL);
+        ScrollView scroll=CompactActionMenu.scroll(a,rows);card.addView(scroll,new LinearLayout.LayoutParams(-1,0));
+        AnchoredActionDialog dialog=new AnchoredActionDialog(a,anchor,card,scroll,rows);handle.setOnClickListener(v->dialog.dismiss());
         for(int i=0;i<names.length;i++){
             int option=i;LinearLayout row=new LinearLayout(a);row.setGravity(Gravity.CENTER_VERTICAL);row.setMinimumHeight(dp(a,CompactActionMenu.ROW));
             row.setPadding(dp(a,10),dp(a,7),dp(a,10),dp(a,7));row.setBackground(shape(a,neutral,10));
             LinearLayout.LayoutParams rp=new LinearLayout.LayoutParams(-1,-2);rp.bottomMargin=dp(a,CompactActionMenu.GAP);rows.addView(row,rp);
             ImageView image=new ImageView(a);image.setImageResource(icons[i]);image.setColorFilter(ink);row.addView(image,new LinearLayout.LayoutParams(dp(a,CompactActionMenu.ICON),dp(a,CompactActionMenu.ICON)));
             TextView text=label(a,names[i],CompactActionMenu.TEXT,ink);text.setPadding(dp(a,10),0,0,0);row.addView(text,new LinearLayout.LayoutParams(0,-2,1));
-            row.setContentDescription(names[i]);row.setOnClickListener(v->{sh.dialog.dismiss();choice.onSelect(option);});
+            row.setContentDescription(names[i]);row.setOnClickListener(v->dialog.closeThen(()->choice.onSelect(option)));
         }
-        android.graphics.Rect available=CompactActionMenu.available(a.getWindow().getDecorView());int width=CompactActionMenu.width(a,available);int height=CompactActionMenu.listHeight(a,available,rows,width-dp(a,16),dp(a,64));
-        sh.content.addView(CompactActionMenu.scroll(a,rows),new LinearLayout.LayoutParams(-1,height));sh.show();
+        dialog.show();
     }
     static void showCursorScrollModes(Activity a,int current,IndexChoice choice){
         Sheet sh=sheet(a,"Режим прокрутки");

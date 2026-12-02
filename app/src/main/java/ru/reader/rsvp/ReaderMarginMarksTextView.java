@@ -38,7 +38,44 @@ final class ReaderMarginMarksTextView extends ReaderHighlightTextView {
         if(bookmarkIcon!=null)bookmarkIcon.setTint(color);
         invalidate();
     }
+    private int[] insertOffsets=new int[0],insertHeights=new int[0];
+    private InlineLineGeometry.Map inlineMap;
+    private int sourceHeight;
+    void setInlineReservations(int[] offsets,int[] heights){
+        if(java.util.Arrays.equals(insertOffsets,offsets)&&java.util.Arrays.equals(insertHeights,heights))return;
+        insertOffsets=offsets;insertHeights=heights;forceLayout();
+    }
+    int inlineShift(int line){return inlineMap==null?0:inlineMap.before(line);}
+    int inlineSourceY(int y){return inlineMap==null?y:inlineMap.sourceY(y);}
+    @Override protected void onMeasure(int w,int h){
+        super.onMeasure(w,h);sourceHeight=getMeasuredHeight();inlineMap=null;
+        Layout layout=getLayout();if(insertOffsets.length==0||layout==null||getText().length()==0)return;
+        int count=layout.getLineCount();if(count==0)return;
+        int[] bottoms=new int[count],gaps=new int[count];
+        for(int i=0;i<count;i++)bottoms[i]=layout.getLineBottom(i);
+        for(int i=0;i<insertOffsets.length;i++)gaps[layout.getLineForOffset(Math.max(0,Math.min(getText().length()-1,insertOffsets[i])))]+=Math.max(0,insertHeights[i]);
+        inlineMap=new InlineLineGeometry.Map(bottoms,gaps);
+        setMeasuredDimension(getMeasuredWidth(),sourceHeight+inlineMap.total());
+    }
     @Override protected void onDraw(Canvas canvas){
+        InlineLineGeometry.Map map=inlineMap;
+        if(map==null||map.total()==0){drawSource(canvas);return;}
+        int start=0,shift=0,padding=getTotalPaddingTop();
+        for(int i=0;i<map.gaps.length;i++){
+            if(map.gaps[i]<=0)continue;
+            int end=padding+map.bottoms[i];drawSection(canvas,start,end,shift);
+            start=end;shift=map.before(i+1);
+        }
+        drawSection(canvas,start,sourceHeight,shift);
+    }
+    private void drawSection(Canvas canvas,int start,int end,int shift){
+        if(end<=start)return;int save=canvas.save();
+        if(canvas.clipRect(0,start+shift,getWidth(),end+shift)){
+            canvas.translate(0,shift);drawSource(canvas);
+        }
+        canvas.restoreToCount(save);
+    }
+    private void drawSource(Canvas canvas){
         super.onDraw(canvas);
         if((notes.length==0&&bookmarks.length==0)||getLayout()==null)return;
         Layout layout=getLayout();

@@ -11,7 +11,7 @@ import android.widget.LinearLayout;
  * Clicks and text controls stay responsive; a scrolling child gets first refusal. */
 public final class SheetDragLayout extends LinearLayout {
     private Dialog dialog;
-    private boolean fromTop;
+    private boolean fromTop,anchored;
     private float startX,startY;
     private boolean intercepting;
     private float movement;
@@ -23,7 +23,8 @@ public final class SheetDragLayout extends LinearLayout {
         density=context.getResources().getDisplayMetrics().density;
         setOrientation(VERTICAL);
     }
-    public void attach(Dialog dialog,boolean fromTop){this.dialog=dialog;this.fromTop=fromTop;}
+    public void attach(Dialog dialog,boolean fromTop){this.dialog=dialog;this.fromTop=fromTop;anchored=false;}
+    void attachAnchored(Dialog dialog,boolean fromTop){this.dialog=dialog;this.fromTop=fromTop;anchored=true;}
 
     @Override public boolean onInterceptTouchEvent(MotionEvent event){
         switch(event.getActionMasked()){
@@ -36,7 +37,7 @@ public final class SheetDragLayout extends LinearLayout {
                 float dx=event.getRawX()-startX;
                 if(dialog!=null&&((fromTop&&dy<0)||(!fromTop&&dy>0))
                         &&Math.abs(dy)>density*24&&Math.abs(dy)>Math.abs(dx)*1.35f
-                        &&!scrollableUnderFinger(this,fromTop?1:-1,startX,startY)){
+                        &&!scrollableUnderFinger(this,fromTop?1:-1,startX,startY,anchored)){
                     intercepting=true;
                     return true;
                 }
@@ -46,12 +47,13 @@ public final class SheetDragLayout extends LinearLayout {
     }
     private void moveWindow(float distance){
         if(dialog==null||dialog.getWindow()==null)return;
-        View decor=dialog.getWindow().getDecorView();
+        View decor=anchored?this:dialog.getWindow().getDecorView();
         decor.animate().cancel();decor.setTranslationY(distance);
     }
     private void settle(boolean dismiss){
         if(dialog==null||dialog.getWindow()==null)return;
-        View decor=dialog.getWindow().getDecorView();
+        View decor=anchored?this:dialog.getWindow().getDecorView();
+        if(dismiss&&anchored){dialog.dismiss();return;}
         if(dismiss){
             float target=(fromTop?-1f:1f)*Math.max(decor.getHeight(),density*200);
             decor.animate().translationY(target).setDuration(155).withEndAction(()->{
@@ -80,16 +82,17 @@ public final class SheetDragLayout extends LinearLayout {
     }
     /** Only the scrollable child actually touched may block a swipe-to-dismiss.
      * A chapter list must not disable swipes started on the header/drag handle. */
-    private static boolean scrollableUnderFinger(View v,int direction,float rawX,float rawY){
+    private static boolean scrollableUnderFinger(View v,int direction,float rawX,float rawY,boolean anchored){
         if(v.getVisibility()!=View.VISIBLE)return false;
         int[] location=new int[2];
         v.getLocationOnScreen(location);
         if(rawX<location[0]||rawX>=location[0]+v.getWidth()
                 ||rawY<location[1]||rawY>=location[1]+v.getHeight())return false;
+        if(anchored&&v instanceof android.widget.ScrollView)return true;
         if(v instanceof ViewGroup){
             ViewGroup group=(ViewGroup)v;
             for(int i=group.getChildCount()-1;i>=0;i--)
-                if(scrollableUnderFinger(group.getChildAt(i),direction,rawX,rawY))return true;
+                if(scrollableUnderFinger(group.getChildAt(i),direction,rawX,rawY,anchored))return true;
         }
         return v.canScrollVertically(direction);
     }

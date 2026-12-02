@@ -558,8 +558,8 @@ public class ReaderActivity extends NavigationActivity {
         // The numeric WPM control belongs to the lower floating overlay, not the packed toolbar.
         LinearLayout.LayoutParams settingsLp=new LinearLayout.LayoutParams(dp(44),dp(44));settingsLp.leftMargin=dp(5);
         ImageButton overflowMenu=icon(R.drawable.ic_more_vertical,v->{
-            if(liveTranslation!=null){liveMenu();return;}if(translationOpening)return;
-            ReaderSheets.overflow(this,mode==TTS,WebPageImporter.temporary(this,docUri),which->{if(WebPageImporter.temporary(this,docUri)&&which==(mode==TTS?7:6)){saveWebLocal(false);return;}if(which==0)showNotes();
+            if(liveTranslation!=null){liveMenu(v);return;}if(translationOpening)return;
+            ReaderSheets.overflow(this,v,mode==TTS,WebPageImporter.temporary(this,docUri),which->{if(WebPageImporter.temporary(this,docUri)&&which==(mode==TTS?7:6)){saveWebLocal(false);return;}if(which==0)showNotes();
                     else if(which==1)showBookmarks();
                     else if(which==2)showQuotes();
                     else if(mode==TTS&&which==3)chooseTtsVoice();
@@ -810,6 +810,8 @@ public class ReaderActivity extends NavigationActivity {
                 if(!canceled&&sceneRoot!=null)sceneRoot.post(()->{if(selectionFrom>=0)showSelectionMenu();});
             }
             public int handleColor(){return UiColorScheme.accent(ReaderActivity.this);}
+            public View magnifiedContent(){return textList;}
+            public int magnifierBackground(){return bg;}
         });
         sceneRoot.addView(selectionHandles,new FrameLayout.LayoutParams(-1,-1));
         speedPanel=null;
@@ -831,7 +833,7 @@ public class ReaderActivity extends NavigationActivity {
         int row=holder.getBindingAdapterPosition()-1;
         if(row<0||chunks==null||row>=chunks.size()||holder.value==null)return -1;
         android.text.Layout layout=holder.value.getLayout();if(layout==null)return -1;
-        int line=layout.getLineForVertical(Math.max(0,(int)y-holder.value.getTotalPaddingTop()));
+        int line=ReaderInlineFrame.lineForY(holder.value,layout,(int)y-holder.value.getTotalPaddingTop());
         int offset=layout.getOffsetForHorizontal(line,Math.max(0,x-holder.value.getTotalPaddingLeft()));
         return map.atCharacter(chunks.get(row).startChar+offset);
     }
@@ -951,7 +953,7 @@ public class ReaderActivity extends NavigationActivity {
         int row=holder.getBindingAdapterPosition()-1;
         if(row<0||chunks==null||row>=chunks.size()||holder.value==null)return -1;
         android.text.Layout layout=holder.value.getLayout();if(layout==null)return -1;
-        int line=layout.getLineForVertical(Math.max(0,(int)y-holder.value.getTotalPaddingTop()));
+        int line=ReaderInlineFrame.lineForY(holder.value,layout,(int)y-holder.value.getTotalPaddingTop());
         int offset=layout.getOffsetForHorizontal(line,Math.max(0,x-holder.value.getTotalPaddingLeft()));
         return Math.max(chunks.get(row).startChar,
             Math.min(chunks.get(row).endChar,chunks.get(row).startChar+offset));
@@ -1076,15 +1078,16 @@ public class ReaderActivity extends NavigationActivity {
         RecyclerView.ViewHolder raw=textList.findViewHolderForAdapterPosition(changedRow);if(!(raw instanceof ChunkAdapter.Holder))return;
         TextView value=((ChunkAdapter.Holder)raw).value;if(value==null||value.getLayout()==null)return;
         android.text.Layout old=value.getLayout();android.graphics.Rect rect=new android.graphics.Rect(0,0,value.getWidth(),value.getHeight());textList.offsetDescendantRectToMyCoords(value,rect);
-        int line=old.getLineForVertical(Math.max(0,dp(100)-rect.top-value.getTotalPaddingTop()));
-        int offset=old.getLineStart(line),y=rect.top+value.getTotalPaddingTop()+old.getLineBaseline(line);final long epoch=viewportNavigationEpoch;final RecyclerView view=textList;
+        int line=ReaderInlineFrame.lineForY(value,old,dp(100)-rect.top-value.getTotalPaddingTop());
+        int offset=old.getLineStart(line),y=rect.top+value.getTotalPaddingTop()+old.getLineBaseline(line)+ReaderInlineFrame.shift(value,line);final long epoch=viewportNavigationEpoch;final RecyclerView view=textList;
         view.getViewTreeObserver().addOnPreDrawListener(new ViewTreeObserver.OnPreDrawListener(){public boolean onPreDraw(){
             if(view.getViewTreeObserver().isAlive())view.getViewTreeObserver().removeOnPreDrawListener(this);
             if(view!=textList||epoch!=viewportNavigationEpoch||userScrolling||view.getAdapter()!=chunkAdapter)return true;
             RecyclerView.ViewHolder now=view.findViewHolderForAdapterPosition(changedRow);if(!(now instanceof ChunkAdapter.Holder))return true;
             TextView next=((ChunkAdapter.Holder)now).value;if(next==null||next.getLayout()==null)return true;
             android.graphics.Rect r=new android.graphics.Rect(0,0,next.getWidth(),next.getHeight());view.offsetDescendantRectToMyCoords(next,r);
-            int yy=r.top+next.getTotalPaddingTop()+next.getLayout().getLineBaseline(next.getLayout().getLineForOffset(Math.min(next.length(),offset)));
+            int nextLine=next.getLayout().getLineForOffset(Math.min(next.length(),offset));
+            int yy=r.top+next.getTotalPaddingTop()+next.getLayout().getLineBaseline(nextLine)+ReaderInlineFrame.shift(next,nextLine);
             if(yy!=y)view.scrollBy(0,yy-y);return true;
         }});
     }
@@ -1130,14 +1133,16 @@ public class ReaderActivity extends NavigationActivity {
         if(contentsAction!=null){contentsAction.setVisibility(View.VISIBLE);contentsAction.setOnClickListener(v->showTranslationMenu());}
         if(textList!=null)textList.setVisibility(View.VISIBLE);
     }
-    private void liveMenu(){ReaderLiveTranslation live=liveTranslation;if(live==null)return;
-        java.util.ArrayList<String> labels=new java.util.ArrayList<>();java.util.ArrayList<Runnable> actions=new java.util.ArrayList<>();
-        labels.add("Читать оригинал");actions.add(live::back);
-        if(live.ready()){labels.add("Открыть готовую главу");actions.add(()->live.openReady(live.readingMode));}
-        if(live.failed()){labels.add("Продолжить перевод");actions.add(live::start);}
-        labels.add("Настройки переводчика");actions.add(()->startActivity(new Intent(this,TranslationSettingsActivity.class)));
-        labels.add("Настройки чтения");actions.add(this::settings);
-        new SwipeDialogs.Builder(this).setTitle("Перевод · "+live.settings.label()).setItems(labels.toArray(new String[0]),(d,w)->actions.get(w).run()).show();
+    private void liveMenu(){liveMenu(toolbarBookName);}
+    private void liveMenu(View anchor){ReaderLiveTranslation live=liveTranslation;if(live==null||anchor==null)return;
+        java.util.ArrayList<String> labels=new java.util.ArrayList<>();java.util.ArrayList<Runnable> actions=new java.util.ArrayList<>();java.util.ArrayList<Integer> icons=new java.util.ArrayList<>();
+        labels.add("Читать оригинал");actions.add(live::back);icons.add(R.drawable.ic_book);
+        if(live.ready()){labels.add("Открыть готовую главу");actions.add(()->live.openReady(live.readingMode));icons.add(R.drawable.ic_book);}
+        if(live.failed()){labels.add("Продолжить перевод");actions.add(live::start);icons.add(R.drawable.ic_translate);}
+        labels.add("Настройки переводчика");actions.add(()->startActivity(new Intent(this,TranslationSettingsActivity.class)));icons.add(R.drawable.ic_translate);
+        labels.add("Настройки чтения");actions.add(this::settings);icons.add(R.drawable.ic_book);
+        int[] symbols=new int[icons.size()];for(int i=0;i<symbols.length;i++)symbols[i]=icons.get(i);
+        UiNavigationSheet.showActions(this,anchor,"Перевод · "+live.settings.label(),labels.toArray(new String[0]),symbols,w->actions.get(w).run());
     }
     void leaveLiveTranslation(ReaderLiveTranslation live,int at){if(!isLiveTranslation(live))return;
         live.persistPosition();live.stop();liveTranslation=null;
@@ -1318,7 +1323,7 @@ public class ReaderActivity extends NavigationActivity {
         if(row<0||chunks==null||row>=chunks.size())return found;
         BookChunkIndex.Chunk chunk=chunks.get(row);
         android.text.Layout layout=holder.value.getLayout();
-        int tapped=layout.getLineForVertical(Math.max(0,(int)localY-holder.value.getTotalPaddingTop()));
+        int tapped=ReaderInlineFrame.lineForY(holder.value,layout,(int)localY-holder.value.getTotalPaddingTop());
         for(ReaderAnnotationsStore.Annotation note:annotations){
             if(note.note==null||note.note.isEmpty()||note.toWord<=0)continue;
             int absolute=map.ends[map.clamp(note.toWord-1)];
@@ -1334,7 +1339,7 @@ public class ReaderActivity extends NavigationActivity {
         int row=holder.getBindingAdapterPosition()-1;
         if(row<0||chunks==null||row>=chunks.size())return found;
         BookChunkIndex.Chunk chunk=chunks.get(row);android.text.Layout layout=holder.value.getLayout();
-        int line=layout.getLineForVertical(Math.max(0,(int)localY-holder.value.getTotalPaddingTop()));
+        int line=ReaderInlineFrame.lineForY(holder.value,layout,(int)localY-holder.value.getTotalPaddingTop());
         for(ReaderBookmarks.Item mark:bookmarkItems){
             if(mark.word<0||mark.word>=map.size())continue;
             int anchor=map.starts[mark.word];
@@ -2259,7 +2264,7 @@ public class ReaderActivity extends NavigationActivity {
         android.text.Layout lines=value.getLayout();
         int offset=Math.max(0,Math.min(value.length(),map.starts[target]-chunks.get(chunk).startChar));
         int line=lines.getLineForOffset(offset);
-        int lineY=((ChunkAdapter.Holder)holder).inlineFrame.getTop()+value.getTop()+value.getTotalPaddingTop()+lines.getLineTop(line);
+        int lineY=((ChunkAdapter.Holder)holder).inlineFrame.getTop()+value.getTop()+value.getTotalPaddingTop()+lines.getLineTop(line)+ReaderInlineFrame.shift(value,line);
         int top=holder.itemView.getTop()+lineY;
         int delta=top-dp(108);
         if(Math.abs(delta)>dp(2)){
@@ -2286,7 +2291,7 @@ public class ReaderActivity extends NavigationActivity {
         if(h instanceof ChunkAdapter.Holder){
             TextView v=((ChunkAdapter.Holder)h).value;
             if(v!=null&&v.getLayout()!=null){
-                int offset=v.getLayout().getLineForVertical(Math.max(0,dp(98)-h.itemView.getTop()-((ChunkAdapter.Holder)h).inlineFrame.getTop()-v.getTop()-v.getTotalPaddingTop()));
+                int offset=ReaderInlineFrame.lineForY(v,v.getLayout(),dp(98)-h.itemView.getTop()-((ChunkAdapter.Holder)h).inlineFrame.getTop()-v.getTop()-v.getTotalPaddingTop());
                 word=map.atCharacter(chunks.get(row).startChar+v.getLayout().getLineStart(offset));
             }
         }

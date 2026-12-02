@@ -49,7 +49,7 @@ public class SettingsActivity extends NavigationActivity {
         if(getIntent().getBooleanExtra("rsvp_tab",false)) currentTab=1;
         if(getIntent().getBooleanExtra("chteico_tab",false)) currentTab=4;
         if(getIntent().getBooleanExtra("download_folders",false)){
-            currentTab=0;sectionScroll[0]=1000000; // reveal the existing SAF-pickers at the end of General
+            currentTab=3; revealDownloadFolders=true; // scroll to the relocated SAF section
         }
         if(state!=null){
             currentTab=state.getInt("active_settings_tab",currentTab);
@@ -166,7 +166,9 @@ public class SettingsActivity extends NavigationActivity {
         shownTab=currentTab;
         final int position=Math.max(0,sectionScroll[currentTab]);
         final ScrollView restoredScroll=settingsScroll;
-        restoredScroll.post(()->{if(settingsScroll==restoredScroll)restoredScroll.scrollTo(0,position);});
+        restoredScroll.post(()->{if(settingsScroll==restoredScroll){
+            if(revealDownloadFolders&&currentTab==3&&downloadFoldersAnchor!=null){revealDownloadFolders=false;restoredScroll.scrollTo(0,downloadFoldersAnchor.getTop());}
+            else restoredScroll.scrollTo(0,position);}});
         if(currentTab==1){drawRsvpSettings();return;}
         if(currentTab==2){drawAudioSettings();return;}
         if(currentTab==3){drawOnlineSettings();return;}
@@ -183,9 +185,6 @@ public class SettingsActivity extends NavigationActivity {
         drawUiColorScheme();
         buttonPalette(false);
         buttonPalette(true);
-        // All SAF destinations and maintenance actions live at the very bottom
-        // of General; selected persisted tree URIs are not changed.
-        drawDownloadFoldersSection();
         // Diagnostics are accessible only from the developer drawer.
     }
     /** Shared typography controls now belong exclusively to the Reading tab. */
@@ -1088,6 +1087,8 @@ public class SettingsActivity extends NavigationActivity {
         LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2);lp.setMargins(0,dp(3),0,dp(3));list.addView(row,lp);
         String error=DownloadFolderPicker.lastIssue(this,key);if(!error.isEmpty())list.addView(text("Ошибка "+name+": "+error,12,false));
     }
+    private View downloadFoldersAnchor;
+    private boolean revealDownloadFolders;
     private void drawDownloadFoldersSection(){
         gap(12);
         View separator=new View(this);
@@ -1095,6 +1096,7 @@ public class SettingsActivity extends NavigationActivity {
         list.addView(separator,new LinearLayout.LayoutParams(-1,dp(1)));
         gap(5);
         header("Папки загрузок");
+        downloadFoldersAnchor=list.getChildAt(list.getChildCount()-1);
         addDownloadFolder("reading",DownloadFolderPicker.BOOK_REQUEST,DownloadFolderPicker.BOOK);
         addDownloadFolder("comic",DownloadFolderPicker.MANGA_REQUEST,DownloadFolderPicker.MANGA);
         addDownloadFolder("audio",DownloadFolderPicker.AUDIO_REQUEST,DownloadFolderPicker.AUDIO);
@@ -1191,6 +1193,7 @@ public class SettingsActivity extends NavigationActivity {
                 .setNegativeButton("Отмена",null).show();
         }));
         settingSwitch("Уведомлять о завершении передачи",WebTransferPrefs.NOTIFY,true);
+        drawDownloadFoldersSection();
         gap(14);
         header("Версия и обновления");
         TextView installed=text("Установлена: v"+installedVersion()+" (сборка "+installedCode()+")",14,false);

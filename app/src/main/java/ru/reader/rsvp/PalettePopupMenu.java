@@ -25,7 +25,7 @@ final class PalettePopupMenu extends PopupMenu {
     private final View anchor;
     private Menu delegated;
     private int nextAutoId=2000000;
-    private Dialog surface;
+    private AnchoredActionDialog surface;
     private OnDismissListener dismissListener;
     @Override public void setOnDismissListener(OnDismissListener listener){dismissListener=listener;}
     private boolean downloadIcons;
@@ -117,24 +117,14 @@ final class PalettePopupMenu extends PopupMenu {
             states.addState(new int[]{},CompactActionMenu.background(context,UiColorScheme.blend(bg,fg,.045f),10));
             entry.setBackground(states);
             entry.setOnClickListener(v->{
-                if(surface!=null)surface.dismiss();
-                menu.performIdentifierAction(item.getItemId(),0);
+                if(surface!=null)surface.closeThen(()->menu.performIdentifierAction(item.getItemId(),0));
             });
             LinearLayout.LayoutParams rowLp=new LinearLayout.LayoutParams(-1,-2);rowLp.bottomMargin=dp(CompactActionMenu.GAP);actions.addView(entry,rowLp);
         }
-        android.graphics.Rect frame=CompactActionMenu.available(anchor);int width=CompactActionMenu.width(context,frame);
-        int listHeight=CompactActionMenu.listHeight(context,frame,actions,width-dp(16),dp(28));
         SheetDragLayout card=new SheetDragLayout(context);card.setBackground(rounded);card.setPadding(dp(8),dp(7),dp(8),dp(8));
         View handle=new View(context);handle.setBackground(CompactActionMenu.background(context,edge,4));LinearLayout.LayoutParams hp=new LinearLayout.LayoutParams(dp(34),dp(4));hp.gravity=Gravity.CENTER_HORIZONTAL;hp.bottomMargin=dp(6);card.addView(handle,hp);
-        ScrollView scroll=CompactActionMenu.scroll(context,actions);card.addView(scroll,new LinearLayout.LayoutParams(-1,listHeight));
-        int height=listHeight+dp(25);int[] location=new int[2];anchor.getLocationOnScreen(location);
-        int x=Math.max(frame.left+dp(8),Math.min(location[0]+anchor.getWidth()-width,frame.right-width-dp(8)));
-        int below=frame.bottom-location[1]-anchor.getHeight(),above=location[1]-frame.top;
-        boolean fromTop=below>=height||below>=above;
-        int y=fromTop?location[1]+anchor.getHeight():location[1]-height;y=Math.max(frame.top+dp(4),Math.min(y,frame.bottom-height-dp(4)));
-        Dialog dialog=new Dialog(context);dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);surface=dialog;dialog.setContentView(card);dialog.setCanceledOnTouchOutside(true);card.attach(dialog,fromTop);handle.setOnClickListener(v->dialog.dismiss());
-        Window window=dialog.getWindow();if(window==null){surface=null;return;}window.setBackgroundDrawableResource(android.R.color.transparent);window.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);window.setWindowAnimations(fromTop?R.style.ChitalkaSheetTop:R.style.ChitalkaSheetBottom);
-        WindowManager.LayoutParams p=window.getAttributes();p.gravity=Gravity.TOP|Gravity.LEFT;p.x=x-frame.left;p.y=y-frame.top;p.width=width;p.height=android.view.ViewGroup.LayoutParams.WRAP_CONTENT;p.dimAmount=CompactActionMenu.DIM;window.setAttributes(p);
+        ScrollView scroll=CompactActionMenu.scroll(context,actions);card.addView(scroll,new LinearLayout.LayoutParams(-1,0));
+        AnchoredActionDialog dialog=new AnchoredActionDialog(context,anchor,card,scroll,actions);surface=dialog;handle.setOnClickListener(v->dialog.dismiss());
         dialog.setOnDismissListener(d->{if(surface==dialog)surface=null;if(dismissListener!=null)dismissListener.onDismiss(this);});dialog.show();
     }
     @Override public void dismiss(){if(surface!=null){surface.dismiss();surface=null;}else super.dismiss();}

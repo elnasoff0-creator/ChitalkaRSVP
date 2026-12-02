@@ -28,7 +28,7 @@ final class WebTransferUploadManager {
     static synchronized Outcome commit(Context context,File temp,String requestedName,String onCollision)throws Exception {
         String name=sanitize(requestedName),kind=category(name);
         if(!temp.isFile()||temp.length()<=0||temp.length()>MAX_BYTES)throw new IOException("Недопустимый размер файла");
-        if(!DownloadFolderPicker.available(context,kind))throw new IOException("Выберите доступную папку «"+DownloadFolderPicker.label(kind)+"» в Настройки → Общие → Папки загрузок");
+        if(!DownloadFolderPicker.available(context,kind))throw new IOException("Выберите доступную папку «"+DownloadFolderPicker.label(kind)+"» в Настройки → Онлайн → Wi-Fi облако → Папки загрузок");
         DocumentFile root=DocumentFile.fromTreeUri(context,DownloadFolderPicker.selected(context,kind));
         if(root==null||!root.canWrite())throw new IOException("Нет доступа к SAF-папке");
         DocumentFile folder=SafeDownloadTransfer.directory(root,DownloadFolderPicker.BOOK.equals(kind)?"ImportedBooks":"WebTransfer");

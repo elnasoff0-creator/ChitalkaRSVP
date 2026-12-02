@@ -13,11 +13,11 @@ assert 'TranslationLinks.recordVariant' in r and 'TranslationLinks.migrateLibrar
 assert 'records.remove(u)' in links and 'sourceAvailable(c,e.source)' in links and 'translation_library_backup_v214' in links
 assert 'persistForTranslation' in read('TranslatedBookSession') and 'TranslationLinks.entry(ctx,uri)' in read('CoverLoader') and 'TranslationLinks.canonical' in read('CoverImageLoader')
 assert 'TranslationProtocol.key' in read('TranslationManager') and 'Partial partial' in read('TranslationManager')
-assert 'CompactActionMenu.scroll' in sheet and 'CompactActionMenu.scroll' in menu and 'card.attach(dialog,fromTop)' in menu and 'ChitalkaSheetTop' in menu and 'ChitalkaSheetBottom' in menu
-assert 'ROW=48' in read('CompactActionMenu') and 'MAX_HEIGHT=.60f' in read('CompactActionMenu')
+assert 'CompactActionMenu.scroll' in sheet and 'CompactActionMenu.scroll' in menu and 'new AnchoredActionDialog' in sheet and 'new AnchoredActionDialog' in menu and 'card.attachAnchored(this,next.below)' in read('AnchoredActionDialog')
+assert 'ROW=48' in read('CompactActionMenu') and 'MAX_HEIGHT' not in read('CompactActionMenu')
 assert 'case "Удалить":' in menu and 'ic_download_action_trash' in menu
 assert 'new PopupMenu(' not in ''.join(f.read_text() for f in j.glob('*.java'))
-assert 'versionCode 21500' in (root/'app/build.gradle').read_text() and "versionName '1.11.215-beta'" in (root/'app/build.gradle').read_text()
+assert 'versionCode 21600' in (root/'app/build.gradle').read_text() and "versionName '1.11.216-beta'" in (root/'app/build.gradle').read_text()
 assert '.ProgressiveTranslationActivity' not in (root/'app/src/main/AndroidManifest.xml').read_text()
 for f in (root/'app/src/main').rglob('*.xml'):ET.parse(f)
 print('PASS: v214 progressive UI, isolated inline annotations, canonical library migration, shared cover, compact scrollable menus, manifest and XML (source contracts)')

@@ -11,7 +11,8 @@ version=re.search(r"versionCode\s+(\d+);\s*versionName\s+'([^']+)'",gradle)
 assert version and int(version.group(1))>=18200, "requires v182 or newer"
 settings=read('SettingsActivity.java')
 assert 'drawDownloadFoldersSection();' in settings
-assert settings.index('drawDownloadFoldersSection();')<settings.index('private void headerWithHelp(')
+assert settings.count('drawDownloadFoldersSection();')==1
+assert settings.index('headerWithHelp("Wi-Fi облако");')<settings.index('drawDownloadFoldersSection();')<settings.index('header("Версия и обновления");')
 assert settings.index('private void drawDownloadFoldersSection()')<settings.index('void drawOnlineSettings(){')
 assert 'headerWithHelp("Редактирование меню");' in settings
 assert 'addHelpIcon("Редактирование меню")' not in settings
