@@ -35,5 +35,5 @@ assert sa.index('writeManifest(ctx,chapter,index)')<sa.index('folder.findFile(ol
 assert 'EdgeTimingRepair.discard(old)' in source('EdgeFullBookService')
 assert 'EdgeTimingRepair.pending(target)&&!EdgeTimingRepair.recover(target)' in source('EdgeFullBookService')
 assert 'EdgeTimingRepair.discard(new File(current.mp3Folder()' in source('EdgeChapterDownloadsActivity')
-assert 'versionCode 21400' in (root/'app/build.gradle').read_text()
+assert 'versionCode 21500' in (root/'app/build.gradle').read_text()
 print('PASS: guarded targeted repair, cache scan accounting, lexical diagnostics, SAF manifest commit ordering (structural checks)')
