@@ -192,7 +192,7 @@ final class MangaLibStorage {
         ComicLibrary.save(ctx,comic);
     }
     static File root(Context c){File base=c.getExternalFilesDir(Environment.DIRECTORY_DOCUMENTS);if(base==null)base=c.getFilesDir();File f=new File(base,"Comics/MangaLib");if(!f.exists())f.mkdirs();return f;}
-    static File seriesFolder(Context c,Job j){File d=new File(root(c),j.slug);if(!d.exists())d.mkdirs();return d;}
+    static File seriesFolder(Context c,Job j){File d=LibTitleSlug.folder(root(c),j.slug);if(!d.exists())d.mkdirs();return d;}
     static String safe(String s){String r=s.replaceAll("[^\\p{L}\\p{N}._ -]","_").trim();if(r.isEmpty())return "chapter";return r.length()>80?r.substring(0,80):r;}
     static File chapterFile(Context c,Job j){
         File vol=new File(seriesFolder(c,j),"Том "+safe(j.volume));if(!vol.exists())vol.mkdirs();

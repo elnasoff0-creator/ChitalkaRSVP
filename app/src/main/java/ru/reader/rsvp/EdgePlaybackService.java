@@ -66,6 +66,7 @@ public final class EdgePlaybackService extends Service {
         int start, end;
         File file;
         EdgeLiveBuffer live;
+        EdgeReadestAudio.Prepared prepared;
         Track(String key, int start, int end, File file) { this.key=key;this.start=start;this.end=end;this.file=file; }
     }
     public final class LocalBinder extends Binder {
@@ -184,6 +185,7 @@ public final class EdgePlaybackService extends Service {
                 }else if(reason!=Player.MEDIA_ITEM_TRANSITION_REASON_AUTO){
                     autoTransitionAtMs=0;autoTransitionIndex=-1;
                 }
+                if(completed)handler.post(()->prunePreparedHistory());
                 if (completed && !autoContinue) {
                     requestedPlay = false;
                     player.pause();
@@ -263,6 +265,9 @@ public final class EdgePlaybackService extends Service {
                 final Track failed=index>=0&&index<tracks.size()?tracks.get(index):null;
                 {if(ReaderDiagnosticLog.enabled()) ReaderDiagnosticLog.event("PLAYER","decode_error="+error.getErrorCodeName()+
                     " start="+(failed==null?-1:failed.start));}
+                if(failed!=null&&failed.prepared!=null){
+                    handler.post(()->{if(player!=null&&index==trackIndex()&&index<tracks.size()&&tracks.get(index)==failed&&failed.prepared!=null)fallbackPrepared(index,failed);});return;
+                }
                 playbackError="Android не смог воспроизвести аудиофайл: "+error.getErrorCodeName();
                 // A recoverable Media3 I/O error is not a user Pause. Leave the
                 // requested-Play state intact while the streaming coordinator
@@ -413,7 +418,9 @@ public final class EdgePlaybackService extends Service {
     public String playbackError() { return playbackError; }
     public float playbackSpeed() { return playbackSpeed; }
     public void setPlaybackSpeed(float value) {
+        float oldSpeed=playbackSpeed;
         playbackSpeed = Math.max(0.5f, Math.min(5f, value));
+        if(player!=null&&oldSpeed!=playbackSpeed)dropFuturePrepared();
         getSharedPreferences("reader",0).edit().putFloat("edge_playback_speed",playbackSpeed).apply();
         if (player != null) player.setPlaybackParameters(new PlaybackParameters(playbackSpeed));
         updateSession();
@@ -440,9 +447,27 @@ public final class EdgePlaybackService extends Service {
     public long sleepRemainingMs() {
         return ttsSleepClock==null?0L:ttsSleepClock.remainingMillis();
     }
-    public long positionMs() { return player==null?0:Math.max(0,player.getCurrentPosition()); }
+    private Track currentTrack(){int i=trackIndex();return i>=0&&i<tracks.size()?tracks.get(i):null;}
+    public long positionMs() {
+        if(player==null)return 0;long position=Math.max(0,player.getCurrentPosition());Track t=currentTrack();
+        return t==null||t.prepared==null?position:EdgeReadestPolicy.sourceTime(position,t.prepared.trimStart,t.prepared.trimEnd);
+    }
+    private long mediaTime(Track t,long source){return t==null||t.prepared==null?Math.max(0,source):EdgeReadestPolicy.playbackTime(source,t.prepared.trimStart);}
+    long preparedDurationMs(String key){for(Track t:tracks)if(t.key.equals(key)&&t.prepared!=null)return t.prepared.playDuration;return 0;}
+    public long remainingMediaMs(){if(player==null)return 0;long duration=player.getDuration();return duration<0?0:Math.max(0,duration-player.getCurrentPosition());}
+    private void releasePrepared(java.util.List<Track> removed){for(Track t:removed)if(t.prepared!=null){t.prepared.delete();t.prepared=null;}}
+    private void resetMedia(){java.util.ArrayList<Track> old=new java.util.ArrayList<>(tracks);tracks.clear();player.stop();player.clearMediaItems();releasePrepared(old);}
+    private void removeRange(int first,int end){if(first<0||end<=first||end>tracks.size())return;java.util.ArrayList<Track> old=new java.util.ArrayList<>(tracks.subList(first,end));tracks.subList(first,end).clear();player.removeMediaItems(first,end);lastIndex=player.getCurrentMediaItemIndex();releasePrepared(old);}
+    private void prunePreparedHistory(){if(player==null)return;int cut=trackIndex()-1;if(cut<=0)return;boolean derived=false;for(int i=0;i<cut;i++)derived|=tracks.get(i).prepared!=null;if(derived)removeRange(0,cut);}
+    private void dropFuturePrepared(){for(int i=Math.max(0,trackIndex()+1);i<tracks.size();i++)if(tracks.get(i).prepared!=null){removeRange(i,tracks.size());break;}}
+    private void fallbackPrepared(int index,Track track){
+        long source=positionMs();EdgeReadestAudio.Prepared old=track.prepared;track.prepared=null;
+        player.replaceMediaItem(index,new MediaItem.Builder().setMediaId(track.key).setUri(android.net.Uri.fromFile(track.file)).setMimeType("audio/mpeg").build());
+        player.seekTo(index,source);old.delete();playbackError="";player.prepare();if(requestedPlay)player.play();notifyState();
+    }
     public long durationMs() {
         if (player==null) return 0;
+        Track t=currentTrack();if(t!=null&&t.prepared!=null)return t.prepared.rawDuration;
         long value=player.getDuration();
         return value==androidx.media3.common.C.TIME_UNSET||value<0?0:value;
     }
@@ -456,9 +481,7 @@ public final class EdgePlaybackService extends Service {
         playbackError="";
         armedSeekKey="";armedSeekMs=0;
         // Preserve the shared sleep deadline while changing book or voice.
-        tracks.clear();
-        player.stop();
-        player.clearMediaItems();
+        resetMedia();
         lastIndex=-1;notifiedEndKey="";
         focus.release();
         hideNotification();
@@ -470,7 +493,7 @@ public final class EdgePlaybackService extends Service {
         rewindAfterUserPause=false;requestedPlay=false;requestedPlayAtMs=0;
         playbackError="";
         armedSeekKey="";armedSeekMs=0;
-        tracks.clear();player.stop();player.clearMediaItems();
+        resetMedia();
         lastIndex=-1;notifiedEndKey="";
         focus.release();hideNotification();updateSession();notifyState();
     }
@@ -484,7 +507,7 @@ public final class EdgePlaybackService extends Service {
     private void applyArmedPosition() {
         if(armedSeekKey.isEmpty())return;
         for(int i=0;i<tracks.size();i++)if(tracks.get(i).key.equals(armedSeekKey)){
-            player.seekTo(i,armedSeekMs);
+            player.seekTo(i,mediaTime(tracks.get(i),armedSeekMs));
             armedSeekKey="";armedSeekMs=0;
             break;
         }
@@ -498,8 +521,9 @@ public final class EdgePlaybackService extends Service {
             if (!tracks.get(i).key.equals(key)) continue;
             if (i == player.getCurrentMediaItemIndex() && player.isPlaying()) return false;
             if (i == player.getCurrentMediaItemIndex()){detachFailedCurrent();return true;}
-            tracks.remove(i);
+            Track removed=tracks.remove(i);
             player.removeMediaItem(i);
+            if(removed.prepared!=null)removed.prepared.delete();
             lastIndex = player.getCurrentMediaItemIndex();
             playbackError = "";
             updateSession();
@@ -539,7 +563,7 @@ public final class EdgePlaybackService extends Service {
         // Removing the current MediaItem while the next is queued would start it
         // automatically, skipping words. Empty the playlist instead, retaining
         // explicit Play intent so the same fragment can be retried by the coordinator.
-        tracks.clear();player.stop();player.clearMediaItems();lastIndex=-1;notifiedEndKey="";
+        resetMedia();lastIndex=-1;notifiedEndKey="";
         armedSeekKey="";armedSeekMs=0;playbackError="";notifyState();
     }
     /** Remove an aborted live item before another selection or an explicit retry. */
@@ -551,8 +575,9 @@ public final class EdgePlaybackService extends Service {
             if(t.live==null)return;
             t.live.fail(new java.io.IOException("Edge stream failed"));
             if(i==player.getCurrentMediaItemIndex()){detachFailedCurrent();return;}
-            tracks.remove(i);
+            Track removed=tracks.remove(i);
             player.removeMediaItem(i);
+            if(removed.prepared!=null)removed.prepared.delete();
             lastIndex=player.getCurrentMediaItemIndex();
             notifyState();
             return;
@@ -563,19 +588,22 @@ public final class EdgePlaybackService extends Service {
      * position rather than being appended behind later, already downloaded clips.
      */
     public void appendReady(String key,int start,int end,File file) {
-        if (key==null || file==null || EdgeTimingRepair.publishing(file) || !file.isFile()) return;
-        for (Track t:tracks) if (t.key.equals(key)) return;
+        appendPrepared(key,start,end,file,null);
+    }
+    void appendPrepared(String key,int start,int end,File file,EdgeReadestAudio.Prepared prepared) {
+        if (key==null || file==null || EdgeTimingRepair.publishing(file) || !file.isFile()){if(prepared!=null)prepared.delete();return;}
+        for (Track t:tracks) if (t.key.equals(key)){if(prepared!=null)prepared.delete();return;}
         {if(ReaderDiagnosticLog.enabled()) ReaderDiagnosticLog.event("CACHE","cache_hit playable_mp3 start="+start+" end="+end+" bytes="+file.length());}
         int oldCount = tracks.size();
-        Track t=new Track(key,start,end,file);
+        Track t=new Track(key,start,end,file);t.prepared=prepared;
         int insertion = 0;
         while (insertion < tracks.size() && tracks.get(insertion).start < start) insertion++;
         tracks.add(insertion,t);
         EdgeAudioFormat format=EdgeAudioFormat.forFilename(file.getName());
         playbackError="";
         MediaItem.Builder itemBuilder=new MediaItem.Builder().setMediaId(key)
-                .setUri(android.net.Uri.fromFile(file));
-        if(format!=null)itemBuilder.setMimeType(format.mime);
+                .setUri(android.net.Uri.fromFile(prepared==null?file:prepared.wav));
+        if(prepared!=null)itemBuilder.setMimeType("audio/wav");else if(format!=null)itemBuilder.setMimeType(format.mime);
         // Clipping starts at zero, so every unmodified WordBoundary time stays valid.
         player.addMediaItem(insertion,itemBuilder.build());
         // Perform user-selected seek before prepare()/play(), including when
@@ -651,7 +679,7 @@ public final class EdgePlaybackService extends Service {
         notifyState();
     }
     public void seekWithin(long positionMs) {
-        if (player.getMediaItemCount()>0) player.seekTo(Math.max(0,positionMs));
+        if (player.getMediaItemCount()>0) player.seekTo(mediaTime(currentTrack(),positionMs));
         notifyState();
     }
     public void rewind10() { seekWithin(Math.max(0,positionMs()-10000)); }
@@ -745,6 +773,7 @@ public final class EdgePlaybackService extends Service {
         hideNotification();
         if(mediaSession!=null){mediaSession.setActive(false);mediaSession.release();mediaSession=null;}
         if(player!=null){player.release();player=null;}
+        releasePrepared(tracks);tracks.clear();
         AudioEqualizer.release();
         super.onDestroy();
     }

@@ -80,7 +80,7 @@ import java.util.List;
 import java.util.regex.Pattern;
 final class EdgeSpeechTextTransform {
  static final String DICTIONARY="d",IGNORED="i",REPLACEMENT="r";
- static class Entry{Entry(int kind,String pattern,String context,String replacement,boolean regex){} }
+ static class Entry{Entry(int kind,String pattern,String context,String replacement,boolean regex){} Entry(int kind,String pattern,String context,String replacement,boolean regex,boolean pauseOnly){} }
  static class Options {
   String mode="off",replacement=",";
   Options(String a,String b,List<Entry> entries,int rev){}

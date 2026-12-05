@@ -19,6 +19,7 @@ final class EdgeSpeechLayout {
     private EdgeSpeechLayout(int first,int normal){this(first,normal,false);}
     private EdgeSpeechLayout(int first,int normal,boolean legacy){this(first,normal,legacy,0);}
     private EdgeSpeechLayout(int first,int normal,boolean legacy,int mode){this.first=first;this.normal=normal;legacyParagraphs=legacy;liveMode=mode;}
+    static EdgeSpeechLayout sentences(){return new EdgeSpeechLayout(1,1,false,2);}
     static EdgeSpeechLayout current(){
         return new EdgeSpeechLayout(EdgeAdaptiveBlocks.priorityTarget(),
             EdgeAdaptiveBlocks.normalTarget());
@@ -26,7 +27,7 @@ final class EdgeSpeechLayout {
     /** New live groups are separate from bulk grouping. A pre-existing bulk or
      * v182 marker always wins in adaptive mode to avoid invalidating saved audio. */
     static synchronized EdgeSpeechLayout liveForFolder(File folder,String strategy){
-        if("sentences".equals(strategy))return new EdgeSpeechLayout(1,1,false,2);
+        if("sentences".equals(strategy))return sentences();
         if("blocks".equals(strategy))return current();
         if(folder==null)return new EdgeSpeechLayout(1,320,false,1);
         File old=new File(folder,NAME),marker=new File(folder,LIVE_NAME);

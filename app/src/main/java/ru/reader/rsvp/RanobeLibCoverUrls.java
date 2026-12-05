@@ -45,7 +45,7 @@ final class RanobeLibCoverUrls {
         if (split < 1 || split + 2 >= slug.length()) return "";
         String titleSlug = slug.substring(split + 2);
         String key = id.trim();
-        if (!titleSlug.matches("[a-zA-Z0-9_-]{1,180}")
+        if (!LibTitleSlug.validName(titleSlug)
             || !key.matches("[a-zA-Z0-9_-]{12,128}(?:\\.(?:jpe?g|png|webp))?")) return "";
         if (!key.matches("(?i).*\\.(?:jpe?g|png|webp)$")) key += ".jpg";
         return normalize("https://" + COVER_HOST + "/uploads/cover/"

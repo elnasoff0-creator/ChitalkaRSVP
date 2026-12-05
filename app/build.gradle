@@ -2,7 +2,7 @@ plugins { id 'com.android.application' }
 android {
     namespace 'ru.reader.rsvp'
     compileSdk 35
-    defaultConfig { applicationId 'ru.reader.rsvp'; minSdk 24; targetSdk 35; versionCode 21600; versionName '1.11.216-beta'; testInstrumentationRunner 'ru.reader.rsvp.ReaderGeometryInstrumentation' }
+    defaultConfig { applicationId 'ru.reader.rsvp'; minSdk 24; targetSdk 35; versionCode 21700; versionName '1.11.217-beta'; testInstrumentationRunner 'ru.reader.rsvp.ReaderGeometryInstrumentation' }
     compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
 }
 

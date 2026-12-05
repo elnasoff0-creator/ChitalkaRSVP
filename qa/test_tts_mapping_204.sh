@@ -64,6 +64,10 @@ class TestMapping204 {
  }
  static String at(String raw,EdgeWordTimings.Word w){return raw.substring(w.from,w.to);}
  public static void main(String[] args)throws Exception {
+   EdgeSpeechTextTransform.Options tagged=new EdgeSpeechTextTransform.Options("off",",",List.of(new EdgeSpeechTextTransform.Entry(0,".","",",",false,true),new EdgeSpeechTextTransform.Entry(0,"МЭХ","","металл",false)),217);
+   yes(tagged.apply("МЭХ.").spoken.equals("металл,"),"classic tagged rule");
+   yes(tagged.withoutPauseRules().apply("МЭХ.").spoken.equals("металл."),"pause-only skipped, meaning rule kept");
+   yes(tagged.entries.size()==2,"dictionary remains intact");
    String raw="Он увидел МЭХ. Металл лежал. Он ушёл.";
    EdgeSpeechTextTransform.Result t=apply(raw,"МЭХ","металл-энерго");
    List<EdgeWordTimings.Boundary> b=marks("Он","увидел","металл","энерго","Металл","лежал","Он","ушел");

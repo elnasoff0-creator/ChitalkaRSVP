@@ -50,6 +50,7 @@ public final class RanobeLibSearchActivity extends NavigationActivity {
             try{
                 String slug=RanobeLibApi.slugFromLink(entered);
                 if(!slug.isEmpty()){runOnUiThread(()->{if(token==generation&&!isFinishing())open(slug);});return;}
+                if(entered.matches("(?i)^(https?://|www\\.|ranobelib\\.).*"))throw new java.io.IOException("Некорректная ссылка RanobeLIB: нужен полный идентификатор книги");
                 List<RanobeLibApi.Title> titles=new RanobeLibApi().search(entered,targetPage);
                 runOnUiThread(()->{
                     if(token!=generation||isFinishing())return;

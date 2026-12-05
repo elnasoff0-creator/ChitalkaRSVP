@@ -34,7 +34,7 @@ final class RanobeLibStorage {
     }
     private RanobeLibStorage(){}
     static File root(Context c){File base=c.getExternalFilesDir(Environment.DIRECTORY_DOCUMENTS);if(base==null)base=c.getFilesDir();File dir=new File(base,"Books/RanobeLIB");if(!dir.isDirectory())dir.mkdirs();return dir;}
-    static File folder(Context c,String slug){File dir=new File(root(c),RanobeLibApi.validSlug(slug));if(!dir.isDirectory())dir.mkdirs();return dir;}
+    static File folder(Context c,String slug){File dir=LibTitleSlug.folder(root(c),RanobeLibApi.validSlug(slug));if(!dir.isDirectory())dir.mkdirs();return dir;}
     static File book(Context c,String slug){return new File(folder(c,slug),"book.html");}
     static File cover(Context c,String slug){return new File(folder(c,slug),"cover.jpg");}
     static String bookUri(Context c,String slug){
@@ -264,7 +264,9 @@ final class RanobeLibStorage {
             if("file".equalsIgnoreCase(parsed.getScheme())){
                 File source=new File(parsed.getPath()).getCanonicalFile(),base=root(c).getCanonicalFile();
                 if("book.html".equals(source.getName())&&source.getPath().startsWith(base.getPath()+File.separator))
-                    return RanobeLibApi.validSlug(source.getParentFile().getName());
+                    {String parent=source.getParentFile().getName();if(LibTitleSlug.valid(parent))return parent;
+                    File metadata=new File(source.getParentFile(),"book.json");
+                    if(metadata.isFile()){String found=new JSONObject(readText(metadata)).optString("slug","");if(LibTitleSlug.valid(found)&&LibTitleSlug.localName(found).equals(parent))return found;}}
             }
             java.util.Map<String,?> saved=c.getSharedPreferences("ranobelib_external_v158",0).getAll();
             for(String slug:saved.keySet()){
@@ -354,7 +356,7 @@ final class RanobeLibStorage {
             try{
                 Uri tree=DownloadFolderPicker.selected(c,DownloadFolderPicker.BOOK);
                 DocumentFile root=DocumentFile.fromTreeUri(c,tree);
-                String base=SafeDownloadTransfer.safe(title.title)+"__"+SafeDownloadTransfer.safe(slug);
+                String base=LibTitleSlug.externalName(SafeDownloadTransfer.safe(title.title)+"__"+SafeDownloadTransfer.safe(slug),slug);
                 DocumentFile destination=SafeDownloadTransfer.directory(root,base);
                 setExternalDir(c,slug,tree.toString(),base,destination.getUri().toString());
             }catch(Exception error){throw new IOException("Не удалось подключить папку Book для ранобэ",error);}
@@ -403,7 +405,7 @@ final class RanobeLibStorage {
         }
         DocumentFile targetRoot=DocumentFile.fromTreeUri(c,targetTree);
         String title=SafeDownloadTransfer.safe(savedTitle(c,slug).title);
-        String name=title+"__"+SafeDownloadTransfer.safe(slug);
+        String name=LibTitleSlug.externalName(title+"__"+SafeDownloadTransfer.safe(slug),slug);
         DocumentFile targetDir=SafeDownloadTransfer.directory(targetRoot,name);
         SafeDownloadTransfer.copyDocumentTree(c,sourceDir,targetDir,new SafeDownloadTransfer.Result(),0);
         DocumentFile bookFile=targetDir.findFile("book.html");

@@ -99,7 +99,7 @@ final class CategorySafRecovery {
                             throw new IOException("CBZ неполный; для восстановления требуется загрузчик");
                     }
                 }
-                String[] folders={MangaLibStorage.safe(job.series)+"__"+MangaLibStorage.safe(job.slug),
+                String[] folders={LibTitleSlug.externalName(MangaLibStorage.safe(job.series)+"__"+MangaLibStorage.safe(job.slug),job.slug),
                     "Том "+MangaLibStorage.safe(job.volume)};
                 Uri published;
                 if(original.isFile()&&original.length()>2048){

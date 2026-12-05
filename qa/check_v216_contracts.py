@@ -15,5 +15,5 @@ assert 'anchored&&v instanceof android.widget.ScrollView' in read('SheetDragLayo
 assert settings.count('drawDownloadFoldersSection();')==1 and settings.index('headerWithHelp("Wi-Fi облако");')<settings.index('drawDownloadFoldersSection();')<settings.index('header("Версия и обновления");')
 assert 'currentTab=3; revealDownloadFolders=true' in settings and 'downloadFoldersAnchor.getTop()' in settings
 assert 'Настройки → Онлайн → Wi-Fi облако → Папки загрузок' in read('WebTransferUploadManager')
-assert 'versionCode 21600' in (root/'app/build.gradle').read_text()
+assert 'versionCode 21700' in (root/'app/build.gradle').read_text()
 print('PASS: local line mapping, loupe drag lifetime, anchored menu geometry/scroll routes and relocated SAF folders (static; device test required)')

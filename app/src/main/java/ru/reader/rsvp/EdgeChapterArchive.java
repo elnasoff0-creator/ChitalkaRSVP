@@ -68,6 +68,7 @@ final class EdgeChapterArchive {
     static final class ChapterSnapshot {
         final Map<Integer,Integer> states=new HashMap<>(); // 0=none,1=fragments,2=merged
         final Map<Integer,Integer> dictionaryRevisions=new HashMap<>();
+        final java.util.Set<Integer> readestChapters=new java.util.HashSet<>();
         int state(int chapter){Integer v=states.get(chapter);return v==null?0:v;}
         int dictionaryRevision(int chapter){Integer v=dictionaryRevisions.get(chapter);return v==null?-1:v;}
     }
@@ -101,6 +102,7 @@ final class EdgeChapterArchive {
                     if(merged||clips){
                         result.states.put(number,merged?2:1);
                         result.dictionaryRevisions.put(number,row.optInt("dictionaryRevision",-1));
+                        if(row.optBoolean("readest",false))result.readestChapters.add(number);
                     }
                 }
             }catch(Exception error){{if(ReaderDiagnosticLog.enabled()) Log.w(TAG,"SAF chapter snapshot error",error);}}
@@ -471,7 +473,9 @@ final class EdgeChapterArchive {
                             normalized.put(clipChar-chapterChar+w.from);normalized.put(clipChar-chapterChar+w.to);
                             words.put(normalized);
                         }
-                        meta.put("words",originalWords);segments.put(meta);
+                        meta.put("words",originalWords);
+                        if(row.optBoolean("readest",false)){for(String field:new String[]{"readest","rate","pcmVersion","pcmSafe","rawMs","speechStartMs","speechEndMs","trimStartMs","trimEndMs","gapMs"})if(row.has(field))meta.put(field,row.get(field));}
+                        segments.put(meta);
                         combined.write(fr.frames);chapterDigest.update(fr.frames);
                         combinedBytes+=fr.frames.length;timeMs+=fr.durationMs;
                     }
@@ -486,7 +490,7 @@ final class EdgeChapterArchive {
                 StringBuilder sha=new StringBuilder();
                 for(byte digit:chapterDigest.digest())sha.append(String.format(Locale.ROOT,"%02x",digit&255));
                 index.put("audioSha256",sha.toString());
-                index.put("segments",segments);
+                index.put("segments",segments);index.put("readest",parts.get(0).optBoolean("readest",false));
                 // One streaming write per asset; no .pending rename, SAF reread or
                 // whole-folder scan. Keep previous indexed MP3 until commit succeeds.
                 DocumentFile newAudio=null,newWords=null;
@@ -502,6 +506,7 @@ final class EdgeChapterArchive {
                     index.put("wordsUri",newWords.getUri().toString());
                     publishStage("Фиксация индекса главы "+(chapter+1));
                     writeManifest(ctx,dir,index);
+                    if(index.optBoolean("readest",false))EdgeReadestChapterPlan.remember(ctx,uri,chapter);
                     published++;
                     deleteAfterCommit(dir,previousIndex,newAudio,newWords);
                 }catch(Exception error){
@@ -783,6 +788,7 @@ final class EdgeChapterArchive {
                         continue;
                     }
                     sign.append(clipKey).append(':').append(f.length()).append(':').append(f.lastModified()).append(';');
+                    if(row.optBoolean("readest",false))sign.append("readest217:").append(row.optInt("pcmVersion",0)).append(';');
                 }
                 if(!complete){
                     lastPublishError="Глава "+(chapter+1)+": нет MP3="+missingAudio+
@@ -801,16 +807,18 @@ final class EdgeChapterArchive {
                 if(prior!=null)try{
                     JSONObject old=new JSONObject(text(ctx,prior,16*1024*1024));
                     previousIndex=old;
+                    // The classic live publisher cannot overwrite a committed Readest chapter.
+                    if(old.optBoolean("readest",false)&&!parts.get(0).optBoolean("readest",false)&&(fragmentsPresent(dir,old)||mergedPresent(ctx,dir,old))){count++;continue;}
                     if(fingerprint.equals(old.optString("fingerprint"))&&
                         "fragments".equals(old.optString("mode"))&&fragmentsPresent(dir,old)){
                         if(old.optInt("dictionaryRevision",-1)!=EdgeDictionaryStore.get(ctx).revisionNumber()){
                             old.put("dictionaryRevision",EdgeDictionaryStore.get(ctx).revisionNumber());
                             writeManifest(ctx,dir,old);
                         }
-                        count++;continue;
+                        if(old.optBoolean("readest",false))EdgeReadestChapterPlan.remember(ctx,uri,chapter);count++;continue;
                     }
                     if(fingerprint.equals(old.optString("fingerprint"))&&
-                        mergedPresent(ctx,dir,old)){count++;continue;}
+                        mergedPresent(ctx,dir,old)){if(old.optBoolean("readest",false))EdgeReadestChapterPlan.remember(ctx,uri,chapter);count++;continue;}
                 }catch(Exception ignored){}
                 publishStage("Сохранение фрагментов главы "+(chapter+1));
                 DocumentFile clips=dir.findFile("fragments");
@@ -837,8 +845,9 @@ final class EdgeChapterArchive {
                     index.put("mode","fragments");index.put("chapter",chapter+1);
                     index.put("bookId",hash(BookUriMigration.legacy(ctx,uri)));index.put("fingerprint",fingerprint);
                     index.put("dictionaryRevision",EdgeDictionaryStore.get(ctx).revisionNumber());
-                    index.put("segments",segments);
+                    index.put("segments",segments);index.put("readest",parts.get(0).optBoolean("readest",false));
                     writeManifest(ctx,dir,index);
+                    if(index.optBoolean("readest",false))EdgeReadestChapterPlan.remember(ctx,uri,chapter);
                     count++;
                     // Once the new manifest is committed, release the older generation.
                     if(previousIndex!=null&&"fragments".equals(previousIndex.optString("mode"))){
@@ -989,7 +998,7 @@ final class EdgeChapterArchive {
                 if(!hash(BookUriMigration.legacy(ctx,uri)).equals(data.optString("bookId")))return false;
                 if(!dir.delete())return false;
             }
-            invalidate();DownloadChangeBus.publish("edge:"+uri);return true;
+            EdgeReadestChapterPlan.forget(ctx,uri,chapter);invalidate();DownloadChangeBus.publish("edge:"+uri);return true;
         }catch(Exception e){{if(ReaderDiagnosticLog.enabled()) Log.w(TAG,"Delete chapter failed",e);}return false;}
     }
     static final class SavedBook {
@@ -1246,7 +1255,7 @@ final class EdgeChapterArchive {
             DocumentFile marker=folder.findFile(".edge-book.json");
             if(marker!=null&&folder.listFiles().length==1)marker.delete();
             if(folder.listFiles().length==0)folder.delete();
-            invalidate();DownloadChangeBus.publish("edge:"+uri);return true;
+            EdgeReadestChapterPlan.forgetAll(ctx,uri);invalidate();DownloadChangeBus.publish("edge:"+uri);return true;
         }catch(Exception ex){{if(ReaderDiagnosticLog.enabled()) Log.w(TAG,"Cannot delete saved chapter",ex);}return false;}
     }
 

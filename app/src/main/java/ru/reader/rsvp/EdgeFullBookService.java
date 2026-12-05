@@ -95,9 +95,9 @@ public final class EdgeFullBookService extends Service {
         return 0L;
     }
     private PreparedJob prepared(EdgeFullBookStore.Job job)throws Exception{
-        EdgeSpeechTextTransform.Options speech=EdgeDictionaryStore.get(this).options();
+        EdgeSpeechTextTransform.Options speech=EdgeDictionaryStore.get(this).options().withoutPauseRules();
         long now=android.os.SystemClock.elapsedRealtime();
-        String key=job.uri+"|"+job.voice+"|"+job.rate+"|"+job.chars+"|"+
+        String key=job.uri+"|"+job.voice+"|readest217|"+job.chars+"|"+
             speech.fingerprint()+"|"+contentStamp(job.uri);
         if(lastPrepared!=null&&key.equals(lastPrepared.key)
                 &&now-lastPrepared.createdAt<120000L)return lastPrepared;
@@ -105,15 +105,18 @@ public final class EdgeFullBookService extends Service {
         BookLoader.Book book=session.book;
         String raw=book.text==null?"":book.text;
         if(raw.trim().isEmpty())throw new Exception("В книге нет текста для озвучки");
+        EdgeSpeechLayout.liveForFolder(job.mp3Folder(),"adaptive"); // preserve the existing classic plan before sentence files arrive
         ArrayList<SentenceChunks.Chunk> parts=session.edgeGroups(speech,
-            EdgeSpeechLayout.forFolder(job.mp3Folder()));
+            EdgeSpeechLayout.sentences());
         if(parts.isEmpty())throw new Exception("Не удалось разбить текст на фрагменты");
         JSONArray index=new JSONArray();
         for(SentenceChunks.Chunk part:parts){
             EdgeSpeechTextTransform.Result converted=speech.apply(part.text);
-            if(converted.skipSynthesis())continue;
+            if(converted.skipSynthesis()||EdgeReadestPolicy.decorative(part.text))continue;
             JSONObject row=new JSONObject();row.put("start",part.fromWord).put("end",part.toWord);
-            row.put("text",part.text).put("key",converted.cacheKey(job.voice,job.rate));
+            row.put("text",part.text).put("key",converted.cacheKey(job.voice,"+0%")).put("readest",true).put("rate","+0%");
+            int chapter=EdgeReadestChapterPlan.chapter(book.chapters,part.fromChar);
+            row.put("gapMs",EdgeReadestPolicy.gapAfter(raw,part.toChar,part.text,chapter+1<book.chapters.size()&&part.toChar>=book.chapters.get(chapter+1).startChar-1));
             index.put(row);
         }
         PreparedJob ready=new PreparedJob(key,now,book,index,
@@ -426,6 +429,15 @@ public final class EdgeFullBookService extends Service {
             if(EdgeDictionaryStore.get(this).revisionNumber()!=speechOptions.revision){
                 lastPrepared=null;EdgeFullBookStore.status(job,EdgeFullBookStore.QUEUED);return;
             }
+            // Decode in the bulk worker, not UI. Retain the original MP3 and
+            // persist bounds in the chapter manifest; failed analysis is safe fallback.
+            for(int k=0;k<index.length();k++){
+                if(destroyed||!EdgeFullBookStore.running(job))return;
+                JSONObject row=index.getJSONObject(k);
+                if(only!=null&&EdgeChapterArchive.chapterFor(book.chapters,wordOffsets,row.optInt("start",0))!=job.chapter)continue;
+                EdgeReadestAudio.annotate(new File(job.mp3Folder(),row.getString("key")+".mp3"),row,row.optInt("gapMs",150));
+            }
+            EdgeFullBookStore.writeQueue(job,index);
             EdgeFullBookStore.status(job,EdgeFullBookStore.SAVING);
             int exported=EdgeChapterArchive.publishFragmentsOne(this,job.uri,job.title,job.mp3Folder(),
                 index,book.chapters,wordOffsets,job.chapter);
@@ -501,7 +513,7 @@ public final class EdgeFullBookService extends Service {
             }
             try{result.spool=new EdgeBulkSpool(job.mp3Folder());}
             catch(java.io.IOException error){result.error=error.getMessage();turn.done.countDown();return turn;}
-            turn.client=EdgeTtsClient.synthesize(result.transformation.spoken,job.voice,job.rate,
+            turn.client=EdgeTtsClient.synthesize(result.transformation.spoken,job.voice,"+0%",
                 EdgeSpeechQueue.BULK,new EdgeTtsClient.Callback(){
                     @Override public boolean wantsLiveMetadata(){return false;}
                     @Override public boolean retainsAudioInMemory(){return false;}

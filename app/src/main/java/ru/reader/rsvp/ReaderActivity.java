@@ -407,7 +407,7 @@ public class ReaderActivity extends NavigationActivity {
         if(translationOpening)return;
         if(root==null||readingFrame==null||words.length==0){if(!shellAwaitingBook)draw();return;}
         appearanceRevision++;annotationPaintVersion++;
-        accentAtDraw=UiColorScheme.accent(this);panelAtDraw=panelColor();lastAppliedFont=ReaderFontLibrary.choice(this,prefs);
+        accentAtDraw=UiColorScheme.accent(this);panelAtDraw=panelColor();lastAppliedFont=ReaderFontLibrary.appearanceKey(this,prefs);
         int first=layoutManager==null?-1:layoutManager.findFirstVisibleItemPosition();
         View firstView=layoutManager==null||first<0?null:layoutManager.findViewByPosition(first);int offset=firstView==null?0:firstView.getTop();
         root.setBackgroundColor(bg);readingFrame.setBackgroundColor(bg);
@@ -423,7 +423,7 @@ public class ReaderActivity extends NavigationActivity {
         if(toolbarWpm!=null)for(int i=0;i<toolbarWpm.getChildCount();i++){View v=toolbarWpm.getChildAt(i);if(v instanceof ImageView)((ImageView)v).setColorFilter(contrast(buttonBg()));else if(v instanceof TextView)((TextView)v).setTextColor(contrast(buttonBg()));}
         if(bookHeader!=null)for(int i=0;i<bookHeader.getChildCount();i++)if(bookHeader.getChildAt(i) instanceof TextView)((TextView)bookHeader.getChildAt(i)).setTextColor(fg);
         if(rsvpPlayFrame!=null)rsvpPlayFrame.setBackground(shape(accent(),12));if(playIcon!=null)playIcon.setColorFilter(contrast(accent()));
-        if(wordView!=null){wordView.setTextColor(fg);wordView.setTextSize(size);wordView.setTypeface(type(),Typeface.BOLD);}
+        if(wordView!=null){wordView.setTextColor(fg);wordView.setTextSize(size);wordView.setTypeface(ReaderFontLibrary.rsvp(this,prefs));}
         if(liveTranslation!=null){liveTranslation.appearanceChanged();liveChrome(liveTranslation);SafeSystemBars.matchBackground(this,bg);return;}
         if(chunkAdapter!=null){chunkAdapter.notifyDataSetChanged();if(first>=0&&layoutManager!=null)layoutManager.scrollToPositionWithOffset(first,offset);}
         updateModeUI();updatePlayButton();if(selectionHandles!=null)selectionHandles.invalidate();SafeSystemBars.matchBackground(this,bg);
@@ -440,7 +440,7 @@ public class ReaderActivity extends NavigationActivity {
         selectedCharFrom=selectedCharTo=-1;
         selectionDragging=false;selectionMenuAfterScroll=false;
         accentAtDraw=UiColorScheme.accent(this);panelAtDraw=panelColor();
-        lastAppliedFont=ReaderFontLibrary.choice(this,prefs);
+        lastAppliedFont=ReaderFontLibrary.appearanceKey(this,prefs);
         stop();
         sceneRoot=new FrameLayout(this);
         root=column();root.setPadding(0,0,0,0);root.setBackgroundColor(bg);
@@ -1914,7 +1914,7 @@ public class ReaderActivity extends NavigationActivity {
             int offset=start+ReadingWordMap.orp(words[index+chosen].length());
             if(offset>=0&&offset<span.length())span.setSpan(new ForegroundColorSpan(focusColor),offset,offset+1,Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
         }
-        wordView.setTextSize(size);wordView.setTypeface(type(),Typeface.BOLD);wordView.setText(span);
+        wordView.setTextSize(size);wordView.setTypeface(ReaderFontLibrary.rsvp(this,prefs));wordView.setText(span);
         if(focusLines!=null)focusLines.invalidate();updateProgress();
     }
     private void updateChapterTitle(){
@@ -3243,7 +3243,7 @@ public class ReaderActivity extends NavigationActivity {
         if(root!=null&&words.length>0&&wantedMode!=oldMode){
             mode=oldMode;setMode(wantedMode);
         }
-        if(root!=null&&words.length>0&&(!lastAppliedFont.equals(ReaderFontLibrary.choice(this,prefs))||oldBg!=bg||oldFg!=fg||oldSize!=size||oldLineSpacing!=lineSpacingPercent||oldFont!=font||oldMode!=mode||oldPortion!=portion
+        if(root!=null&&words.length>0&&(!lastAppliedFont.equals(ReaderFontLibrary.appearanceKey(this,prefs))||oldBg!=bg||oldFg!=fg||oldSize!=size||oldLineSpacing!=lineSpacingPercent||oldFont!=font||oldMode!=mode||oldPortion!=portion
             ||oldCursorBg!=cursorBackground||oldCursorText!=cursorText||oldCursorScale!=cursorScale||oldNormalText!=normalSelectText
             ||!rsvpAppearance.equals(oldRsvpAppearance)||oldNormalScale!=normalSelectScale||oldButton!=buttonColor||oldAccent!=accentButtonColor||accentAtDraw!=UiColorScheme.accent(this)||panelAtDraw!=panelColor()
             ||oldHighlightColor!=sentenceHighlightColor||oldHighlightOpacity!=sentenceHighlightOpacity

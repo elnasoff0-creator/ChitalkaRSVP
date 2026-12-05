@@ -28,9 +28,11 @@ final class EdgeSpeechTextTransform {
     static final class Entry {
         final int kind;
         final String key,context,replacement;
-        final boolean regex;
+        final boolean regex,pauseOnly;
         final Pattern compiled;
-        Entry(int kind,String key,String context,String replacement,boolean regex){
+        Entry(int kind,String key,String context,String replacement,boolean regex){this(kind,key,context,replacement,regex,false);}
+        Entry(int kind,String key,String context,String replacement,boolean regex,boolean pauseOnly){
+            this.pauseOnly=pauseOnly;
             if(regex)validateRegexPattern(key);
             this.kind=kind;this.key=key;this.context=context==null?"":context;
             this.replacement=replacement==null?"":replacement;this.regex=regex;
@@ -98,6 +100,8 @@ final class EdgeSpeechTextTransform {
             return new Options(preferences.getString(MODE,"off"),
                 preferences.getString(REPLACEMENT,","),dictionary,ignored);
         }
+        private volatile Options noPause;
+        Options withoutPauseRules(){Options cached=noPause;if(cached!=null)return cached;ArrayList<Entry> keep=new ArrayList<>();for(Entry entry:entries)if(!entry.pauseOnly)keep.add(entry);if(keep.size()==entries.size())return this;cached=new Options(mode,replacement,keep,revision);noPause=cached;return cached;}
         Result apply(String original){return EdgeSpeechTextTransform.apply(original,this);}
         boolean fitsSpeech(String source){
             // With no rules there is nothing to transform; mapping is built only for playback.

@@ -42,15 +42,8 @@ final class RanobeLibApi {
         .readTimeout(50,TimeUnit.SECONDS).followRedirects(false).build();
     private final OkHttpClient imageClient=client.newBuilder().followRedirects(true)
         .followSslRedirects(false).build();
-    static String validSlug(String slug){if(slug==null||!slug.matches("[0-9]{1,12}--[A-Za-z0-9_-]{1,180}"))throw new IllegalArgumentException("Некорректная ссылка на RanobeLIB");return slug;}
-    static String slugFromLink(String input){
-        if(input==null)return "";
-        String value=input.trim();if(value.matches("[0-9]{1,12}--[A-Za-z0-9_-]{1,180}"))return value;
-        if(value.matches("(?i)^(www\\.)?ranobelib\\.(me|org)/.*"))value="https://"+value;
-        try{Uri uri=Uri.parse(value);String host=uri.getHost();if(!"https".equalsIgnoreCase(uri.getScheme())||host==null||!(host.equalsIgnoreCase("ranobelib.me")||host.equalsIgnoreCase("www.ranobelib.me")||host.equalsIgnoreCase("ranobelib.org")))return "";
-            for(String part:uri.getPathSegments())if(part.matches("[0-9]{1,12}--[A-Za-z0-9_-]{1,180}"))return part;
-        }catch(Exception ignored){}return "";
-    }
+    static String validSlug(String slug){if(slug==null||!LibTitleSlug.valid(slug))throw new IllegalArgumentException("Некорректная ссылка на RanobeLIB");return slug;}
+    static String slugFromLink(String input){return LibTitleSlug.fromLink(input,true);}
     private static JSONObject objectData(JSONObject root){JSONObject data=root.optJSONObject("data");return data==null?root:data;}
     private static JSONArray listData(JSONObject root){JSONArray array=root.optJSONArray("data");if(array!=null)return array;JSONObject data=root.optJSONObject("data");if(data!=null){array=data.optJSONArray("items");if(array==null)array=data.optJSONArray("data");if(array==null)array=data.optJSONArray("list");}return array==null?new JSONArray():array;}
     private JSONObject getJson(HttpUrl url) throws IOException {

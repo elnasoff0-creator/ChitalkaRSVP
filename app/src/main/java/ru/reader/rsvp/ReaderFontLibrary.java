@@ -13,6 +13,7 @@ import java.util.Arrays;
 /** Persisted reading font selection; imported fonts are privately copied and validated. */
 final class ReaderFontLibrary {
     static final String KEY="reading_font_name";
+    static final String WEIGHT="reading_font_weight";
     static final String[] NAMES={"Без засечек","С засечками","Моноширинный","Roboto","Noto Serif","Узкий Sans","Лёгкий Sans","Средний Sans","Рукописный"};
     private ReaderFontLibrary(){}
     static File folder(Context c){return new File(c.getFilesDir(),"fonts");}
@@ -20,7 +21,15 @@ final class ReaderFontLibrary {
     static boolean validExtension(String name){String x=name.toLowerCase(java.util.Locale.ROOT);return x.endsWith(".ttf")||x.endsWith(".otf");}
     static String choice(Context c,SharedPreferences prefs){return prefs.getString(KEY,legacy(prefs.getInt("font",1)));}
     static String legacy(int n){return n==0?NAMES[0]:n==2?NAMES[2]:NAMES[1];}
-    static Typeface selected(Context c,SharedPreferences p){String name=choice(c,p);
+    static int weight(SharedPreferences p){int w=p.getInt(WEIGHT,0);return w>=300&&w<=800?w:0;}
+    static Typeface selected(Context c,SharedPreferences p){Typeface base=base(c,p);int w=weight(p);
+        if(w==0)return base;
+        if(android.os.Build.VERSION.SDK_INT>=28)return Typeface.create(base,w,base.isItalic());
+        return Typeface.create(base,(w>=600?Typeface.BOLD:Typeface.NORMAL)|(base.isItalic()?Typeface.ITALIC:0));
+    }
+    static String appearanceKey(Context c,SharedPreferences p){return choice(c,p)+"|"+weight(p);}
+    static Typeface rsvp(Context c,SharedPreferences p){Typeface face=selected(c,p);return weight(p)==0?Typeface.create(face,Typeface.BOLD):face;}
+    static Typeface base(Context c,SharedPreferences p){String name=choice(c,p);
         try{
             if(name.equals(NAMES[0])||name.equals(NAMES[3]))return Typeface.SANS_SERIF;
             if(name.equals(NAMES[2]))return Typeface.MONOSPACE;

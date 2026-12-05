@@ -352,10 +352,10 @@ final class EdgeDictionaryStore extends SQLiteOpenHelper {
                 cached.replacement.equals(p.getString(EdgeSpeechTextTransform.REPLACEMENT,",")))return cached;
             ArrayList<EdgeSpeechTextTransform.Entry> entries=new ArrayList<>();
             try(Cursor c=getReadableDatabase().rawQuery(
-                "SELECT kind,pattern,context,replacement,is_regex FROM rules WHERE enabled=1 ORDER BY ordinal,id",null)){
+                "SELECT kind,pattern,context,replacement,is_regex,note FROM rules WHERE enabled=1 ORDER BY ordinal,id",null)){
                 while(c.moveToNext()){
                     try{entries.add(new EdgeSpeechTextTransform.Entry(
-                        c.getInt(0),c.getString(1),c.getString(2),c.getString(3),c.getInt(4)!=0));}
+                        c.getInt(0),c.getString(1),c.getString(2),c.getString(3),c.getInt(4)!=0,c.getInt(0)!=1&&c.getString(5)!=null&&c.getString(5).contains("[pause-only]")));}
                     catch(IllegalArgumentException bad){/* invalid saved regex: skip */}
                 }
             }

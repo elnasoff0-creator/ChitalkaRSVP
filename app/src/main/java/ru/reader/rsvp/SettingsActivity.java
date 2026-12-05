@@ -212,6 +212,15 @@ public class SettingsActivity extends NavigationActivity {
         fontRow.addView(text("Шрифт",15,false),new LinearLayout.LayoutParams(0,-2,1));TextView choice=text(ReaderFontLibrary.choice(this,prefs),14,false);
         choice.setGravity(Gravity.END);choice.setMaxLines(2);choice.setEllipsize(android.text.TextUtils.TruncateAt.END);fontRow.addView(choice,new LinearLayout.LayoutParams(0,-2,2));
         TextView arrow=text(" ▾",18,false);fontRow.addView(arrow);fontRow.setContentDescription("Шрифт: "+ReaderFontLibrary.choice(this,prefs)+". Выбрать");fontRow.setFocusable(true);fontRow.setOnClickListener(v->fontDialog(fontRow));addColorRow(fontRow);
+        LinearLayout weightRow=typographyRow(R.drawable.ic_reading_font_weight);
+        weightRow.addView(text("Толщина шрифта",15,false),new LinearLayout.LayoutParams(0,-2,1));
+        TextView weightValue=text(fontWeightLabel(ReaderFontLibrary.weight(prefs)),15,true);weightRow.addView(weightValue);list.addView(weightRow);
+        SeekBar fontWeight=new SeekBar(this);fontWeight.setMax(6);int currentWeight=ReaderFontLibrary.weight(prefs);fontWeight.setProgress(currentWeight==0?0:(currentWeight-200)/100);list.addView(fontWeight);
+        fontWeight.setContentDescription("Толщина шрифта: 0 — исходная, далее 300–800");
+        fontWeight.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener(){
+            public void onProgressChanged(SeekBar b,int n,boolean user){int value=n==0?0:200+n*100;weightValue.setText(fontWeightLabel(value));if(user){put(ReaderFontLibrary.WEIGHT,value);applyPreview();}}
+            public void onStartTrackingTouch(SeekBar b){} public void onStopTrackingTouch(SeekBar b){}
+        });
         final int percent=ReaderTypography.clampSpacing(prefs.getInt("reading_line_spacing_percent",100));
         LinearLayout spacingRow=typographyRow(R.drawable.ic_reading_line_spacing);spacingRow.addView(text("Межстрочный интервал",15,false),new LinearLayout.LayoutParams(0,-2,1));
         TextView lineLabel=text(lineSpacingLabel(percent),15,true);spacingRow.addView(lineLabel);list.addView(spacingRow);
@@ -225,6 +234,7 @@ public class SettingsActivity extends NavigationActivity {
             @Override public void onStopTrackingTouch(SeekBar bar){}
         });
     }
+    private static String fontWeightLabel(int w){return w==0?"Исходная":String.valueOf(w);}
     private static String lineSpacingLabel(int percent){
         return String.format(java.util.Locale.forLanguageTag("ru-RU"),"%.2f×",percent/100f);
     }
@@ -830,6 +840,16 @@ public class SettingsActivity extends NavigationActivity {
         audioLink(R.drawable.ic_edge_dictionary,"Словарь TTS",
             "", "",()->startActivity(new android.content.Intent(this,EdgeDictionaryActivity.class)));
         audioDivider();
+        if(ChteicoStore.developerUnlocked(this)){
+            header("Edge TTS · Экспериментальные функции");
+            android.widget.Switch architecture=new android.widget.Switch(this);architecture.setShowText(false);architecture.setChecked(prefs.getBoolean(EdgeReadestPolicy.ENABLE,false));
+            audioCard(R.drawable.ic_tts_engine,"Архитектура Readest","Синтез по предложениям. Действует со следующего сеанса озвучивания.",architecture,()->architecture.setChecked(!architecture.isChecked()));
+            android.widget.Switch trim=new android.widget.Switch(this);trim.setShowText(false);trim.setChecked(prefs.getBoolean(EdgeReadestPolicy.TRIM,false));trim.setEnabled(architecture.isChecked());
+            audioCard(R.drawable.ic_audio_timer,"Обрезка краевой тишины","Только для потокового Readest; скачивание глав всегда с PCM-подготовкой.",trim,()->{if(trim.isEnabled())trim.setChecked(!trim.isChecked());});
+            architecture.setOnCheckedChangeListener((b,on)->{prefs.edit().putBoolean(EdgeReadestPolicy.ENABLE,on).apply();trim.setEnabled(on);});
+            trim.setOnCheckedChangeListener((b,on)->prefs.edit().putBoolean(EdgeReadestPolicy.TRIM,on).apply());
+            list.addView(text("Скачивание глав: Readest · синтез 1× · до 4 общих запросов. Правила словаря с пометкой [pause-only] в примечании пропускаются при обрезке тишины.",12,false));audioDivider();
+        }
         header("Аудиокниги MP3 / M4A");
         audioLink(R.drawable.ic_equalizer,"Эквалайзер","Настройка звучания аудиокниг",equalizerLabel(),this::equalizerDialog);
         audioLink(R.drawable.ic_audio_timer,"Автоотмотка после паузы","Вернуться к ранее прослушанному месту",autoRewindLabel(),this::autoRewindDialog);
@@ -1144,10 +1164,6 @@ public class SettingsActivity extends NavigationActivity {
     private boolean webTransferStopped(){if(WebTransferService.current()==null)return true;android.widget.Toast.makeText(this,"Сначала остановите сервер Wi-Fi",android.widget.Toast.LENGTH_SHORT).show();return false;}
     void drawOnlineSettings(){
         header("Переводчик");list.addView(action("Настройки переводчика",R.drawable.ic_translate,()->startActivity(new Intent(this,TranslationSettingsActivity.class))));
-        if(ChteicoStore.developerUnlocked(this))list.addView(action("Стратегия Edge TTS (следующий сеанс)",()->{
-            String[] keys={"blocks","sentences","adaptive"},names={"Блоки","Предложения","Адаптивная"};int selected=2;String value=prefs.getString("edge_strategy_v213","adaptive");for(int i=0;i<keys.length;i++)if(keys[i].equals(value))selected=i;
-            new SwipeDialogs.Builder(this).setTitle("Стратегия Edge TTS").setSingleChoiceItems(names,selected,(d,w)->{prefs.edit().putString("edge_strategy_v213",keys[w]).apply();d.dismiss();}).show();
-        }));
         headerWithHelp("Wi-Fi облако");
         list.addView(action("Открыть передачу по Wi-Fi",R.drawable.ic_wifi_transfer,
             ()->startActivity(new Intent(this,WebTransferActivity.class))));

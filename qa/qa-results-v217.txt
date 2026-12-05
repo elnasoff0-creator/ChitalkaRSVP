@@ -1,0 +1,377 @@
+[1] bash qa/check_java_syntax.sh
+EXIT=0, 3.7s
+PASS: parsed 294 Java files (syntax only, no Android type checks)
+
+[2] bash qa/test_readest_217.sh
+EXIT=0, 2.8s
+PASS: 18829 pure JVM assertions (PCM, timing, gaps, full slug, paths, cover)
+RanobeLIB slug chars=230, title chars=222, URL chars=259
+PASS: RanobeLIB cover URLs, new CDN, old CDN, relative paths, identifiers, host restrictions
+
+[3] python3 qa/check_v217_contracts.py
+EXIT=0, 1.9s
+PASS: 217 developer routing, chapter download route, raw/WAV lifecycle, long URL, typography, MainActivity templates, icon (static contracts; device validation pending)
+
+[4] bash qa/test_text_documents_212.sh
+EXIT=0, 2.5s
+PASS: TXT explicit and automatic encodings, DOCX/ODT ZIP/XML, metadata, headings, lists, table text, invalid ZIP and DTD rejection
+
+[5] bash qa/test_translation_adaptive_213.sh
+EXIT=0, 3.2s
+PASS: translation keys, UTF-16 boundaries, glossary, selection visibility/order, adaptive and legacy grouping, candidate windows
+
+[6] python3 qa/check_v213_contracts.py
+EXIT=0, 2.0s
+PASS: v213 routes, no ML Kit, menu, common translation, live/bulk Edge layout, XML (static only)
+
+[7] bash qa/test_translation_progress_214.sh
+EXIT=0, 2.4s
+PASS: actual progressive block offsets, priority, blank paragraphs, complete coverage, Unicode, inline paragraph anchors and unchanged original word map
+
+[8] python3 qa/check_v214_contracts.py
+EXIT=0, 1.6s
+PASS: v214 progressive UI, isolated inline annotations, canonical library migration, shared cover, compact scrollable menus, manifest and XML (source contracts)
+
+[9] bash qa/test_inline_line_215.sh
+EXIT=0, 1.3s
+PASS: visual-line reservation arithmetic (3072 cases), end offsets, multiple inserts, zero-height removal and swipe thresholds (pure JVM)
+
+[10] python3 qa/check_v215_contracts.py
+EXIT=0, 1.5s
+PASS: v215 in-reader translation, source-offset rows, native line reservations, gesture/menu isolation, lifecycle and themed settings wiring (static)
+
+[11] bash qa/test_ui_216.sh
+EXIT=0, 1.5s
+PASS: 20598 local line and anchored viewport scenarios; multiple gaps, inverse mapping, removal and full-height reveal (pure JVM)
+
+[12] python3 qa/check_v216_contracts.py
+EXIT=0, 1.4s
+PASS: local line mapping, loupe drag lifetime, anchored menu geometry/scroll routes and relocated SAF folders (static; device test required)
+
+[13] python3 qa/test_translation_storage_214.py
+EXIT=0, 4.7s
+PASS: actual translation storage/migration classes typecheck; canonical library, backup, orphan/file retention, resume, revision separation, inline persistence/deletion and mapping (API doubles)
+
+[14] python3 qa/test_v213_compile_hotfix.py
+EXIT=0, 4.0s
+PASS: negative control reproduces ambiguous ClipboardManager and JSONObject/String mismatch
+PASS: corrected expressions compile with Java 17 language/API target (isolated API doubles)
+
+[15] python3 qa/check_performance_211.py
+EXIT=0, 3.4s
+PASS: actual MediaFactsCache persists independent facts, rejects unknown and changed revisions, refreshes values
+PASS: v211 diagnostic gating, audio geometry/cache/cancellation, reader shell and lazy TTS, comic reuse and archive cancellation (source contracts)
+
+[16] python3 qa/check_v201_contracts.py
+EXIT=0, 1.7s
+PASS: exact supplied sepia XML, XML parse, comic aspect-ratio, library menu, web marker, version
+
+[17] bash qa/test_download_operation_201.sh
+EXIT=0, 2.1s
+PASS: exclusive repair isolates writers and releases waiters
+PASS: per-job write barrier, waits for writer, isolated jobs, duplicate mutation rejected, unlock on exception (provider stubs)
+
+[18] bash qa/test_reader_log_feature.sh
+EXIT=0, 5.2s
+PASS: developer mode toggle, disabled no directory/write, pending cancelled, existing events retained
+PASS: local diagnostic log persists, redacts URLs, rotates, exports, clears
+PASS: settings, manifest, FileProvider, Edge event instrumentation, no READ_LOGS
+
+[19] python3 qa/check_v202_contracts.py
+EXIT=0, 1.3s
+PASS: v202 structural contracts; runtime not implied
+
+[20] python3 qa/check_v203_contracts.py
+EXIT=0, 1.6s
+PASS: v203 retained XML, no retry resource, icon routing, comic ready/cancel wiring, web reset, prompt, version and clean README (structural)
+PASS: pet settings last reset action, common red trash and text, confirmation and existing death guard (structural)
+
+[21] python3 qa/check_v204_contracts.py
+EXIT=0, 2.9s
+PASS: failed-current playlist detaches; failed ahead leaves current (JVM player double)
+PASS: v204 structural contracts
+
+[22] bash qa/test_tts_mapping_204.sh
+EXIT=0, 2.4s
+PASS: incremental mapping equals full alignment for prefixes, lookahead and reordered metadata
+PASS: coverage excludes separators and ignored words, distinguishes grouped ranges, validates new/legacy timing, repairs raw metadata, stages/commits pair and rolls back interrupted publication
+PASS: compound, repeated first word, one/many ranges, accents, punctuation, regex/context/ignore, map compatibility and legacy cache (JVM, JSON double)
+
+[23] python3 qa/check_timing_hotfix_204.py
+EXIT=0, 1.4s
+PASS: guarded targeted repair, cache scan accounting, lexical diagnostics, SAF manifest commit ordering (structural checks)
+
+[24] python3 qa/check_performance_hotfix_204.py
+EXIT=0, 1.2s
+PASS: background batched logging and timing probes, indexed lookup, exclusive repair publication, audio-first gating, background index serialization (structural)
+
+[25] python3 qa/check_release_version_208.py
+EXIT=0, 1.2s
+PASS: v1.11.217-beta accepted in both stages
+PASS: v1.11.217 accepted in both stages
+PASS: v1.11.216-beta rejected in both stages
+PASS: v1.11.204-beta-hotfix rejected in both stages
+PASS: v1.11.217-beta-hotfix rejected in both stages
+PASS: v1.11.2170-beta rejected in both stages
+PASS: manifest, README, log version and unchanged timing map format
+
+[26] python3 qa/check_reader_settings_207.py
+EXIT=0, 2.7s
+PASS: 768 channel edits, 4096 HEX round trips, black/none distinction, validation and opacity
+PASS: actual RSVP migration, independence, preference reload, no-color and scale bounds (JVM preferences double)
+PASS: independent explicit panel/ordinary/primary/selection colors and standard inheritance (actual palette functions)
+PASS: common/mode layout, native dropdowns, four slots, independent RSVP/TTS, RGB callbacks/tint protection and Wi-Fi help wiring (source)
+
+[27] python3 qa/check_reader_ui_208.py
+EXIT=0, 2.6s
+PASS: 101 opacity inversions, legacy spacing, safe minimum, simulated multiline baseline geometry, blank/transparent ranges and fade (Android doubles)
+PASS: layout, menu-derived folders, help samples, font popup, first RGB option, transparency and highlight wiring (source)
+Note: /tmp/tmpy2igs54h/ru/reader/rsvp/ReaderUi208Test.java uses unchecked or unsafe operations.
+Note: Recompile with -Xlint:unchecked for details.
+
+[28] python3 qa/check_cursor_comic_209.py
+EXIT=0, 2.5s
+PASS: actual cursor policy, 901 WPM values, pause migration and independent edits, deadlines
+PASS: shared controller, cursor toolbar and independent pauses, chapter generation guard, developer switch (source)
+
+[29] python3 qa/check_comic_icons_210.py
+EXIT=0, 1.9s
+PASS: four bidirectional actual JS scenarios, edge, threshold, hint, haptic, missing chapter, short/fast/reversed/pinch/cancel/zoom, single firing (DOM doubles)
+PASS: 11 exact supplied XMLs, removed duplicate references, unified marks, chapter direction and restoration wiring
+
+[30] python3 qa/test_tts_foreground_resume_203.py
+EXIT=0, 2.4s
+PASS: foreground direct jump, confirmed timing, normal follow, manual selection, stale epoch and unchanged position (extracted Java branch, viewport stub)
+
+[31] python3 qa/test_comic_first_frame_203.py
+EXIT=0, 1.1s
+PASS: actual restore JS waits for decode, acknowledges once, rejects cancelled or broken image (simulated DOM)
+
+[32] python3 qa/check_v199_contracts.py
+EXIT=0, 1.3s
+PASS: v199 menu, vector XML, safe move order, fixed viewport, feeding wiring and resource duplicates (structural checks)
+
+[33] python3 qa/check_drawable_duplicates_200.py
+EXIT=0, 1.2s
+PASS: unique XML structures, drawable references, common trash, theme stroke, approved menu and link
+
+[34] bash qa/test_universal_media_200.sh
+EXIT=0, 1.2s
+PASS: format routing, case-insensitive extensions, explicit HTML ambiguity and unsupported format
+
+[35] bash qa/test_reader_text_reanchor_197.sh
+EXIT=0, 1.4s
+PASS: word and character anchors after removal, nearest surviving passage, repeated text
+
+[36] python3 qa/check_chteico_feeding_194.py
+EXIT=0, 1.5s
+PASS: feeding only on enabled non-egg pet screen; no duplicate block or out-of-scope stage reference
+
+[37] python3 qa/test_chteico_lifecycle_196.py
+EXIT=0, 4.1s
+PASS: actual store migration, mood boundaries, death, feeding guard, farewell and independent fishing choices
+PASS: independently gated developer shimmer toggle
+PASS: developer grave preview preserves all existing keys, restores true stage, allows feeding, clears on disable/reset, real death unchanged
+PASS: shared daily store, deduplicated visual pages, no fake history, pet reset, midnight split
+PASS: UI source wiring (not Android rendering)
+PASS: developer preview selector, grave drawable, live refresh, lifecycle UI still uses real stage (structural)
+Note: /mnt/data/pro217/app/src/main/java/ru/reader/rsvp/ReadingStatisticsStore.java uses or overrides a deprecated API.
+Note: Recompile with -Xlint:deprecation for details.
+Note: /tmp/tmp616o0tuo/android/content/SharedPreferences.java uses unchecked or unsafe operations.
+Note: Recompile with -Xlint:unchecked for details.
+
+[38] python3 qa/test_web_dashboard_196.py
+EXIT=0, 4.2s
+PASS: dashboard projection, reward totals, unknown dates, path isolation
+PASS: authenticated dashboard routes, fixed parent viewport, visible lifetime statistics, four browser tabs
+Note: /mnt/data/pro217/app/src/main/java/ru/reader/rsvp/ReadingStatisticsStore.java uses or overrides a deprecated API.
+Note: Recompile with -Xlint:deprecation for details.
+
+[39] python3 qa/check_v195_contracts.py
+EXIT=0, 1.7s
+PASS: v195 source contracts, browser JS and unique Android resource names; device tests still required
+
+[40] bash qa/test_web_transfer_192.sh
+EXIT=0, 3.3s
+PASS: Web Transfer formats, Unicode filenames, path rejection, bounds, origin and chunked restrictions
+PASS: v192 Web Transfer lifecycle, browser UI, SAF, tabs, TTS word settings, clean docs and XML
+
+[41] bash qa/typecheck_web_transfer_server_192.sh
+EXIT=0, 1.7s
+PASS: WebTransferServer Android API typecheck using isolated javac stubs
+
+[42] bash qa/typecheck_web_transfer_history_193.sh
+EXIT=0, 1.8s
+PASS: Wi-Fi transfer durable journal, byte progress, import, cancellation, idempotency and recovery
+
+[43] bash qa/typecheck_web_transfer_activity_193.sh
+EXIT=0, 1.9s
+PASS: WebTransferActivity Android API typecheck using isolated javac stubs
+
+[44] python3 qa/check_web_transfer_ui_193.py
+EXIT=0, 1.5s
+PASS: v193 toolbar, shared Wi-Fi download history, cancellation, help, SAF, browser IDs and CLEAN docs
+
+[45] bash qa/test_tts_dictionary_csv_190.sh
+EXIT=0, 2.1s
+PASS: CSV roundtrip, BOM, literal/regex, accent, formulas, notes, import modes, duplicates, error lines
+
+[46] bash qa/typecheck_dictionary_store_190.sh
+EXIT=1, 2.4s
+/mnt/data/pro217/app/src/main/java/ru/reader/rsvp/EdgeDictionaryStore.java:357: error: constructor Entry in class Entry cannot be applied to given types;
+                    try{entries.add(new EdgeSpeechTextTransform.Entry(
+                                    ^
+  required: int,String,String,String,boolean
+  found:    int,String,String,String,boolean,boolean
+  reason: actual and formal argument lists differ in length
+1 error
+
+[47] bash qa/test_tts_scroll_controller_190.sh
+EXIT=0, 2.2s
+PASS: full follow animation, explicit retarget, epoch cancellation, manual scroll
+
+[48] bash qa/test_reader_and_comic_restore_191.sh
+EXIT=0, 3.0s
+PASS stable chapter IDs, fraction and fast-return routing
+PASS source integration: reading tab, position restoration, comic cancellation and logging
+
+[49] python3 qa/check_v190_contracts.py
+EXIT=0, 2.1s
+PASS: version 193, scrolling lifecycle, Android CSV SAF UI, SQLite migration, atomic import, CLEAN docs
+
+[50] bash qa/test_reader_tts_scroll_189.sh
+EXIT=0, 2.9s
+PASS: active word follow, variable viewport, bounded retargetable scroll
+PASS: bubble scales inside fixed pet frame and truncation bounds
+PASS: version 193, scrolling lifecycle, Android CSV SAF UI, SQLite migration, atomic import, CLEAN docs
+
+[51] bash qa/test_edge_startup_188.sh
+EXIT=0, 2.5s
+PASS: v188 explicit Edge reselect and bounded SAF restore policy
+PASS: v188 monotonic trace correlation and privacy-safe stages
+
+[52] python3 qa/check_v188_contracts.py
+EXIT=0, 1.3s
+PASS: v188 forced switch, first-audio trace, bounded SAF and CLEAN documentation
+
+[53] bash qa/test_edge_sentence_blocks_182.sh
+EXIT=0, 2.2s
+v198 benchmark: paragraphs=100, groups=7, startup groups=2
+v198 benchmark: legacy groups=100, new groups=44
+PASS: whole sentences, UTF-8, manual selection, abbreviations, adaptation
+
+[54] bash qa/test_edge_fits_198.sh
+EXIT=0, 3.0s
+PASS: speech byte check matches actual transform for empty, legacy, ignore and SQLite rules
+
+[55] bash qa/test_edge_sentence_seek.sh
+EXIT=0, 5.1s
+PASS: v187 full sentence replay, pre-roll, first-word metadata and highlight guard
+PASS: v187 selection is painted before audio, cached/isolated replay and Media3 arm contracts
+PASS: selected MP3 is armed before prepare/play, no future-track substitution, 429 guarded
+
+[56] python3 qa/check_v182_contracts.py
+EXIT=0, 2.3s
+PASS: v182 version, UI, SAF, Edge image, Ranobes URL, sentence-safe wiring and XML
+
+[57] bash qa/test_edge_live_buffer.sh
+EXIT=0, 2.0s
+PASS: first-frame progressive reading, EOF, replay, cancellation
+
+[58] bash qa/test_edge_transitions_183.sh
+EXIT=0, 1.6s
+PASS: parallel live MP3, immediate next audio, bounded stall, cancellation
+
+[59] bash qa/test_edge_prefetch_planner.sh
+EXIT=0, 1.2s
+PASS: Quickify-inspired six-candidate limit, char budget, count limit
+
+[60] bash qa/check_edge_serial_playback.sh
+EXIT=0, 1.3s
+PASS: candidate prefetch, end-of-track continuation, reusable sockets, adaptive whole-sentence groups
+
+[61] bash qa/test_edge_startup_singleflight.sh
+EXIT=0, 2.8s
+PASS: entry into TTS does not issue a manual priority request or redundant warmups
+PASS: Play promotes the exact warmup ticket without a new request
+
+[62] bash qa/test_edge_priority.sh
+EXIT=0, 8.7s
+PASS: four bulk slots, reader and prefetch preemption, headroom, repair, cooldown and reduced rate after 429
+
+[63] bash qa/test_edge_speech_files.sh
+EXIT=0, 2.2s
+PASS: four concurrent disk spools, valid publication, invalid rejection, cancellation cleanup
+PASS: complete MP3 accepted, partial not published, invalid MP3 rejected
+
+[64] bash qa/test_edge_save_contract.sh
+EXIT=0, 3.1s
+PASS: stable request identity used for EdgeStreamingService cache commit
+
+[65] bash qa/test_edge_speech_engine.sh
+EXIT=0, 8.3s
+PASS: MP3 with spaced headers and terminal control packet, voice/rate, endpoint, one handshake
+PASS: bulk delivers MP3 frames without returning an audio-sized byte array
+PASS: 429 fail-fast, adaptive cooldown, no retry storm
+PASS: HTTP 403 scenario: recover, calls=2
+PASS: HTTP 403 scenario: repeat-403, calls=2
+PASS: HTTP 403 scenario: bad-date, calls=1
+PASS: HTTP 403 scenario: same-window, calls=1
+PASS: two turns, one handshake, cached open websocket reused
+PASS: bounded resource pool and four parallel turns
+PASS: HTTP429, no automatic transport retry, server cooldown
+PASS: cancelled resource destroyed; next request uses fresh socket
+
+[66] bash qa/test_edge_429_silent.sh
+EXIT=0, 1.4s
+PASS: Retry-After HTTP 429 cooldown; no foreground Toast
+
+[67] bash qa/test_edge_reuse_pool.sh
+EXIT=0, 3.7s
+PASS: two turns, one handshake, cached open websocket reused
+PASS: bounded resource pool and four parallel turns
+PASS: HTTP429, no automatic transport retry, server cooldown
+PASS: cancelled resource destroyed; next request uses fresh socket
+
+[68] python3 qa/test_edge_idle_expiry_compilation.py
+EXIT=0, 2.0s
+PASS: idleExpiry original initializer compiles with javac (no illegal forward reference)
+
+[69] bash qa/test_pet_quotes_184.sh
+EXIT=0, 0.7s
+PASS: 50/50 tap categories, 100% normal without enabled quotes, samples=200000
+
+[70] python3 qa/test_quotes_sqlite_184.py
+EXIT=0, 1.2s
+PASS: v184 SQLite quotes CRUD, deduplication, companion flags and lossless annotation migration
+
+[71] bash qa/test_reader_selection_navigation_185.sh
+EXIT=0, 1.5s
+PASS: v185 selection geometry, crossing, UTF-16, manual TTS seek and stale callbacks
+
+[72] bash qa/test_word_boundary_refresh_186.sh
+EXIT=0, 1.0s
+PASS: WordBoundary refresh delay is bounded, prompt and audio-speed-aware
+
+[73] bash qa/test_reader_touch_policy_186.sh
+EXIT=0, 1.0s
+PASS: touch policy separates tap, long press, scroll, recycled row and multi-touch
+
+[74] python3 qa/check_v186_contracts.py
+EXIT=0, 1.0s
+PASS: v186 custom selection, themed teardrop handles, 1.5dp dictionary icons, smooth WordBoundary, live downloads, quotes and CLEAN docs
+
+[75] mkdir -p /tmp/reader-qa-186 && javac -d /tmp/reader-qa-186 qa/ReaderActivityMethodCheck.java && java -cp /tmp/reader-qa-186 ReaderActivityMethodCheck
+EXIT=0, 1.4s
+PASS: ReaderActivity handlers exist and all unqualified calls resolve structurally
+warning: [options] system modules path not set in conjunction with -source 17
+
+RESULT: 74/75
+
+FIRST RUN: 72/73 (legacy extracted playback fixture, updated to include actual resetMedia/releasePrepared and retested).
+SECOND RUN: 74/75 (dictionary fixture still used old Entry constructor).
+TARGETED RETEST: bash qa/typecheck_dictionary_store_190.sh
+PASS: EdgeDictionaryStore Java types, SQLite migration/import API, background option precompile
+EXIT=0
+FINAL AFTER TARGETED RETEST: 75/75 command groups passed.
+Android compilation and device tests: NOT RUN.

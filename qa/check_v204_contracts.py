@@ -15,13 +15,16 @@ local=read('AudioPlaybackService')
 for x in ('LocalSynthesis snapshot=localSnapshots.get(id)','snapshot.speech','snapshot.file'): assert x in local,x
 assert 'Подробная диагностика TTS' in read('ReaderLogActivity')
 assert 'diagnostic_tts_detail' in read('ReaderDiagnosticLog')
-assert 'versionCode 21600' in (root/'app/build.gradle').read_text()
+assert 'versionCode 21700' in (root/'app/build.gradle').read_text()
 a=player.index('    private void detachFailedCurrent(){');b=player.index('    /** Only called with fully assembled',a)
 methods=player[a:b]
+reset=player[player.index('    private void releasePrepared('):player.index('    private void removeRange(')]
+methods=reset+methods
 code='''import java.util.*;
 public class FailedQueueTest {
  static class Buffer {void fail(java.io.IOException e){}}
- static class Track {String key; Buffer live; Track(String key,boolean streaming){this.key=key;live=streaming?new Buffer():null;}}
+ static class Prepared {int deleted;void delete(){deleted++;}}
+ static class Track {String key; Buffer live; Prepared prepared; Track(String key,boolean streaming){this.key=key;live=streaming?new Buffer():null;}}
  ArrayList<Track> tracks=new ArrayList<>();
  int lastIndex=0;String notifiedEndKey="old",armedSeekKey="",playbackError="error";long armedSeekMs=0;
  boolean requestedPlay=true;Player player=new Player();void notifyState(){}
@@ -30,7 +33,9 @@ public class FailedQueueTest {
 '''+methods+'''
  public static void main(String[] args){
    FailedQueueTest x=new FailedQueueTest();x.tracks.add(new Track("failed",true));x.tracks.add(new Track("next",false));
+   Prepared p=new Prepared();x.tracks.get(1).prepared=p;
    x.evictFailedLive("failed");
+   if(p.deleted!=1)throw new AssertionError("prepared file not released");
    if(!x.requestedPlay||!x.tracks.isEmpty()||x.player.stops!=1||x.player.clears!=1||x.player.removes!=0)throw new AssertionError("failed current advanced to next");
    x=new FailedQueueTest();x.tracks.add(new Track("current",false));x.tracks.add(new Track("ahead",true));
    x.evictFailedLive("ahead");

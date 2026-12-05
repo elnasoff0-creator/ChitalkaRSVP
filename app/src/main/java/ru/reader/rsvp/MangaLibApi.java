@@ -49,19 +49,10 @@ final class MangaLibApi {
     private static final String USER_AGENT="Mozilla/5.0 (Linux; Android 14; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36";
 
     static String validSlug(String slug){
-        if(slug==null||!slug.matches("[0-9]{1,12}--[a-zA-Z0-9_-]{1,180}"))throw new IllegalArgumentException("Некорректный идентификатор MangaLib");
+        if(slug==null||!LibTitleSlug.valid(slug))throw new IllegalArgumentException("Некорректный идентификатор MangaLib");
         return slug;
     }
-    static String slugFromLink(String entered){
-        if(entered==null)return "";
-        String q=entered.trim();
-        if(q.matches("[0-9]{1,12}--[a-zA-Z0-9_-]{1,180}"))return q;
-        if(q.matches("(?i)^(www\\.)?mangalib\\.(me|org)/.*"))q="https://"+q;
-        try{Uri u=Uri.parse(q);if(!"https".equalsIgnoreCase(u.getScheme())||!isMangaLibHost(u.getHost()))return "";
-            for(String part:u.getPathSegments())if(part.matches("[0-9]{1,12}--[a-zA-Z0-9_-]{1,180}"))return part;
-        }catch(Exception ignored){}
-        return "";
-    }
+    static String slugFromLink(String input){return LibTitleSlug.fromLink(input,false);}
     private static boolean isMangaLibHost(String host){
         return host!=null&&(host.equalsIgnoreCase("mangalib.me")||host.equalsIgnoreCase("www.mangalib.me")
             ||host.equalsIgnoreCase("mangalib.org")||host.equalsIgnoreCase("www.mangalib.org"));
@@ -87,8 +78,8 @@ final class MangaLibApi {
             if(parts.isEmpty())return "";
             String last=parts.get(parts.size()-1);
             if("manga".equals(last)||"ru".equals(last))return "";
-            if(last.matches("[0-9]{1,12}--[a-zA-Z0-9_-]{1,180}"))return "";
-            return last.matches("[a-zA-Z0-9_-]{2,180}")?last.replace('-', ' ').replace('_',' '):"";
+            if(LibTitleSlug.valid(last))return "";
+            return (last.length()>=2&&LibTitleSlug.validName(last))?last.replace('-', ' ').replace('_',' '):"";
         }catch(Exception ignored){return value;}
     }
     static JSONObject objectData(JSONObject root){JSONObject d=root.optJSONObject("data");return d!=null?d:root;}

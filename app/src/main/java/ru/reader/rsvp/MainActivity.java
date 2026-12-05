@@ -358,7 +358,7 @@ public class MainActivity extends NavigationActivity {
     int subduedText() { return ReadingThemeCycle.isDark(bg) ? 0xffbcb7b1 : 0xff9d948a; }
 
     int dp(int n) { return (int) (getResources().getDisplayMetrics().density * n + .5f); }
-    Typeface type() { return ReaderFontLibrary.selected(this,prefs); }
+    Typeface type() { return ReaderFontLibrary.base(this,prefs); }
     int accent() { return ReaderButtonColors.accent(this, 0xff9A5E40); }
     int panelColor() { return prefs.getInt("panel_color", ReadingThemeCycle.isDark(bg) ? 0xff2a2d33 : 0xfffff9f1); }
     int softPanel() { return ReadingThemeCycle.isDark(bg) ? 0xff333842 : 0xfff5ede2; }
@@ -578,14 +578,14 @@ public class MainActivity extends NavigationActivity {
             LinearLayout recentBody=row();recentBody.setGravity(Gravity.CENTER_VERTICAL);recentCard.addView(recentBody);
             recentBody.addView(audioCover(lastBook,88),new LinearLayout.LayoutParams(dp(88),dp(88)));
             LinearLayout recentInfo=column();LinearLayout.LayoutParams ri=new LinearLayout.LayoutParams(0,-2,1);ri.leftMargin=dp(12);recentBody.addView(recentInfo,ri);
-            TextView name=text(lastBook.name,17,true);name.setMaxLines(2);name.setEllipsize(TextUtils.TruncateAt.END);name.setSingleLine(false);recentInfo.addView(name);
+            TextView name=resumeTitle(lastBook.name);recentInfo.addView(name);
             int chapter=Math.min(Math.max(0,prefs.getInt("audio_segment:"+lastBook.id,0)),Math.max(0,lastBook.chapters.size()-1));
             int listenProgress = audioProgress(lastBook);
             long audioMillis=Math.max(0,prefs.getInt("audio_pos:"+lastBook.id,0));
             long seconds=audioMillis/1000L;
             String audioPosition=(seconds/60)+":"+String.format(Locale.ROOT,"%02d",seconds%60);
             TextView pos=text("Глава "+(chapter+1)+"/"+Math.max(1,lastBook.uris.size())+" · "+audioPosition+" · "+listenProgress+"%",12,false);
-            pos.setSingleLine(true);pos.setEllipsize(TextUtils.TruncateAt.END);pos.setTextColor(listenProgress >= 100 ? subduedText() : faintText());recentInfo.addView(pos);
+            resumeProgress(pos);pos.setTextColor(listenProgress >= 100 ? subduedText() : faintText());recentInfo.addView(pos);
             addResumeButton(recentInfo,()->openAudioBook(lastBook.id,true),listenProgress>=100?"Слушать снова":"Продолжить",v->audioMenu(lastBook,v));
             recentCard.setOnClickListener(v->openAudioBook(lastBook.id));
             add(contentWrap,recentCard);
@@ -828,7 +828,7 @@ public class MainActivity extends NavigationActivity {
     /** All three resume cards share the original compact book Continue button. */
     private TextView addResumeButton(LinearLayout info,Runnable action,String label,View.OnClickListener menu){
         TextView button=buttonish(label,accent(),Color.WHITE,true);
-        button.setTextSize(12);
+        button.setTextSize(12);button.setSingleLine(true);button.setEllipsize(TextUtils.TruncateAt.END);
         pad(button,8,6,8,6);
         LinearLayout line=row();line.setGravity(Gravity.CENTER_VERTICAL);
         LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2);lp.topMargin=dp(8);info.addView(line,lp);
@@ -837,13 +837,15 @@ public class MainActivity extends NavigationActivity {
         button.setOnClickListener(v->action.run());
         return button;
     }
+    private TextView resumeTitle(String title){TextView v=text(title,15,true);v.setSingleLine(false);v.setLines(2);v.setEllipsize(TextUtils.TruncateAt.END);v.setGravity(Gravity.TOP);return v;}
+    private void resumeProgress(TextView v){v.setSingleLine(false);v.setLines(2);v.setEllipsize(TextUtils.TruncateAt.END);v.setGravity(Gravity.TOP);}
     private String readingResumeStats(BookMeta m){
         String activeUri=TranslationLinks.resume(this,m.uri);boolean translated=!activeUri.equals(m.uri);
         String chapter=prefs.getString("book_shared_chapter:"+activeUri,m.chapter==null?"":m.chapter).trim();
         if(chapter.isEmpty())chapter="Глава не указана";
         int current=Math.max(1,UnifiedReadingProgress.read(prefs,activeUri,translated?0:m.index)+1);
         int total=prefs.getInt("book_words:"+activeUri,translated?0:m.wordCount>0?m.wordCount:(currentUri.equals(m.uri)?words.length:0));
-        String position=total>0?"Поз. "+Math.min(current,total)+"/"+total:"Поз. "+current;
+        String position=total>0?Math.min(current,total)+"/"+total:String.valueOf(current);
         int percent=total>0?(int)Math.min(100,(long)current*100/total):Math.max(0,Math.min(100,m.progress));
         return (translated?"Перевод · ":"")+chapter+" · "+position+" · "+percent+"%";
     }
@@ -853,11 +855,10 @@ public class MainActivity extends NavigationActivity {
         card.addView(coverView(m.title,m.uri),new LinearLayout.LayoutParams(dp(88),dp(88)));
         LinearLayout info=column();LinearLayout.LayoutParams infoLp=new LinearLayout.LayoutParams(0,-2,1);
         infoLp.leftMargin=dp(12);card.addView(info,infoLp);
-        TextView name=text(m.title,17,true);name.setMaxLines(2);name.setEllipsize(TextUtils.TruncateAt.END);
+        TextView name=resumeTitle(m.title);
         info.addView(name);
-        if(WebPageImporter.temporary(this,m.uri)){TextView status=text(android.net.Uri.parse(WebPageImporter.source(this,m.uri)).getHost()+" · Временная веб-страница",12,false);status.setTextColor(faintText());info.addView(status);}
-        TextView progress=text((m.format.toLowerCase(java.util.Locale.ROOT).matches("txt|docx|odt")?m.format.toUpperCase(java.util.Locale.ROOT)+" · ":"")+readingResumeStats(m),12,false);progress.setTextColor(faintText());
-        progress.setMaxLines(2);progress.setEllipsize(TextUtils.TruncateAt.END);info.addView(progress);
+        TextView progress=text((m.format.toLowerCase(java.util.Locale.ROOT).matches("txt|docx|odt")?m.format.toUpperCase(java.util.Locale.ROOT)+" · ":"")+readingResumeStats(m)+(WebPageImporter.temporary(this,m.uri)?" · Временная веб-страница":""),12,false);progress.setTextColor(faintText());
+        resumeProgress(progress);info.addView(progress);
         addResumeButton(info,()->openBook(m.uri,false,true),"Продолжить",v->bookMenu(m,v));
         card.setOnClickListener(v->openBook(m.uri,false,true));
         return card;
@@ -1163,7 +1164,7 @@ public class MainActivity extends NavigationActivity {
 
         wordView = text("", size, true);
         wordView.setGravity(Gravity.CENTER);
-        wordView.setTypeface(type(), Typeface.BOLD);
+        wordView.setTypeface(ReaderFontLibrary.rsvp(this,prefs));
         pad(wordView, 20);
         readerWrap.addView(wordView, new FrameLayout.LayoutParams(-1, -1));
         rsvpPane = wordView;
@@ -1173,7 +1174,7 @@ public class MainActivity extends NavigationActivity {
         normalScroll.setVerticalScrollBarEnabled(true);
         normalText = text("", Math.max(12, (int) (size * .58f)), false);
         updateNormalPage(false);
-        normalText.setTypeface(type());
+        normalText.setTypeface(ReaderFontLibrary.selected(this,prefs));
         normalText.setLineSpacing(dp(6), 1.18f);
         pad(normalText, 18);
         normalScroll.addView(normalText, new ScrollView.LayoutParams(-1, -2));
@@ -1249,7 +1250,7 @@ public class MainActivity extends NavigationActivity {
             if (begin + current.length() < result.length()) span.setSpan(new RelativeSizeSpan(.40f), begin + current.length(), result.length(), 33);
             wordView.setText(span);
             wordView.setTextSize(size);
-            wordView.setTypeface(type(), Typeface.BOLD);
+            wordView.setTypeface(ReaderFontLibrary.rsvp(this,prefs));
         }
         updateProgress();
     }
@@ -1527,8 +1528,8 @@ public class MainActivity extends NavigationActivity {
         content.addView(comicCover(recent,88,88,true),new LinearLayout.LayoutParams(dp(88),dp(88)));
         LinearLayout info=column();LinearLayout.LayoutParams detailLp=new LinearLayout.LayoutParams(0,-2,1);
         detailLp.leftMargin=dp(12);content.addView(info,detailLp);
-        TextView name=text(recent.title,17,true);name.setMaxLines(2);name.setEllipsize(TextUtils.TruncateAt.END);info.addView(name);
-        TextView progress=text(("pdf".equals(recent.kind)?"PDF · ":"")+recent.compactProgress(),12,false);progress.setTextColor(faintText());info.addView(progress);
+        TextView name=resumeTitle(recent.title);info.addView(name);
+        TextView progress=text(("pdf".equals(recent.kind)?"PDF · ":"")+recent.compactProgress().replace("Страница ","Стр. ").replace("Стр ","Стр. "),12,false);progress.setTextColor(faintText());resumeProgress(progress);info.addView(progress);
         addResumeButton(info,()->openComic(recent.uri),"Продолжить",v->comicMenu(recent,v));
         card.setOnClickListener(v->openComic(recent.uri));
         add(host,card);
@@ -1556,7 +1557,7 @@ public class MainActivity extends NavigationActivity {
                 infoLp.setMargins(dp(10),0,dp(5),0);line.addView(info,infoLp);
                 TextView title=text(item.title,16,true);title.setMaxLines(2);
                 title.setEllipsize(TextUtils.TruncateAt.END);info.addView(title);
-                TextView progress=text(("pdf".equals(item.kind)?"PDF · ":"")+item.compactProgress(),12,false);
+                TextView progress=text(("pdf".equals(item.kind)?"PDF · ":"")+item.compactProgress().replace("Страница ","Стр. ").replace("Стр ","Стр. "),12,false);
                 progress.setTextColor(faintText());info.addView(progress);
                 View more=itemMenuButton(v->comicMenu(item,v));
                 line.addView(more,new LinearLayout.LayoutParams(dp(38),dp(42)));

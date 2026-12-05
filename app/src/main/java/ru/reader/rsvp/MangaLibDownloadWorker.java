@@ -100,14 +100,14 @@ public final class MangaLibDownloadWorker extends Worker {
     /** The source CBZ is cached until a verified destination URI is persisted. */
     private static String exportToSelectedFolder(Context ctx,File output,MangaLibStorage.Job job)throws IOException{
         return DownloadFolderPicker.exportFile(ctx,DownloadFolderPicker.MANGA,output,
-            MangaLibStorage.safe(job.series)+"__"+MangaLibStorage.safe(job.slug),
+            LibTitleSlug.externalName(MangaLibStorage.safe(job.series)+"__"+MangaLibStorage.safe(job.slug),job.slug),
             "Том "+MangaLibStorage.safe(job.volume)).toString();
     }
     private static void exportCover(Context ctx,MangaLibStorage.Job job){
         try{
             File source=MangaDownloadCover.file(ctx,job.slug);
             if(!source.isFile()||source.length()==0)return;
-            File dir=new File(ctx.getCacheDir(),"manga_saf_cover_"+MangaLibStorage.safe(job.slug));
+            File dir=new File(ctx.getCacheDir(),"manga_saf_cover_"+MangaLibStorage.safe(LibTitleSlug.localName(job.slug)));
             if(!dir.isDirectory()&&!dir.mkdirs())throw new IOException("Нельзя подготовить обложку");
             File file=new File(dir,"cover.jpg");
             try(java.io.InputStream in=new java.io.FileInputStream(source);
@@ -115,7 +115,7 @@ public final class MangaLibDownloadWorker extends Worker {
                 byte[] bytes=new byte[32768];int n;while((n=in.read(bytes))!=-1)out.write(bytes,0,n);
             }
             DownloadFolderPicker.exportFile(ctx,DownloadFolderPicker.MANGA,file,
-                MangaLibStorage.safe(job.series)+"__"+MangaLibStorage.safe(job.slug));
+                LibTitleSlug.externalName(MangaLibStorage.safe(job.series)+"__"+MangaLibStorage.safe(job.slug),job.slug));
             file.delete();
         }catch(IOException error){DownloadFolderPicker.recordIssue(ctx,DownloadFolderPicker.MANGA,error);}
     }
