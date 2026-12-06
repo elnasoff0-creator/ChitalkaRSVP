@@ -608,7 +608,7 @@ public final class DownloadActivity extends NavigationActivity {
     private void openFolder(DownloadsRepository.Item item){
         if(item!=null&&item.previewOnly){resolvePreview(item,checked->openFolder(checked));return;}
         if(DownloadsRepository.EDGE.equals(item.type)){
-            EdgeFolderPicker.browse(this);return;
+            startActivity(new Intent(this,EdgeFileExplorerActivity.class).putExtra("edge_uri",item.bookUri).putExtra("edge_title",item.title));return;
         }
         if(item.folder==null||!item.folder.isDirectory()){Toast.makeText(this,"Папка аудио пока не создана",Toast.LENGTH_SHORT).show();return;}
         startActivity(new Intent(this,EdgeFileExplorerActivity.class).putExtra("book_folder",item.folder.getAbsolutePath()));

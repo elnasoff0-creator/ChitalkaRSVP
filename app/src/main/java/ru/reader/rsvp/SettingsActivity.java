@@ -215,10 +215,10 @@ public class SettingsActivity extends NavigationActivity {
         LinearLayout weightRow=typographyRow(R.drawable.ic_reading_font_weight);
         weightRow.addView(text("Толщина шрифта",15,false),new LinearLayout.LayoutParams(0,-2,1));
         TextView weightValue=text(fontWeightLabel(ReaderFontLibrary.weight(prefs)),15,true);weightRow.addView(weightValue);list.addView(weightRow);
-        SeekBar fontWeight=new SeekBar(this);fontWeight.setMax(6);int currentWeight=ReaderFontLibrary.weight(prefs);fontWeight.setProgress(currentWeight==0?0:(currentWeight-200)/100);list.addView(fontWeight);
-        fontWeight.setContentDescription("Толщина шрифта: 0 — исходная, далее 300–800");
+        SeekBar fontWeight=new SeekBar(this);fontWeight.setMax(ReaderFontWeight.MAX_STEP);int currentWeight=ReaderFontLibrary.weight(prefs);fontWeight.setProgress(ReaderFontWeight.toStep(currentWeight));list.addView(fontWeight);
+        fontWeight.setContentDescription("Толщина шрифта: исходная, 50, затем 100–1000");
         fontWeight.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener(){
-            public void onProgressChanged(SeekBar b,int n,boolean user){int value=n==0?0:200+n*100;weightValue.setText(fontWeightLabel(value));if(user){put(ReaderFontLibrary.WEIGHT,value);applyPreview();}}
+            public void onProgressChanged(SeekBar b,int n,boolean user){int value=ReaderFontWeight.fromStep(n);weightValue.setText(fontWeightLabel(value));if(user){put(ReaderFontLibrary.WEIGHT,value);applyPreview();}}
             public void onStartTrackingTouch(SeekBar b){} public void onStopTrackingTouch(SeekBar b){}
         });
         final int percent=ReaderTypography.clampSpacing(prefs.getInt("reading_line_spacing_percent",100));
@@ -837,19 +837,12 @@ public class SettingsActivity extends NavigationActivity {
             backupTtsSettingRow();
         }
         audioToggle(R.drawable.ic_tts_autoplay,"Автовоспроизведение при касании","Начинать озвучку сразу после выбора предложения","tts_tap_autoplay",false);
+        audioToggle(R.drawable.ic_audio_timer,"Обрезка краевой тишины",
+            "Edge TTS: удалять только краевую тишину и рассчитывать паузы между предложениями. Для новых и скачанных глав; действует со следующего сеанса, без повторного синтеза.",
+            EdgeReadestPolicy.TRIM,false);
         audioLink(R.drawable.ic_edge_dictionary,"Словарь TTS",
             "", "",()->startActivity(new android.content.Intent(this,EdgeDictionaryActivity.class)));
         audioDivider();
-        if(ChteicoStore.developerUnlocked(this)){
-            header("Edge TTS · Экспериментальные функции");
-            android.widget.Switch architecture=new android.widget.Switch(this);architecture.setShowText(false);architecture.setChecked(prefs.getBoolean(EdgeReadestPolicy.ENABLE,false));
-            audioCard(R.drawable.ic_tts_engine,"Архитектура Readest","Синтез по предложениям. Действует со следующего сеанса озвучивания.",architecture,()->architecture.setChecked(!architecture.isChecked()));
-            android.widget.Switch trim=new android.widget.Switch(this);trim.setShowText(false);trim.setChecked(prefs.getBoolean(EdgeReadestPolicy.TRIM,false));trim.setEnabled(architecture.isChecked());
-            audioCard(R.drawable.ic_audio_timer,"Обрезка краевой тишины","Только для потокового Readest; скачивание глав всегда с PCM-подготовкой.",trim,()->{if(trim.isEnabled())trim.setChecked(!trim.isChecked());});
-            architecture.setOnCheckedChangeListener((b,on)->{prefs.edit().putBoolean(EdgeReadestPolicy.ENABLE,on).apply();trim.setEnabled(on);});
-            trim.setOnCheckedChangeListener((b,on)->prefs.edit().putBoolean(EdgeReadestPolicy.TRIM,on).apply());
-            list.addView(text("Скачивание глав: Readest · синтез 1× · до 4 общих запросов. Правила словаря с пометкой [pause-only] в примечании пропускаются при обрезке тишины.",12,false));audioDivider();
-        }
         header("Аудиокниги MP3 / M4A");
         audioLink(R.drawable.ic_equalizer,"Эквалайзер","Настройка звучания аудиокниг",equalizerLabel(),this::equalizerDialog);
         audioLink(R.drawable.ic_audio_timer,"Автоотмотка после паузы","Вернуться к ранее прослушанному месту",autoRewindLabel(),this::autoRewindDialog);

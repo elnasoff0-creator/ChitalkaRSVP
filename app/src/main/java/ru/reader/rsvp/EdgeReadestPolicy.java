@@ -2,7 +2,10 @@ package ru.reader.rsvp;
 
 /** Pure sentence/PCM policy. Timings always refer to the unmodified source MP3. */
 final class EdgeReadestPolicy {
-    static final String ENABLE="edge_readest_experimental_v217", TRIM="edge_readest_trim_v217";
+    // Retain the v217 preference key to migrate the user's selected value.
+    static final String TRIM="edge_readest_trim_v217";
+    static boolean sentenceLayout(int savedState,boolean savedReadest){return savedState==0||savedReadest;}
+    static int playbackMode(boolean trim){return trim?2:1;}
     static final int PCM_LIMIT=12*1024*1024;
     private EdgeReadestPolicy(){}
     static boolean decorative(String text){

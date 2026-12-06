@@ -84,6 +84,7 @@ public final class EdgeChapterDownloadsActivity extends NavigationActivity {
         lp.leftMargin=dp(10);header.addView(label,lp);
         TextView book=text(title,15,false);book.setTextColor(MUTED);LinearLayout.LayoutParams bookLp=new LinearLayout.LayoutParams(-1,-2);
         bookLp.topMargin=dp(13);root.addView(book,bookLp);
+        root.addView(button("Открыть файлы озвучивания",()->startActivity(new Intent(this,EdgeFileExplorerActivity.class).putExtra("edge_uri",uri).putExtra("edge_title",title))));
         summary=text("Проверка сохранённых MP3…",14,false);LinearLayout.LayoutParams sp=new LinearLayout.LayoutParams(-1,-2);
         sp.topMargin=dp(12);root.addView(summary,sp);
         LinearLayout overall=new LinearLayout(this);overall.setGravity(Gravity.CENTER_VERTICAL);

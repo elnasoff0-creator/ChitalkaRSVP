@@ -1,6 +1,6 @@
 from pathlib import Path
 r=Path(__file__).resolve().parents[1];j=r/'app/src/main/java/ru/reader/rsvp';read=lambda name:(j/(name+'.java')).read_text()
-assert 'versionCode 21700' in (r/'app/build.gradle').read_text()
+assert 'versionCode 21800' in (r/'app/build.gradle').read_text()
 assert 'new File(c.getCacheDir(),"web_pages")' in read('WebPageImporter')
 assert 'WebPageImporter.temporary(this,docUri))return;' in read('ReaderActivity')
 assert 'Сохранить локально' in read('ReaderSheets') and 'Сохранить локально' in read('MainActivity')
@@ -8,8 +8,9 @@ assert 'WebPageImporter.saveLocal' in read('DownloadActivity')
 assert 'epoch!=generation(id)' in read('DownloadOperationCoordinator')
 assert 'for(ExecutorService e:new ExecutorService[]{s.dictionaryScan' not in read('EdgeStreamingService')
 assert 'WebPageImporter.temporary(this,bookUri)||EdgeFolderPicker.selected' in read('EdgeStreamingService')
-# Callback owns its own this; nested lambdas retain that lexical receiver.
-assert 'WebPageImporter.temporary(EdgeStreamingService.this,saveUri)' in read('EdgeStreamingService')
+# The new publication method owns the service receiver and must reject temporary web books.
+publication=read('EdgeStreamingService').split('private void scheduleReadestPublication(',1)[1].split('private void saveOverride(',1)[0]
+assert publication.index('WebPageImporter.temporary(this,uri)')<publication.index('EdgeChapterArchive.publishReadestIfMissing(')
 assert 'WebPageImporter.temporary(this,saveUri)' not in read('EdgeStreamingService')
 assert 'FILE_COUNT=5' in read('ReaderDiagnosticLog')
 assert 'for(int n=lines.size()-1;n>=0;n--)' in read('ReaderDiagnosticLog')

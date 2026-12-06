@@ -29,6 +29,7 @@ import java.util.Comparator;
 public class EdgeFileExplorerActivity extends NavigationActivity {
     private static final int CHOOSE_EXPORT_FOLDER=509;
     private File folder;
+    private EdgeSavedFilesBrowser edgeBrowser;
     private ListView filesView;
     private TextView subtitle;
     private final ArrayList<File> files=new ArrayList<>();
@@ -43,6 +44,10 @@ public class EdgeFileExplorerActivity extends NavigationActivity {
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
+        String edgeUri=getIntent().getStringExtra("edge_uri");
+        if(edgeUri!=null&&!edgeUri.isEmpty()){
+            edgeBrowser=new EdgeSavedFilesBrowser(this,edgeUri,getIntent().getStringExtra("edge_title"));edgeBrowser.open();return;
+        }
         String path=getIntent().getStringExtra("book_folder");
         try {
             File root=getExternalFilesDir(android.os.Environment.DIRECTORY_DOCUMENTS);
@@ -79,6 +84,9 @@ public class EdgeFileExplorerActivity extends NavigationActivity {
         refresh();
     }
 
+    @Override public void onBackPressed(){if(edgeBrowser!=null&&edgeBrowser.back())return;super.onBackPressed();}
+    @Override protected void onPause(){if(edgeBrowser!=null)edgeBrowser.stopPreview();super.onPause();}
+    @Override protected void onDestroy(){if(edgeBrowser!=null)edgeBrowser.close();super.onDestroy();}
     private void refresh() {
         files.clear();
         File[] list=folder.listFiles(f->f.isFile() && (EdgeAudioFormat.forFilename(f.getName())!=null||f.getName().equals("sentences.json")));
@@ -117,6 +125,7 @@ public class EdgeFileExplorerActivity extends NavigationActivity {
     }
     @Override protected void onActivityResult(int request,int result,Intent data) {
         super.onActivityResult(request,result,data);
+        if(edgeBrowser!=null&&edgeBrowser.result(request,result,data))return;
         if(request!=CHOOSE_EXPORT_FOLDER||result!=RESULT_OK||data==null||data.getData()==null)return;
         Uri tree=data.getData();
         new Thread(()-> {

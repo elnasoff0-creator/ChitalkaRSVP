@@ -21,11 +21,32 @@ final class ReaderFontLibrary {
     static boolean validExtension(String name){String x=name.toLowerCase(java.util.Locale.ROOT);return x.endsWith(".ttf")||x.endsWith(".otf");}
     static String choice(Context c,SharedPreferences prefs){return prefs.getString(KEY,legacy(prefs.getInt("font",1)));}
     static String legacy(int n){return n==0?NAMES[0]:n==2?NAMES[2]:NAMES[1];}
-    static int weight(SharedPreferences p){int w=p.getInt(WEIGHT,0);return w>=300&&w<=800?w:0;}
-    static Typeface selected(Context c,SharedPreferences p){Typeface base=base(c,p);int w=weight(p);
+    static int weight(SharedPreferences p){return ReaderFontWeight.normalize(p.getInt(WEIGHT,0));}
+    private static final java.util.LinkedHashMap<String,Typeface> faces=new java.util.LinkedHashMap<String,Typeface>(24,.75f,true){@Override protected boolean removeEldestEntry(java.util.Map.Entry<String,Typeface> e){return size()>32;}};
+    static synchronized Typeface selected(Context c,SharedPreferences p){
+        String key=choice(c,p)+"|"+weight(p);Typeface cached=faces.get(key);if(cached!=null)return cached;
+        Typeface face=resolve(c,p);faces.put(key,face);return face;
+    }
+    private static Typeface resolve(Context c,SharedPreferences p){Typeface base=base(c,p);int w=weight(p);
         if(w==0)return base;
+        String name=choice(c,p);
+        // Request the actual variable-font axis only for fonts that advertise wght.
+        if(android.os.Build.VERSION.SDK_INT>=26&&validExtension(name))try{
+            File f=new File(folder(c),name);
+            if(f.getCanonicalFile().getParentFile().equals(folder(c).getCanonicalFile())){
+                float actual=ReaderFontWeight.axisValue(f,w);
+                Typeface variable=Float.isNaN(actual)?null:new Typeface.Builder(f).setFontVariationSettings("'wght' "+actual).build();
+                if(variable!=null)return variable;
+            }
+        }catch(Exception ignored){}
         if(android.os.Build.VERSION.SDK_INT>=28)return Typeface.create(base,w,base.isItalic());
-        return Typeface.create(base,(w>=600?Typeface.BOLD:Typeface.NORMAL)|(base.isItalic()?Typeface.ITALIC:0));
+        int style=base.isItalic()?Typeface.ITALIC:Typeface.NORMAL;
+        // Android 7–8.1 exposes named system sans-serif weights. Do not replace custom/serif faces.
+        if(name.equals(NAMES[0])||name.equals(NAMES[3])||name.equals(NAMES[6])||name.equals(NAMES[7])){
+            String family=w<=150?"sans-serif-thin":w<=350?"sans-serif-light":w<=450?"sans-serif":w<=550?"sans-serif-medium":w>=850?"sans-serif-black":"sans-serif";
+            return Typeface.create(family,style|(w>=600&&w<850?Typeface.BOLD:0));
+        }
+        return Typeface.create(base,style|(w>=600?Typeface.BOLD:Typeface.NORMAL));
     }
     static String appearanceKey(Context c,SharedPreferences p){return choice(c,p)+"|"+weight(p);}
     static Typeface rsvp(Context c,SharedPreferences p){Typeface face=selected(c,p);return weight(p)==0?Typeface.create(face,Typeface.BOLD):face;}
@@ -75,6 +96,7 @@ final class ReaderFontLibrary {
         try{Typeface.createFromFile(temp);}catch(Exception ex){temp.delete();throw new Exception("Неверный файл шрифта");}
         if(target.exists()&&!target.delete())throw new Exception("Не удаётся заменить шрифт");
         if(!temp.renameTo(target))throw new Exception("Не удалось сохранить шрифт");
+        synchronized(ReaderFontLibrary.class){faces.clear();}
         return safe;
     }
 }

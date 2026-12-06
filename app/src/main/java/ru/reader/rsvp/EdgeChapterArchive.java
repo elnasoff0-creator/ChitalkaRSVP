@@ -316,6 +316,7 @@ final class EdgeChapterArchive {
                 }
             }catch(Exception ignored){}
         }
+        if(!create)return null; // marker scan above is authoritative for existing books
         for(int n=1;n<=100;n++){
             String name=n==1?basename:basename+" ("+n+")";
             DocumentFile folder=r.findFile(name);
@@ -869,6 +870,25 @@ final class EdgeChapterArchive {
             }
             if(count>0){invalidate();DownloadChangeBus.publish("edge:"+uri);}return count;
         }catch(Exception e){publishFailure(e);{if(ReaderDiagnosticLog.enabled()) Log.w(TAG,"Failed to publish fragments",e);}return 0;}
+    }
+    /** Background reader publication must not replace a valid user-downloaded chapter. */
+    static synchronized int publishReadestIfMissing(Context c,String uri,String title,File local,JSONArray rows,BookChapterIndex toc,ArrayList<Integer> starts,int number){
+        try{
+            if(DownloadOperationCoordinator.blocked("edge:"+uri))return 0;
+            DocumentFile folders=chapters(c,uri,title,false);
+            if(folders!=null)for(DocumentFile dir:folders.listFiles()){
+                if(!dir.isDirectory())continue;DocumentFile manifest=dir.findFile(INDEX_NAME);if(manifest==null)continue;
+                JSONObject index=new JSONObject(text(c,manifest,16*1024*1024));
+                if(index.optInt("chapter",0)==number+1&&hash(BookUriMigration.legacy(c,uri)).equals(index.optString("bookId"))&&
+                        (fragmentsPresent(dir,index)||mergedPresent(c,dir,index)))return 1;
+            }
+        }catch(Exception inaccessible){return 0;} // Fail closed on a provider/read failure.
+        return publishFragmentsOne(c,uri,title,local,rows,toc,starts,number);
+    }
+    /** Read-only entry point for the SAF explorer. Book identity is resolved by the existing marker. */
+    static DocumentFile browseChapters(Context c,String uri,String title)throws Exception{return chapters(c,uri,title,false);}
+    static JSONObject browseIndex(Context c,DocumentFile chapter)throws Exception{
+        DocumentFile doc=chapter.findFile(INDEX_NAME);return doc==null?new JSONObject():new JSONObject(text(c,doc,16*1024*1024));
     }
     /** Update only one already indexed v2 SAF fragment. Never rebuild a merged
      * chapter or replace an exported audio book. New documents are verified
