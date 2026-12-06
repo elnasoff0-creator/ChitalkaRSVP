@@ -750,6 +750,7 @@ final class EdgeChapterArchive {
                     if(!temp.renameTo(words))throw new Exception("Не удалось сохранить WordBoundary");
                 }
             }
+            if(row.optInt("pcmVersion",0)==2 && row.optString("sha256","").equals(digest(audio)))EdgeReadestAudio.rememberArchived(audio,row);
             return audio.isFile()&&audio.length()>1500&&words.isFile();
         }catch(Exception problem){{if(ReaderDiagnosticLog.enabled()) Log.w(TAG,"Lazy restore failed, chapter="+chapterNumber,problem);}}
         return false;

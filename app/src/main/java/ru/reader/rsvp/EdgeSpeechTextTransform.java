@@ -121,6 +121,12 @@ final class EdgeSpeechTextTransform {
         String fingerprint(){return revision>=0?mode+"|"+replacement+"|db:"+revision:
             mode+"|"+replacement+"|"+dictionary+"|ignore:"+ignored;}
     }
+    static boolean nonSpeech(String value){
+        if(value==null||value.trim().isEmpty())return true;
+        boolean punctuation=value.codePoints().allMatch(c->{if(c=='%'||c==0x2030||c==0x2031||c=='#'||c=='&'||c=='@')return false;int type=Character.getType(c);return Character.isWhitespace(c)||Character.isSpaceChar(c)||type==Character.CONTROL||type==Character.FORMAT||type==Character.CONNECTOR_PUNCTUATION||type==Character.DASH_PUNCTUATION||type==Character.START_PUNCTUATION||type==Character.END_PUNCTUATION||type==Character.INITIAL_QUOTE_PUNCTUATION||type==Character.FINAL_QUOTE_PUNCTUATION||type==Character.OTHER_PUNCTUATION||c=='…';});
+        if(punctuation)return true;
+        String compact=value.replaceAll("\\s+","");return compact.length()>=3&&compact.matches("[=*—–_◆◇●•#~]+")&&compact.codePoints().distinct().count()==1;
+    }
     static final class Result {
         final String original,spoken;
         final int[] from,to;
@@ -133,9 +139,10 @@ final class EdgeSpeechTextTransform {
         /** Entire segment was intentionally ignored: synthesize no MP3 and open no socket.
          * Punctuation left around removed strings must not cause a request. */
         boolean skipSynthesis(){
-            if(!ignoredAny)return false;
-            for(int i=0;i<spoken.length();i++)if(Character.isLetterOrDigit(spoken.charAt(i)))return false;
-            return true;
+            if(ignoredAny){for(int i=0;i<spoken.length();i++)if(Character.isLetterOrDigit(spoken.charAt(i)))return false;return true;}
+            // A standalone punctuation/decorative token is not a speech request.
+            // Keep letters, numbers and semantic operators/currency for normal synthesis.
+            return nonSpeech(spoken);
         }
         String cacheKey(String voice,String rate){
             // Unmodified speech retains every previously saved MP3 key.
@@ -279,10 +286,10 @@ final class EdgeSpeechTextTransform {
         result=ignoreLiterals(result,options.ignored);
         if(!options.entries.isEmpty()){
             result=applyEntries(result,options.ignoredEntries,true);
-            if(result.skipSynthesis())return result;
+            if(result.ignoredAny&&result.skipSynthesis())return result;
             result=applyEntries(result,options.replacementEntries,false);
         }
-        if(result.skipSynthesis())return result;
+        if(result.ignoredAny&&result.skipSynthesis())return result;
         if(!options.dictionary.trim().isEmpty()){
             int rules=0;
             java.util.ArrayList<String[]> rulesOrdered=new java.util.ArrayList<>();

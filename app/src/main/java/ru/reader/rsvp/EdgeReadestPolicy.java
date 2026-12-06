@@ -6,7 +6,7 @@ final class EdgeReadestPolicy {
     static final String TRIM="edge_readest_trim_v217";
     static boolean sentenceLayout(int savedState,boolean savedReadest){return savedState==0||savedReadest;}
     static int playbackMode(boolean trim){return trim?2:1;}
-    static final int PCM_LIMIT=12*1024*1024;
+    static final int PCM_LIMIT=8*1024*1024;
     private EdgeReadestPolicy(){}
     static boolean decorative(String text){
         if(text==null||text.trim().isEmpty())return true;
@@ -18,7 +18,19 @@ final class EdgeReadestPolicy {
         String s=text==null?"":text.trim().replaceAll("[»”\\\"’')\\]]+$","").trim();
         return s.endsWith("?")||s.endsWith("!")||s.endsWith("…")||s.endsWith("...")?300:150;
     }
-    static int gapAfter(String raw,int to,String text,boolean chapter){int after=Math.max(0,Math.min(raw.length(),to));int start=after;while(after<raw.length()&&Character.isWhitespace(raw.charAt(after)))after++;return baseGap(text,chapter||raw.substring(start,after).replace("\r","").contains("\n\n"));}
+    static int gapAfter(String raw,int to,String text,boolean chapter){
+        int at=Math.max(0,Math.min(raw.length(),to)),after=at;String tail=text;
+        // Keep v217/v218 audio keys intact. Detached ending punctuation belongs
+        // to the preceding sentence's pause, not to an independent audio turn.
+        while(after<raw.length()){
+            int space=after;while(after<raw.length()&&Character.isWhitespace(raw.charAt(after)))after++;
+            if(raw.substring(space,after).replace("\r","").contains("\n\n"))return 300;
+            int mark=after;while(after<raw.length()&&".!?…»”\"’')]|！？。".indexOf(raw.charAt(after))>=0)after++;
+            if(after==mark||after<raw.length()&&!Character.isWhitespace(raw.charAt(after)))break;
+            tail=tail+raw.substring(mark,after);
+        }
+        return baseGap(tail,chapter);
+    }
     static int gapMs(int base,float speed){return (int)Math.round(base/Math.pow(Math.max(.5,Math.min(5,speed)),.6)/10)*10;}
     static long sourceTime(long playbackMs,long trimStartMs,long rawMs){return Math.max(0,Math.min(rawMs,playbackMs+trimStartMs));}
     static long playbackTime(long sourceMs,long trimStartMs){return Math.max(0,sourceMs-trimStartMs);}

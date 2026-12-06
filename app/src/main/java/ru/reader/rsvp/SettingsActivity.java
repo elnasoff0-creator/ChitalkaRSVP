@@ -216,11 +216,12 @@ public class SettingsActivity extends NavigationActivity {
         weightRow.addView(text("Толщина шрифта",15,false),new LinearLayout.LayoutParams(0,-2,1));
         TextView weightValue=text(fontWeightLabel(ReaderFontLibrary.weight(prefs)),15,true);weightRow.addView(weightValue);list.addView(weightRow);
         SeekBar fontWeight=new SeekBar(this);fontWeight.setMax(ReaderFontWeight.MAX_STEP);int currentWeight=ReaderFontLibrary.weight(prefs);fontWeight.setProgress(ReaderFontWeight.toStep(currentWeight));list.addView(fontWeight);
-        fontWeight.setContentDescription("Толщина шрифта: исходная, 50, затем 100–1000");
+        fontWeight.setContentDescription("Толщина шрифта от 1 до 100");
         fontWeight.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener(){
-            public void onProgressChanged(SeekBar b,int n,boolean user){int value=ReaderFontWeight.fromStep(n);weightValue.setText(fontWeightLabel(value));if(user){put(ReaderFontLibrary.WEIGHT,value);applyPreview();}}
+            public void onProgressChanged(SeekBar b,int n,boolean user){if(user){int value=ReaderFontWeight.fromStep(n);weightValue.setText(fontWeightLabel(value));put(ReaderFontLibrary.WEIGHT,value);applyPreview();}}
             public void onStartTrackingTouch(SeekBar b){} public void onStopTrackingTouch(SeekBar b){}
         });
+        TextView resetWeight=text("Исходное начертание",13,false);resetWeight.setGravity(Gravity.CENTER);resetWeight.setMinHeight(dp(44));resetWeight.setBackground(outlined(cardColor(),12));resetWeight.setOnClickListener(v->{put(ReaderFontLibrary.WEIGHT,0);fontWeight.setProgress(ReaderFontWeight.toStep(0));weightValue.setText(fontWeightLabel(0));applyPreview();});list.addView(resetWeight);
         final int percent=ReaderTypography.clampSpacing(prefs.getInt("reading_line_spacing_percent",100));
         LinearLayout spacingRow=typographyRow(R.drawable.ic_reading_line_spacing);spacingRow.addView(text("Межстрочный интервал",15,false),new LinearLayout.LayoutParams(0,-2,1));
         TextView lineLabel=text(lineSpacingLabel(percent),15,true);spacingRow.addView(lineLabel);list.addView(spacingRow);
@@ -234,7 +235,7 @@ public class SettingsActivity extends NavigationActivity {
             @Override public void onStopTrackingTouch(SeekBar bar){}
         });
     }
-    private static String fontWeightLabel(int w){return w==0?"Исходная":String.valueOf(w);}
+    private static String fontWeightLabel(int w){return w==0?"Исходная":String.valueOf(ReaderFontWeight.label(w));}
     private static String lineSpacingLabel(int percent){
         return String.format(java.util.Locale.forLanguageTag("ru-RU"),"%.2f×",percent/100f);
     }

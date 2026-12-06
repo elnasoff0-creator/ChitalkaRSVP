@@ -29,6 +29,7 @@ final class EdgeSpeechQueue {
     private static long order,blockedUntil,lastBackgroundAt,lastLimitedAt;
     private static boolean interactivePlayback,readerHeadroom;
     private static long limitedUntil,readerBufferedMs,readerReadyMs;
+    private static int consecutiveLimits;
     static synchronized void reportReaderBuffer(long buffered,long ready){readerBufferedMs=buffered;readerReadyMs=ready;}
     static synchronized String performanceSnapshot(){
         int[] counts=new int[4];for(Ticket t:active)counts[t.priority]++;
@@ -102,10 +103,13 @@ final class EdgeSpeechQueue {
         return (lastLimitedAt==0||SystemClock.elapsedRealtime()-lastLimitedAt>=MAX_LOCAL_DELAY_MS)
             &&SystemClock.elapsedRealtime()>=blockedUntil;
     }
-    static synchronized void success(){lastLimitedAt=0;}
+    static synchronized void success(){lastLimitedAt=0;consecutiveLimits=0;}
     static synchronized void limited(Response response){
         lastLimitedAt=SystemClock.elapsedRealtime();
-        long delay=retryAfterMs(response==null?null:response.header("Retry-After"),System.currentTimeMillis());
+        String header=response==null?null:response.header("Retry-After");
+        long delay=retryAfterMs(header,System.currentTimeMillis());
+        consecutiveLimits=Math.min(7,consecutiveLimits+1);
+        if(header==null||header.trim().isEmpty())delay=Math.max(delay,Math.min(30000L,MAX_LOCAL_DELAY_MS*(1L<<(consecutiveLimits-1))));
         blockedUntil=Math.max(blockedUntil,lastLimitedAt+delay);
         limitedUntil=Math.max(limitedUntil,blockedUntil+60000L);
         {if(ReaderDiagnosticLog.enabled()) ReaderDiagnosticLog.event("QUEUE","HTTP 429 cooldown_ms="+delay);}

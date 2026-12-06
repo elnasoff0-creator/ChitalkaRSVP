@@ -14,10 +14,12 @@ import java.util.Arrays;
 final class ReaderFontLibrary {
     static final String KEY="reading_font_name";
     static final String WEIGHT="reading_font_weight";
-    static final String[] NAMES={"Без засечек","С засечками","Моноширинный","Roboto","Noto Serif","Узкий Sans","Лёгкий Sans","Средний Sans","Рукописный"};
+    static final String[] NAMES={"Без засечек","С засечками","Моноширинный","Roboto","Noto Serif","Узкий Sans","Лёгкий Sans","Средний Sans","Рукописный","Noto Sans Variable"};
     private ReaderFontLibrary(){}
+    private static final String VARIABLE_ASSET="fonts/NotoSans-VF.ttf";
+    private static boolean variableAsset(Context c){if(android.os.Build.VERSION.SDK_INT<26)return false;try(InputStream in=c.getAssets().open(VARIABLE_ASSET)){return in.read()!=-1;}catch(Exception ignored){return false;}}
     static File folder(Context c){return new File(c.getFilesDir(),"fonts");}
-    static ArrayList<String> names(Context c){ArrayList<String> out=new ArrayList<>(Arrays.asList(NAMES));File[] files=folder(c).listFiles();if(files!=null)for(File f:files){if(f.isFile()&&validExtension(f.getName()))out.add(f.getName());}return out;}
+    static ArrayList<String> names(Context c){ArrayList<String> out=new ArrayList<>(Arrays.asList(NAMES));if(!variableAsset(c))out.remove(NAMES[9]);File[] files=folder(c).listFiles();if(files!=null)for(File f:files){if(f.isFile()&&validExtension(f.getName()))out.add(f.getName());}return out;}
     static boolean validExtension(String name){String x=name.toLowerCase(java.util.Locale.ROOT);return x.endsWith(".ttf")||x.endsWith(".otf");}
     static String choice(Context c,SharedPreferences prefs){return prefs.getString(KEY,legacy(prefs.getInt("font",1)));}
     static String legacy(int n){return n==0?NAMES[0]:n==2?NAMES[2]:NAMES[1];}
@@ -30,6 +32,10 @@ final class ReaderFontLibrary {
     private static Typeface resolve(Context c,SharedPreferences p){Typeface base=base(c,p);int w=weight(p);
         if(w==0)return base;
         String name=choice(c,p);
+        if(android.os.Build.VERSION.SDK_INT>=26&&name.equals(NAMES[9])&&variableAsset(c))try{
+            float actual=100f+800f*(w-1)/999f;
+            return new Typeface.Builder(c.getAssets(),VARIABLE_ASSET).setFontVariationSettings("'wght' "+actual).build();
+        }catch(Exception ignored){}
         // Request the actual variable-font axis only for fonts that advertise wght.
         if(android.os.Build.VERSION.SDK_INT>=26&&validExtension(name))try{
             File f=new File(folder(c),name);
@@ -37,6 +43,12 @@ final class ReaderFontLibrary {
                 float actual=ReaderFontWeight.axisValue(f,w);
                 Typeface variable=Float.isNaN(actual)?null:new Typeface.Builder(f).setFontVariationSettings("'wght' "+actual).build();
                 if(variable!=null)return variable;
+            }
+        }catch(Exception ignored){}
+        if(android.os.Build.VERSION.SDK_INT>=26&&(name.equals(NAMES[0])||name.equals(NAMES[3])))try{
+            for(String file:new String[]{"Roboto-Regular.ttf","Roboto.ttf","Roboto-VariableFont_wght.ttf"}){
+                File f=new File("/system/fonts",file);float axis=ReaderFontWeight.axisValue(f,w);
+                if(!Float.isNaN(axis))return new Typeface.Builder(f).setFontVariationSettings("'wght' "+axis).build();
             }
         }catch(Exception ignored){}
         if(android.os.Build.VERSION.SDK_INT>=28)return Typeface.create(base,w,base.isItalic());
@@ -52,6 +64,7 @@ final class ReaderFontLibrary {
     static Typeface rsvp(Context c,SharedPreferences p){Typeface face=selected(c,p);return weight(p)==0?Typeface.create(face,Typeface.BOLD):face;}
     static Typeface base(Context c,SharedPreferences p){String name=choice(c,p);
         try{
+            if(name.equals(NAMES[9]))return variableAsset(c)?Typeface.createFromAsset(c.getAssets(),VARIABLE_ASSET):Typeface.SANS_SERIF;
             if(name.equals(NAMES[0])||name.equals(NAMES[3]))return Typeface.SANS_SERIF;
             if(name.equals(NAMES[2]))return Typeface.MONOSPACE;
             if(name.equals(NAMES[5]))return Typeface.create("sans-serif-condensed",Typeface.NORMAL);

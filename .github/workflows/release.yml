@@ -53,11 +53,13 @@ jobs:
           done
           echo 'All four release signing secrets are configured.'
 
-      - name: Verify Web Transfer, Wi-Fi download history and regressions v1.11.218
+      - name: Verify Web Transfer, Wi-Fi download history and regressions v1.11.219
         run: |
           bash qa/check_java_syntax.sh
           bash qa/test_readest_217.sh
           bash qa/test_218.sh
+          bash qa/test_219.sh
+          python3 qa/check_v219_contracts.py
           python3 qa/check_v218_contracts.py
           python3 qa/check_v217_contracts.py
           bash qa/test_text_documents_212.sh
@@ -134,6 +136,9 @@ jobs:
           mkdir -p /tmp/reader-qa-186
           javac -d /tmp/reader-qa-186 qa/ReaderActivityMethodCheck.java
           java -cp /tmp/reader-qa-186 ReaderActivityMethodCheck
+
+      - name: Prepare optional Noto Sans variable reading font
+        run: python3 qa/prepare_noto_font.py
 
       - name: Build unsigned release APK
         run: gradle --no-daemon :app:assembleRelease --stacktrace

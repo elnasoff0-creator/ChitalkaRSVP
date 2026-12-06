@@ -2,10 +2,11 @@ package ru.reader.rsvp;
 /** Persisted weights: 0 retains the original typeface; nonzero values are Android weights. */
 final class ReaderFontWeight {
     private ReaderFontWeight(){}
-    static final int MAX_STEP=11;
-    static int normalize(int w){return w<=0?0:Math.max(50,Math.min(1000,w));}
-    static int fromStep(int step){return step<=0?0:step==1?50:Math.min(1000,(Math.min(MAX_STEP,step)-1)*100);}
-    static int toStep(int value){int w=normalize(value);return w==0?0:w<100?1:Math.min(MAX_STEP,1+Math.round(w/100f));}
+    static final int MAX_STEP=99;
+    static int normalize(int w){return w<=0?0:Math.max(1,Math.min(1000,w));}
+    static int fromStep(int step){return 1+Math.round(Math.max(0,Math.min(MAX_STEP,step))*999f/MAX_STEP);}
+    static int toStep(int value){int w=normalize(value);return Math.round(((w==0?400:w)-1)*MAX_STEP/999f);}
+    static int label(int value){return toStep(value)+1;}
     /** Read actual fvar wght range and clamp the requested value to it. NaN = static/unsupported font. */
     static float axisValue(java.io.File font,int requested){
         try(java.io.RandomAccessFile in=new java.io.RandomAccessFile(font,"r")){

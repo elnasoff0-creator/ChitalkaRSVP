@@ -77,7 +77,7 @@ package okhttp3;
 import java.util.concurrent.TimeUnit;import java.nio.charset.StandardCharsets;
 public class OkHttpClient {
  public static volatile String target="",firstTarget="";
- public static volatile int calls; public static volatile boolean always403;
+ public static volatile int calls; public static volatile boolean always403,sharedSlow;
  public static class Builder {
   public Builder connectionPool(ConnectionPool p){return this;}
   public Builder connectTimeout(long n,TimeUnit t){return this;}
@@ -97,7 +97,7 @@ public class OkHttpClient {
     byte[] bytes=new byte[2+header.length+2700];bytes[0]=(byte)(header.length>>8);bytes[1]=(byte)header.length;
     System.arraycopy(header,0,bytes,2,header.length);
     bytes[2+header.length]='I';bytes[3+header.length]='D';bytes[4+header.length]='3';
-    listener.onMessage(ws,new okio.ByteString(bytes));Thread.sleep(80);
+    listener.onMessage(ws,new okio.ByteString(bytes));Thread.sleep(sharedSlow?500:80);
     byte[] terminator="Path:audio\r\n".getBytes(StandardCharsets.US_ASCII);
     byte[] end=new byte[2+terminator.length];end[0]=(byte)(terminator.length>>8);end[1]=(byte)terminator.length;
     System.arraycopy(terminator,0,end,2,terminator.length);
@@ -276,6 +276,40 @@ class EdgeSpeech403Smoke {
  }
 }
 JAVA
+cat > "$TMP/src/ru/reader/rsvp/EdgeSpeechSharedSmoke.java" <<'JAVA'
+package ru.reader.rsvp;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
+import okhttp3.OkHttpClient;
+class EdgeSpeechSharedSmoke {
+ public static void main(String[] args)throws Exception{
+  OkHttpClient.sharedSlow=true;
+  boolean cancel=args.length>0;
+  CountDownLatch prefix=new CountDownLatch(1),done=new CountDownLatch(1),bulkDone=new CountDownLatch(1);
+  AtomicInteger bulkBytes=new AtomicInteger(),readerBytes=new AtomicInteger(),readerEnds=new AtomicInteger();
+  String[] errors=new String[2];byte[][] finalAudio=new byte[1][];
+  String text="Identical sentence for two consumers.";
+  EdgeTtsClient bulk=EdgeTtsClient.synthesize(text,"ru-RU-DmitryNeural","+0%",EdgeSpeechQueue.BULK,new EdgeTtsClient.Callback(){
+   public boolean retainsAudioInMemory(){return false;}
+   public void progress(int n,long b){}
+   public void audio(byte[] bytes,int from,int length){bulkBytes.addAndGet(length);prefix.countDown();}
+   public void finished(byte[] bytes,int chunks,String error){errors[0]=error;bulkDone.countDown();}
+  });
+  if(!prefix.await(3,TimeUnit.SECONDS))throw new AssertionError("No bulk prefix");
+  EdgeTtsClient reader=EdgeTtsClient.synthesize(text,"ru-RU-DmitryNeural","+0%",new EdgeTtsClient.Callback(){
+   public void progress(int n,long b){}
+   public void audio(byte[] bytes,int from,int length){readerBytes.addAndGet(length);}
+   public void finished(byte[] bytes,int chunks,String error){finalAudio[0]=bytes;errors[1]=error;readerEnds.incrementAndGet();done.countDown();}
+  });
+  if(cancel)bulk.cancel();
+  if(!done.await(4,TimeUnit.SECONDS))throw new AssertionError("Reader did not complete");
+  if(!cancel&&!bulkDone.await(1,TimeUnit.SECONDS))throw new AssertionError("Bulk did not complete");
+  if(errors[0]!=null||errors[1]!=null||finalAudio[0]==null||finalAudio[0].length!=2700||readerBytes.get()!=2700||bulkBytes.get()!=2700||readerEnds.get()!=1||OkHttpClient.calls!=1||(cancel&&bulkDone.getCount()!=1))throw new AssertionError("Shared turn contract failed: "+OkHttpClient.calls+" "+readerBytes.get()+" "+errors[1]);
+  bulk.cancel();reader.cancel();System.out.println("PASS: late reader joins bulk, prefix replay, one socket, cancel="+cancel);
+ }
+}
+JAVA
 # App-local diagnostics are asynchronous on Android; network unit tests use a no-op logger.
 cat > "$TMP/src/ru/reader/rsvp/ReaderDiagnosticLog.java" <<'JAVA'
 package ru.reader.rsvp;
@@ -299,5 +333,8 @@ java -cp "$TMP/classes" ru.reader.rsvp.EdgeSpeech403Smoke recover
 java -cp "$TMP/classes" ru.reader.rsvp.EdgeSpeech403Smoke repeat-403
 java -cp "$TMP/classes" ru.reader.rsvp.EdgeSpeech403Smoke bad-date
 java -cp "$TMP/classes" ru.reader.rsvp.EdgeSpeech403Smoke same-window
+
+java -cp "$TMP/classes" ru.reader.rsvp.EdgeSpeechSharedSmoke
+java -cp "$TMP/classes" ru.reader.rsvp.EdgeSpeechSharedSmoke cancel
 
 bash "$ROOT/qa/test_edge_reuse_pool.sh"

@@ -456,10 +456,10 @@ public final class EdgePlaybackService extends Service {
     long preparedDurationMs(String key){for(Track t:tracks)if(t.key.equals(key)&&t.prepared!=null)return t.prepared.playDuration;return 0;}
     public long remainingMediaMs(){if(player==null)return 0;long duration=player.getDuration();return duration<0?0:Math.max(0,duration-player.getCurrentPosition());}
     private void releasePrepared(java.util.List<Track> removed){for(Track t:removed)if(t.prepared!=null){t.prepared.delete();t.prepared=null;}}
-    private void resetMedia(){java.util.ArrayList<Track> old=new java.util.ArrayList<>(tracks);tracks.clear();player.stop();player.clearMediaItems();releasePrepared(old);}
+    private void resetMedia(){java.util.ArrayList<Track> old=new java.util.ArrayList<>(tracks);tracks.clear();player.stop();player.clearMediaItems();releasePrepared(old);EdgePcmMemory.clearUnused();}
     private void removeRange(int first,int end){if(first<0||end<=first||end>tracks.size())return;java.util.ArrayList<Track> old=new java.util.ArrayList<>(tracks.subList(first,end));tracks.subList(first,end).clear();player.removeMediaItems(first,end);lastIndex=player.getCurrentMediaItemIndex();releasePrepared(old);}
     private void prunePreparedHistory(){if(player==null)return;int cut=trackIndex()-1;if(cut<=0)return;boolean derived=false;for(int i=0;i<cut;i++)derived|=tracks.get(i).prepared!=null;if(derived)removeRange(0,cut);}
-    private void dropFuturePrepared(){for(int i=Math.max(0,trackIndex()+1);i<tracks.size();i++)if(tracks.get(i).prepared!=null){removeRange(i,tracks.size());break;}}
+    private void dropFuturePrepared(){int first=-1;for(int i=Math.max(0,trackIndex()+1);i<tracks.size();i++)if(tracks.get(i).prepared!=null){if(first<0)first=i;tracks.get(i).prepared.retainForRetime();}if(first>=0)removeRange(first,tracks.size());}
     private void fallbackPrepared(int index,Track track){
         long source=positionMs();EdgeReadestAudio.Prepared old=track.prepared;track.prepared=null;
         player.replaceMediaItem(index,new MediaItem.Builder().setMediaId(track.key).setUri(android.net.Uri.fromFile(track.file)).setMimeType("audio/mpeg").build());
@@ -602,10 +602,11 @@ public final class EdgePlaybackService extends Service {
         EdgeAudioFormat format=EdgeAudioFormat.forFilename(file.getName());
         playbackError="";
         MediaItem.Builder itemBuilder=new MediaItem.Builder().setMediaId(key)
-                .setUri(android.net.Uri.fromFile(prepared==null?file:prepared.wav));
-        if(prepared!=null)itemBuilder.setMimeType("audio/wav");else if(format!=null)itemBuilder.setMimeType(format.mime);
-        // Clipping starts at zero, so every unmodified WordBoundary time stays valid.
-        player.addMediaItem(insertion,itemBuilder.build());
+                .setUri(prepared==null?android.net.Uri.fromFile(file):android.net.Uri.parse("edge-pcm://speech/"+start));
+        if(prepared!=null){itemBuilder.setMimeType("audio/wav");
+            ProgressiveMediaSource source=new ProgressiveMediaSource.Factory(new EdgePcmDataSource.Factory(prepared.wave)).createMediaSource(itemBuilder.build());
+            player.addMediaSource(insertion,source);
+        }else{if(format!=null)itemBuilder.setMimeType(format.mime);player.addMediaItem(insertion,itemBuilder.build());}
         // Perform user-selected seek before prepare()/play(), including when
         // the requested MP3 was downloaded only after the tap.
         applyArmedPosition();
@@ -773,7 +774,7 @@ public final class EdgePlaybackService extends Service {
         hideNotification();
         if(mediaSession!=null){mediaSession.setActive(false);mediaSession.release();mediaSession=null;}
         if(player!=null){player.release();player=null;}
-        releasePrepared(tracks);tracks.clear();
+        releasePrepared(tracks);tracks.clear();EdgePcmMemory.clearUnused();
         AudioEqualizer.release();
         super.onDestroy();
     }

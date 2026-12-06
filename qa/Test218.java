@@ -4,9 +4,10 @@ public final class Test218 {
   static int checks;
   static void yes(boolean condition,String name){checks++;if(!condition)throw new AssertionError(name);}
   public static void main(String[] args)throws Exception{
-    int[] weights={0,50,100,200,300,400,500,600,700,800,900,1000};
-    for(int i=0;i<weights.length;i++){yes(ReaderFontWeight.fromStep(i)==weights[i],"step "+i);yes(ReaderFontWeight.toStep(weights[i])==i,"roundtrip "+i);}
-    yes(ReaderFontWeight.normalize(-10)==0,"invalid");yes(ReaderFontWeight.normalize(1)==50,"min");yes(ReaderFontWeight.normalize(1234)==1000,"max");
+    for(int i=0;i<=99;i++){int weight=ReaderFontWeight.fromStep(i);yes(ReaderFontWeight.toStep(weight)==i,"roundtrip "+i);yes(ReaderFontWeight.label(weight)==i+1,"label "+i);}
+    yes(ReaderFontWeight.normalize(-10)==0,"invalid");yes(ReaderFontWeight.normalize(1)==1,"min");yes(ReaderFontWeight.normalize(1234)==1000,"max");
+    yes(ReaderFontWeight.fromStep(0)==1&&ReaderFontWeight.fromStep(99)==1000,"full range");
+    yes(ReaderFontWeight.normalize(50)==50&&ReaderFontWeight.normalize(400)==400,"old stored weight preserved");
     for(int state=0;state<=2;state++)for(boolean saved:new boolean[]{false,true})for(boolean trim:new boolean[]{false,true}){
       yes(EdgeReadestPolicy.sentenceLayout(state,saved)==(state==0||saved),"archive routing");
       yes(EdgeReadestPolicy.playbackMode(trim)==(trim?2:1),"trim independent");
