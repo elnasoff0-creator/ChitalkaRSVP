@@ -1,5 +1,5 @@
 <?xml version='1.0' encoding='UTF-8'?>
 <vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24">
     <!-- Horizontal filled pennant: the pointed tongue faces right, toward the book text. -->
-    <path android:fillColor="#E5E7EB" android:pathData="M 3 5 C 3 4.4 3.4 4 4 4 L 13.2 4 C 13.6 4 13.9 4.1 14.2 4.4 L 21 11.3 C 21.4 11.7 21.4 12.3 21 12.7 L 14.2 19.6 C 13.9 19.9 13.6 20 13.2 20 L 4 20 C 3.4 20 3 19.6 3 19 L 7.09366 12 Z" android:strokeColor="#30221E" android:strokeWidth="1.5" android:strokeLineCap="round" android:strokeLineJoin="round"/>
+    <path android:fillColor="#E5E7EB" android:pathData="M 1.4919 5 C 1.4919 4.4 1.8919 4 2.4919 4 L 22.21955 4 C 22.61955 4 22.91955 4.1 23.21955 4.4 L 23.21955 19.6 C 22.91955 19.9 22.61955 20 22.21955 20 L 2.4919 20 C 1.8919 20 1.4919 19.6 1.4919 19 L 7.09366 12 Z" android:strokeColor="#30221E" android:strokeWidth="1.5" android:strokeLineCap="round" android:strokeLineJoin="round"/>
 </vector>

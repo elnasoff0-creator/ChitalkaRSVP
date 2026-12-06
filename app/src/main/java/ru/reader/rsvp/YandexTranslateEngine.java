@@ -10,7 +10,7 @@ final class YandexTranslateEngine implements TranslationEngine {
     private String session="";private long expires;private final String uid=new java.math.BigInteger(63,new java.security.SecureRandom()).toString();
     public int maxChars(){return 250;}
     private HttpUrl.Builder params(String endpoint){return HttpUrl.get(endpoint).newBuilder().addQueryParameter("srv","tr-text").addQueryParameter("yu",uid).addQueryParameter("yum",Long.toString(System.currentTimeMillis()*1000L));}
-    private Request request(HttpUrl url,RequestBody body){return new Request.Builder().url(url).header("User-Agent","PROChitalka/1.11.219").header("Origin","https://translate.yandex.ru").header("Referer","https://translate.yandex.ru/").post(body).build();}
+    private Request request(HttpUrl url,RequestBody body){return new Request.Builder().url(url).header("User-Agent","PROChitalka/1.11.220").header("Origin","https://translate.yandex.ru").header("Referer","https://translate.yandex.ru/").post(body).build();}
     private String session(BooleanSupplier cancelled)throws Exception{
         if(!session.isEmpty()&&expires>System.currentTimeMillis()+1000)return session;
         JSONObject response=new JSONObject(TranslationHttpClient.execute(request(params("https://translate.yandex.ru/props/api/v1.0/sessions").build(),new FormBody.Builder().build()),cancelled));

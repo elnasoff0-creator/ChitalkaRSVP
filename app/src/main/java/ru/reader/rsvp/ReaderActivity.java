@@ -3102,11 +3102,10 @@ public class ReaderActivity extends NavigationActivity {
         if(mode!=TTS)return;
         if(ttsLocal){LocalVoiceCatalog.show(this,()->startService(new Intent(this,AudioPlaybackService.class)
             .setAction(AudioPlaybackService.ENGINE)));return;}
-        String[] names={"Светлана","Дмитрий"};String[] keys={"ru-RU-SvetlanaNeural","ru-RU-DmitryNeural"};
-        int selected=prefs.getString("edge_voice",keys[0]).contains("Dmitry")?1:0;
-        UiNavigationSheet.showTopChoices(this,"Голос Microsoft Edge",names,selected,n->{
-            prefs.edit().putString("edge_voice",keys[n]).apply();
-            if(ttsStreamer!=null)ttsStreamer.choose(keys[n],null);
+        EdgeVoiceCatalog.show(this,voice->{
+            if(voice.equals(prefs.getString("edge_voice",EdgeVoiceList.DEFAULT)))return;
+            prefs.edit().putString("edge_voice",voice).apply();
+            if(ttsStreamer!=null)ttsStreamer.choose(voice,null);
         });
     }
     private int chapterEndWord(int startWord){

@@ -3,6 +3,7 @@ import hashlib,json,re,subprocess,xml.etree.ElementTree as ET
 root=Path(__file__).resolve().parents[1]; j=root/'app/src/main/java/ru/reader/rsvp'; d=root/'app/src/main/res/drawable'
 manifest=json.loads((root/'qa/icon-sha256-v210.json').read_text());assert len(manifest)==11
 for name,digest in manifest.items():
+ if name=="ic_reader_bookmark_side.xml": continue # replaced by user in v220; checked by v220 manifest
  p=d/name;assert hashlib.sha256(p.read_bytes()).hexdigest()==digest,name; ET.parse(p)
 for name in ['ic_download_action_pencil','ic_download_restore','ic_tts_selected_circle','ic_autoload']:
  assert not (d/(name+'.xml')).exists()
