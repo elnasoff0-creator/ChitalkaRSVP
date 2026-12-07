@@ -499,17 +499,18 @@ public class SettingsActivity extends NavigationActivity {
     void drawRsvpSettings(){
         drawTypographySettings();
         drawAnnotationSettings();
-        android.widget.Spinner pageEffect=new android.widget.Spinner(this);
-        pageEffect.setAdapter(contrastSpinnerAdapter(new String[]{"Сдвиг","Раскрытие","Загиб страницы"}));styleSpinner(pageEffect);
-        pageEffect.setSelection(ReaderPageMath.effect(prefs.getInt(ReaderPageMath.EFFECT,ReaderPageMath.REVEAL)));
-        pageEffect.setOnItemSelectedListener(new android.widget.AdapterView.OnItemSelectedListener(){
-            public void onItemSelected(android.widget.AdapterView<?> parent,View view,int position,long id){prefs.edit().putInt(ReaderPageMath.EFFECT,position).apply();}
-            public void onNothingSelected(android.widget.AdapterView<?> parent){}
-        });
+        View pageEffect=new ColorPickerUi(this,cardColor()).textSelector("Эффект перелистывания",
+            new String[]{"Сдвиг","Раскрытие","Загиб страницы"},
+            ReaderPageMath.effect(prefs.getInt(ReaderPageMath.EFFECT,ReaderPageMath.REVEAL)),
+            position->prefs.edit().putInt(ReaderPageMath.EFFECT,position).apply());
         android.widget.Switch pageToggle=new android.widget.Switch(this);pageToggle.setChecked(prefs.getBoolean(ReaderPageMath.ANIMATE,true));
-        pageEffect.setEnabled(pageToggle.isChecked());pageToggle.setOnCheckedChangeListener((button,enabled)->{prefs.edit().putBoolean(ReaderPageMath.ANIMATE,enabled).apply();pageEffect.setEnabled(enabled);});
+        pageEffect.setEnabled(pageToggle.isChecked());pageEffect.setAlpha(pageToggle.isChecked()?1f:.5f);
+        pageToggle.setOnCheckedChangeListener((button,enabled)->{prefs.edit().putBoolean(ReaderPageMath.ANIMATE,enabled).apply();pageEffect.setEnabled(enabled);pageEffect.setAlpha(enabled?1f:.5f);});
         audioCard(R.drawable.ic_reading_page_turn,"Анимация перелистывания","Для режима «Страницы», кроме озвучивания",pageToggle,null);
-        audioCard(R.drawable.ic_reading_page_turn,"Эффект перелистывания",null,pageEffect,null);
+        addColorRow(pageEffect);
+        header("Скрывать при прокрутке");
+        settingSwitch("Кнопку воспроизведения",ReaderScrollControls.HIDE_PLAY,false);
+        settingSwitch("Кнопку таймера сна",ReaderScrollControls.HIDE_SLEEP,false);
         readingSectionDivider();
         int current=Math.max(0,Math.min(3,prefs.getInt("reading_mode",prefs.getBoolean("rsvp",true)?1:0)));
         modeSelector=col();list.addView(modeSelector,new LinearLayout.LayoutParams(-1,-2));

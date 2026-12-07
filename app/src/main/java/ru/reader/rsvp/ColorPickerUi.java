@@ -85,7 +85,34 @@ final class ColorPickerUi {
         TextView arrow=text("▾",18);summary.addView(arrow,new LinearLayout.LayoutParams(-2,-2));outer.addView(summary,stacked?new LinearLayout.LayoutParams(-1,-2):new LinearLayout.LayoutParams(0,-2,1));
         outer.setContentDescription(label+": "+value+". Выбрать");outer.setFocusable(true);outer.setOnClickListener(v->showChoices(outer,options));return outer;
     }
-    private void showChoices(View anchor,List<Choice> options){
+    /** A full-width dropdown with no visible heading, icon or color swatch. */
+    View textSelector(String accessibilityLabel,String[] labels,int selected,IntConsumer commit){
+        final int[] index={Math.max(0,Math.min(labels.length-1,selected))};
+        LinearLayout outer=row();outer.setPadding(dp(9),dp(6),dp(9),dp(6));
+        outer.setBackground(shape(surface,12,true));outer.setMinimumHeight(dp(48));
+        TextView valueView=text(labels[index[0]],15);valueView.setMaxLines(2);
+        valueView.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        outer.addView(valueView,new LinearLayout.LayoutParams(0,-2,1));
+        TextView arrow=text("▾",18);arrow.setPadding(dp(8),0,0,0);
+        outer.addView(arrow,new LinearLayout.LayoutParams(-2,-2));
+        Runnable refresh=()->{valueView.setText(labels[index[0]]);outer.setContentDescription(accessibilityLabel+": "+labels[index[0]]+". Выбрать");};
+        refresh.run();outer.setFocusable(true);
+        outer.setOnClickListener(v->{
+            if(!outer.isEnabled())return;
+            ArrayList<Choice> options=new ArrayList<>();
+            for(int i=0;i<labels.length;i++){
+                final int choice=i;
+                options.add(new Choice(labels[i],0,0,index[0]==i,false,()->{
+                    if(!outer.isEnabled())return;
+                    index[0]=choice;commit.accept(choice);refresh.run();
+                }));
+            }
+            showChoices(outer,options,true);
+        });
+        return outer;
+    }
+    private void showChoices(View anchor,List<Choice> options){showChoices(anchor,options,false);}
+    private void showChoices(View anchor,List<Choice> options,boolean textOnly){
         ListPopupWindow popup=new ListPopupWindow(c);popup.setAnchorView(anchor);popup.setModal(true);
         popup.setBackgroundDrawable(shape(surface,12,true));popup.setInputMethodMode(ListPopupWindow.INPUT_METHOD_NOT_NEEDED);
         Rect visible=new Rect();anchor.getWindowVisibleDisplayFrame(visible);
@@ -101,8 +128,8 @@ final class ColorPickerUi {
                 Choice choice=options.get(i);if(choice.action==null){View line=new View(c);line.setBackgroundColor(UiColorScheme.blend(surface,ink,.25f));line.setLayoutParams(new android.widget.AbsListView.LayoutParams(-1,dp(1)));return line;}LinearLayout item=row();item.setMinimumHeight(dp(48));item.setPadding(dp(11),dp(7),dp(11),dp(7));
                 if(choice.selected)item.setBackground(shape(UiColorScheme.blend(surface,UiColorScheme.accent(c),.16f),8,false));
                 if(choice.icon!=0){ImageView icon=new ImageView(c);setIcon(icon,choice.icon);icon.setScaleType(ImageView.ScaleType.CENTER_INSIDE);item.addView(icon,new LinearLayout.LayoutParams(dp(24),dp(24)));}
-                else item.addView(swatch(choice.color),new LinearLayout.LayoutParams(dp(23),dp(23)));
-                LinearLayout words=column();words.setPadding(dp(10),0,dp(5),0);words.addView(text(choice.label,15));
+                else if(!textOnly)item.addView(swatch(choice.color),new LinearLayout.LayoutParams(dp(23),dp(23)));
+                LinearLayout words=column();words.setPadding(dp(textOnly?0:10),0,dp(5),0);words.addView(text(choice.label,15));
                 if(choice.showHex)words.addView(text(ColorValue.hex(choice.color),12));
                 item.addView(words,new LinearLayout.LayoutParams(0,-2,1));
                 if(choice.selected){item.addView(SelectionMark.view(c,UiColorScheme.accent(c),"Выбрано"));}

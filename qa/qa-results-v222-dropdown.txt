@@ -1,0 +1,29 @@
+--- python3 qa/check_v222_contracts.py
+PASS: full-width text-only effect dropdown, standard checkmark, persistent selection, disabled state and no duplicate icon/title (source contracts)
+PASS: v222 source contracts, forced feed, page effects, timer integration, loading lifecycle and vector resource
+RESULT PASS
+--- python3 qa/check_reader_pages_221.py
+PASS: toolbar order, shared animation preference, measured geometry, no speech seek on page turn, live translation and version 22200
+RESULT PASS
+--- python3 qa/check_reader_settings_207.py
+PASS: 768 channel edits, 4096 HEX round trips, black/none distinction, validation and opacity
+PASS: actual RSVP migration, independence, preference reload, no-color and scale bounds (JVM preferences double)
+PASS: independent explicit panel/ordinary/primary/selection colors and standard inheritance (actual palette functions)
+PASS: common/mode layout, native dropdowns, four slots, independent RSVP/TTS, RGB callbacks/tint protection and Wi-Fi help wiring (source)
+RESULT PASS
+--- python3 qa/check_reader_ui_208.py
+Note: /tmp/tmpjere9jkc/ru/reader/rsvp/ReaderUi208Test.java uses unchecked or unsafe operations.
+Note: Recompile with -Xlint:unchecked for details.
+PASS: 101 opacity inversions, legacy spacing, safe minimum, simulated multiline baseline geometry, blank/transparent ranges and fade (Android doubles)
+PASS: layout, menu-derived folders, help samples, font popup, first RGB option, transparency and highlight wiring (source)
+RESULT PASS
+--- python3 qa/check_comic_icons_210.py
+PASS: four bidirectional actual JS scenarios, edge, threshold, hint, haptic, missing chapter, short/fast/reversed/pinch/cancel/zoom, single firing (DOM doubles)
+PASS: 11 exact supplied XMLs, removed duplicate references, unified marks, chapter direction and restoration wiring
+RESULT PASS
+--- python3 qa/test_reader_pages_221.py
+PASS: 13051 measured-page geometry, gesture and animation checks (Android doubles)
+RESULT PASS
+--- bash qa/check_java_syntax.sh
+PASS: parsed 308 Java files (syntax only, no Android type checks)
+RESULT PASS

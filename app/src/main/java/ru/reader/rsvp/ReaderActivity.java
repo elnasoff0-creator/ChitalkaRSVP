@@ -61,6 +61,7 @@ public class ReaderActivity extends NavigationActivity {
     private int probeTimingRevision=Integer.MIN_VALUE;
     private final java.util.concurrent.ExecutorService timingReader=java.util.concurrent.Executors.newSingleThreadExecutor();
     private boolean toolbarExpanded=true;
+    private boolean hidePlayOnScroll,hideSleepOnScroll,scrollControlsHidden;
     private FrameLayout sceneRoot,floatingPlayButton,rsvpPlayFrame;
     private TextView bookTitle;
     private ImageView floatingPlayIcon;
@@ -384,6 +385,8 @@ public class ReaderActivity extends NavigationActivity {
         if(!docUri.isEmpty())load(Uri.parse(docUri),getIntent().getBooleanExtra("reset",false));
     }
     private void readPreferences(){
+        hidePlayOnScroll=prefs.getBoolean(ReaderScrollControls.HIDE_PLAY,false);
+        hideSleepOnScroll=prefs.getBoolean(ReaderScrollControls.HIDE_SLEEP,false);
         preferredPages=prefs.getBoolean(ReaderPageMath.MODE,false);pageAnimation=prefs.getBoolean(ReaderPageMath.ANIMATE,true);pageEffect=ReaderPageMath.effect(prefs.getInt(ReaderPageMath.EFFECT,ReaderPageMath.REVEAL));
         wpm=prefs.getInt("wpm",350);portion=ReadingWordMap.portion(prefs.getInt("rsvp_portion",1));
         lineSpacingPercent=ReaderTypography.clampSpacing(prefs.getInt("reading_line_spacing_percent",50));
@@ -476,6 +479,8 @@ public class ReaderActivity extends NavigationActivity {
 
     private int accentAtDraw=Integer.MIN_VALUE;
     private void draw(){
+        // A new reader scene starts with accessible controls, including when returning from translation.
+        scrollControlsHidden=false;userScrolling=false;
         // Invalidate pending layout/scroll callbacks from the previous RecyclerView.
         if(textList!=null)textList.resetPages();applyEffectivePages();sleepNotice=null;liveLoading=null;
         viewportNavigationEpoch++;
@@ -767,7 +772,11 @@ public class ReaderActivity extends NavigationActivity {
         textList.addOnScrollListener(new RecyclerView.OnScrollListener(){
             @Override public void onScrollStateChanged(RecyclerView rv,int state){
                 if(textList!=null&&textList.previewing())return;
-                if(liveTranslation!=null||translationOpening){if(state==RecyclerView.SCROLL_STATE_IDLE&&liveTranslation!=null){liveTranslation.persistPosition();liveChrome(liveTranslation);}return;}
+                if(liveTranslation!=null||translationOpening){
+                    if(state==RecyclerView.SCROLL_STATE_DRAGGING)userScrolling=true;
+                    if(state==RecyclerView.SCROLL_STATE_IDLE){userScrolling=false;if(liveTranslation!=null){liveTranslation.persistPosition();liveChrome(liveTranslation);}}
+                    return;
+                }
                 if(state==RecyclerView.SCROLL_STATE_DRAGGING){
                     viewportNavigationEpoch++;
                     resumeTtsFollowEpoch=-1L;
@@ -801,13 +810,16 @@ public class ReaderActivity extends NavigationActivity {
             }
             @Override public void onScrolled(RecyclerView rv,int dx,int dy){
                 if(textList!=null&&textList.previewing())return;
-                if(liveTranslation!=null||translationOpening)return;
+                if(liveTranslation!=null||translationOpening){
+                    if(liveTranslation!=null&&ReaderScrollControls.manualMovement(userScrolling,restoringScroll,dy,dp(1)))setScrollControlsHidden(dy>0);
+                    return;
+                }
                 if(selectionHandles!=null)selectionHandles.invalidate();
                 if(dy!=0&&selectionPopup!=null&&!selectionDragging){
                     selectionMenuAfterScroll=true;dismissSelectionMenu();
                 }
                 if(userScrolling&&dy!=0)chteicoTouch();
-                if(userScrolling&&!restoringScroll&&Math.abs(dy)>dp(1)){
+                if(ReaderScrollControls.manualMovement(userScrolling,restoringScroll,dy,dp(1))){
                     setToolbarExpanded(dy<0);
                     if(contentsAction!=null)contentsAction.setVisibility(dy<0?View.VISIBLE:View.INVISIBLE);
                     if(toolbarWpm!=null)toolbarWpm.setVisibility(dy<0&&mode!=NORMAL?View.VISIBLE:View.INVISIBLE);
@@ -851,10 +863,10 @@ public class ReaderActivity extends NavigationActivity {
         floatingPlayButton=null;floatingPlayIcon=null;
         // A shared floating WPM button on the right; Play/Pause stays geometrically centered.
         FrameLayout.LayoutParams lowerWpm=new FrameLayout.LayoutParams(dp(44),dp(44),Gravity.RIGHT|Gravity.CENTER_VERTICAL);
-        lowerWpm.rightMargin=dp(2);bottomBar.addView(toolbarWpm,lowerWpm);
+        lowerWpm.rightMargin=dp(51);bottomBar.addView(toolbarWpm,lowerWpm);
         if(toolbarSleepAction.getParent() instanceof ViewGroup)((ViewGroup)toolbarSleepAction.getParent()).removeView(toolbarSleepAction);
         FrameLayout.LayoutParams timerLp=new FrameLayout.LayoutParams(dp(44),dp(44),Gravity.RIGHT|Gravity.CENTER_VERTICAL);
-        timerLp.rightMargin=dp(51);bottomBar.addView(toolbarSleepAction,timerLp);
+        timerLp.rightMargin=dp(2);bottomBar.addView(toolbarSleepAction,timerLp);
         bottomBar.addOnLayoutChangeListener((v,l,t,rr,b,ol,ot,orr,ob)->layoutBottomTimer());layoutBottomTimer();
         toolbarWpm.setBackground(shape(buttonBg(),12));
         for(int i=0;i<toolbarWpm.getChildCount();i++){View child=toolbarWpm.getChildAt(i);
@@ -1176,6 +1188,7 @@ public class ReaderActivity extends NavigationActivity {
         if(bookSession==null||map.size()==0||liveTranslation!=null||translationOpening)return;
         int priorMode=mode;pauseForTranslation();clearSelection();cancelInlineTasks();modeRequestSerial++;viewportNavigationEpoch++;
         if(mode==TTS)releaseTts();mode=NORMAL;playing=false;followSuspended=true;userScrolling=false;restoringScroll=false;
+        setScrollControlsHidden(false);
         handler.removeCallbacks(chteicoReadTick);chteicoResumed=false;cancelTtsUi();
         updateModeUI();
         liveTranslation=new ReaderLiveTranslation(this,bookSession,at,whole,priorMode,resume);
@@ -1194,7 +1207,7 @@ public class ReaderActivity extends NavigationActivity {
         if(liveLoading instanceof ScreenLoadingIndicator)((ScreenLoadingIndicator)liveLoading).show(live.waitingForFirstText());
         if(selectWordButton!=null)selectWordButton.setVisibility(View.GONE);
         if(rsvpPane!=null)rsvpPane.setVisibility(View.GONE);
-        if(controls!=null)controls.setVisibility(View.GONE);
+        applyScrollControlsVisibility();
         if(toolbarWpm!=null)toolbarWpm.setVisibility(View.GONE);
         if(ttsFloatingCaption!=null)ttsFloatingCaption.setVisibility(View.GONE);
         if(contentsAction!=null){contentsAction.setVisibility(View.VISIBLE);contentsAction.setOnClickListener(v->showTranslationMenu());}
@@ -1751,6 +1764,7 @@ public class ReaderActivity extends NavigationActivity {
         if(ttsScrollController!=null)ttsScrollController.cancel("VIEW_MODE_CHANGE");
         tocPreviewGeneration++;final long epoch=++viewportNavigationEpoch;restoringScroll=false;resumeTtsFollowEpoch=-1L;
         preferredPages=pages;viewPages=pages;prefs.edit().putBoolean(ReaderPageMath.MODE,pages).apply();updateReaderViewIcon();updateCursorScrollAction();
+        setScrollControlsHidden(false);
         if(textList==null)return;
         textList.configure(pages,pageAnimation);
         if(liveTranslation!=null){if(row>=0)layoutManager.scrollToPositionWithOffset(row,relative);return;}
@@ -1820,9 +1834,24 @@ public class ReaderActivity extends NavigationActivity {
         int width=bottomBar.getWidth()>0?bottomBar.getWidth():getResources().getDisplayMetrics().widthPixels-dp(16);
         int side=Math.max(dp(32),Math.min(dp(44),(width/2-dp(35)-dp(7))/2));
         if(!(toolbarSleepAction.getLayoutParams() instanceof FrameLayout.LayoutParams)||!(toolbarWpm.getLayoutParams() instanceof FrameLayout.LayoutParams))return;
-        FrameLayout.LayoutParams timer=(FrameLayout.LayoutParams)toolbarSleepAction.getLayoutParams();int margin=mode==NORMAL?dp(2):side+dp(7);
+        FrameLayout.LayoutParams timer=(FrameLayout.LayoutParams)toolbarSleepAction.getLayoutParams();int margin=dp(2);
         if(timer.width!=side||timer.rightMargin!=margin){timer.width=side;timer.rightMargin=margin;toolbarSleepAction.setLayoutParams(timer);}
-        FrameLayout.LayoutParams speed=(FrameLayout.LayoutParams)toolbarWpm.getLayoutParams();if(speed.width!=side){speed.width=side;toolbarWpm.setLayoutParams(speed);}
+        FrameLayout.LayoutParams speed=(FrameLayout.LayoutParams)toolbarWpm.getLayoutParams();int speedMargin=side+dp(7);
+        if(speed.width!=side||speed.rightMargin!=speedMargin){speed.width=side;speed.rightMargin=speedMargin;toolbarWpm.setLayoutParams(speed);}
+    }
+    private void setScrollControlsHidden(boolean hidden){
+        scrollControlsHidden=hidden;applyScrollControlsVisibility();
+    }
+    private void applyScrollControlsVisibility(){
+        if(controls!=null){
+            boolean available=mode!=NORMAL&&liveTranslation==null;
+            int visibility=!available?View.GONE:ReaderScrollControls.visible(hidePlayOnScroll,scrollControlsHidden)?View.VISIBLE:View.INVISIBLE;
+            if(controls.getVisibility()!=visibility)controls.setVisibility(visibility);
+        }
+        if(toolbarSleepAction!=null){
+            int visibility=ReaderScrollControls.visible(hideSleepOnScroll,scrollControlsHidden)?View.VISIBLE:View.INVISIBLE;
+            if(toolbarSleepAction.getVisibility()!=visibility)toolbarSleepAction.setVisibility(visibility);
+        }
     }
     private void updateModeUI(){
         applyEffectivePages();
@@ -1840,7 +1869,7 @@ public class ReaderActivity extends NavigationActivity {
             toolbarEngineAction.setColorFilter(contrast(accent()));}
         refreshActiveTtsIcon();
         if(toolbarVoiceAction!=null)toolbarVoiceAction.setVisibility(mode==TTS?View.VISIBLE:View.GONE);
-        if(toolbarSleepAction!=null){toolbarSleepAction.setVisibility(View.VISIBLE);layoutBottomTimer();updateSleepTimerBadge();}
+        if(toolbarSleepAction!=null){layoutBottomTimer();updateSleepTimerBadge();}
         if(toolbarWpm!=null)toolbarWpm.setVisibility(mode==NORMAL?View.GONE:View.VISIBLE);
         if(contentsAction!=null){contentsAction.setBackground(shape(buttonBg(),13));
             if(contentsIcon!=null){contentsIcon.setBackground(shape(accent(),12));
@@ -1849,7 +1878,7 @@ public class ReaderActivity extends NavigationActivity {
         if(toolbarWpm!=null){toolbarWpm.setBackground(shape(buttonBg(),12));
             if(speedView!=null)speedView.setTextColor(contrast(buttonBg()));}
         ReaderToolbarController.measure(toolbar,toolbarSpacer);
-        if(controls!=null)controls.setVisibility(mode==NORMAL?View.GONE:View.VISIBLE);
+        applyScrollControlsVisibility();
         if(speedPanel!=null)speedPanel.setVisibility(mode==NORMAL?View.GONE:View.VISIBLE);
         if(toolbarWpm!=null)toolbarWpm.setVisibility(mode==NORMAL?View.GONE:View.VISIBLE);
         if(textList!=null)textList.setVisibility(mode==RSVP&&playing?View.GONE:View.VISIBLE);
@@ -1861,7 +1890,7 @@ public class ReaderActivity extends NavigationActivity {
         if(root==null||words.length==0||readingFrame==null)return;
         if(toolbarStack!=null)toolbarStack.setVisibility(toolbarExpanded?View.VISIBLE:View.INVISIBLE);
         if(modeRow!=null)modeRow.setVisibility(View.GONE);
-        if(controls!=null)controls.setVisibility(mode==NORMAL?View.GONE:View.VISIBLE);
+        applyScrollControlsVisibility();
         if(bottomBar!=null)bottomBar.setVisibility(View.VISIBLE);
         if(toolbarWpm!=null)toolbarWpm.setVisibility(mode==NORMAL?View.GONE:View.VISIBLE);
         if(floatingPlayButton!=null)floatingPlayButton.setVisibility(View.GONE);
@@ -2470,6 +2499,7 @@ public class ReaderActivity extends NavigationActivity {
         });
     }
     private void setToolbarExpanded(boolean show){
+        setScrollControlsHidden(!show);
         if(toolbarExpanded==show)return;
         toolbarExpanded=show;
         ReaderToolbarController.reveal(toolbarStack,show,106);
@@ -2500,7 +2530,7 @@ public class ReaderActivity extends NavigationActivity {
         else if(next==TTS)saveLight(true);
         index=map.clamp(UnifiedReadingProgress.read(prefs,docUri,index));
         pendingTtsWord=-1;speechPosition.reset();
-        mode=next;applyEffectivePages();selecting=false;selectedWordActive=false;normalChromeVisible=false;toolbarExpanded=true;
+        mode=next;applyEffectivePages();selecting=false;selectedWordActive=false;normalChromeVisible=false;toolbarExpanded=true;scrollControlsHidden=false;
         ReaderToolbarController.reset(toolbarStack);
         updateModeUI();refreshHighlight(old);
         if(previousMode==TTS||next==TTS){followSuspended=false;viewportWord=-1;}
@@ -3408,7 +3438,7 @@ public class ReaderActivity extends NavigationActivity {
         });
     }
     @Override protected void onResume(){super.onResume();
-        if(liveTranslation!=null){readerWasPaused=false;readPreferences();mode=NORMAL;applyEffectivePages();startReaderSleepUi();applyReaderAppearance();liveTranslation.resumeView();return;}
+        if(liveTranslation!=null){readerWasPaused=false;readPreferences();mode=NORMAL;applyEffectivePages();startReaderSleepUi();applyReaderAppearance();applyScrollControlsVisibility();liveTranslation.resumeView();return;}
         if(translationOpening){readerWasPaused=false;startReaderSleepUi();return;}
         final boolean resumedFromPause=readerWasPaused;
         final boolean resumeSpeechMode=mode==TTS;
@@ -3448,6 +3478,7 @@ public class ReaderActivity extends NavigationActivity {
             ||oldWordColor!=ttsWordHighlightColor||oldWordOpacity!=ttsWordHighlightOpacity||oldWordEnabled!=ttsWordHighlightEnabled||oldFocus!=focusColor||oldLineColor!=lineColor
             ||oldLinePos!=linePosition||oldPoint!=focusPoint||oldLines!=focusLinesEnabled))applyReaderAppearance();
         else if(words.length>0){updateVisibleAnnotations();updateCursorScrollAction();}
+        applyScrollControlsVisibility();
         }
         // Arm after any preference-driven redraw has established the new epoch.
         if(mode==TTS){
