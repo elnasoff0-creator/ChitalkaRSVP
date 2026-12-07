@@ -21,16 +21,15 @@ final class ReaderFontLibrary {
     static File folder(Context c){return new File(c.getFilesDir(),"fonts");}
     static ArrayList<String> names(Context c){ArrayList<String> out=new ArrayList<>(Arrays.asList(NAMES));if(!variableAsset(c))out.remove(NAMES[9]);File[] files=folder(c).listFiles();if(files!=null)for(File f:files){if(f.isFile()&&validExtension(f.getName()))out.add(f.getName());}return out;}
     static boolean validExtension(String name){String x=name.toLowerCase(java.util.Locale.ROOT);return x.endsWith(".ttf")||x.endsWith(".otf");}
-    static String choice(Context c,SharedPreferences prefs){return prefs.getString(KEY,legacy(prefs.getInt("font",1)));}
+    static String choice(Context c,SharedPreferences prefs){return prefs.getString(KEY,legacy(prefs.getInt("font",0)));}
     static String legacy(int n){return n==0?NAMES[0]:n==2?NAMES[2]:NAMES[1];}
-    static int weight(SharedPreferences p){return ReaderFontWeight.normalize(p.getInt(WEIGHT,0));}
+    static int weight(SharedPreferences p){int stored=p.getInt(WEIGHT,ReaderFontWeight.DEFAULT_WEIGHT);int w=ReaderFontWeight.readerWeight(stored);if(stored!=w)p.edit().putInt(WEIGHT,w).apply();return w;}
     private static final java.util.LinkedHashMap<String,Typeface> faces=new java.util.LinkedHashMap<String,Typeface>(24,.75f,true){@Override protected boolean removeEldestEntry(java.util.Map.Entry<String,Typeface> e){return size()>32;}};
     static synchronized Typeface selected(Context c,SharedPreferences p){
         String key=choice(c,p)+"|"+weight(p);Typeface cached=faces.get(key);if(cached!=null)return cached;
         Typeface face=resolve(c,p);faces.put(key,face);return face;
     }
     private static Typeface resolve(Context c,SharedPreferences p){Typeface base=base(c,p);int w=weight(p);
-        if(w==0)return base;
         String name=choice(c,p);
         if(android.os.Build.VERSION.SDK_INT>=26&&name.equals(NAMES[9])&&variableAsset(c))try{
             float actual=100f+800f*(w-1)/999f;
@@ -61,7 +60,7 @@ final class ReaderFontLibrary {
         return Typeface.create(base,style|(w>=600?Typeface.BOLD:Typeface.NORMAL));
     }
     static String appearanceKey(Context c,SharedPreferences p){return choice(c,p)+"|"+weight(p);}
-    static Typeface rsvp(Context c,SharedPreferences p){Typeface face=selected(c,p);return weight(p)==0?Typeface.create(face,Typeface.BOLD):face;}
+    static Typeface rsvp(Context c,SharedPreferences p){return selected(c,p);}
     static Typeface base(Context c,SharedPreferences p){String name=choice(c,p);
         try{
             if(name.equals(NAMES[9]))return variableAsset(c)?Typeface.createFromAsset(c.getAssets(),VARIABLE_ASSET):Typeface.SANS_SERIF;

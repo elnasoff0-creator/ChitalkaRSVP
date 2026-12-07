@@ -33,7 +33,9 @@ public class SettingsActivity extends NavigationActivity {
     private int shownTab=-1;
     private final int[] sectionScroll=new int[5];
     private int chteicoHelpTapCount=0;
-    private TextView preview, sizeValue, ttsWordPreview, rsvpPreview, rsvpPausedPreview, annotationPreview;
+    private TextView preview, sizeValue, ttsWordPreview, rsvpPreview, rsvpPausedPreview, annotationPreview, cursorPreview;
+    private FocusLinesView rsvpPreviewLines;
+    private android.widget.FrameLayout rsvpPreviewFrame;
     private LinearLayout modeSettings, modeSelector;
     private int bg, fg, font, size, display, buttonColor, accentButtonColor;
     private final String[] fontNames={"Без засечек", "С засечками", "Моноширинный"};
@@ -121,7 +123,7 @@ public class SettingsActivity extends NavigationActivity {
         if(settingsScroll!=null&&shownTab>=0)sectionScroll[shownTab]=settingsScroll.getScrollY();
         currentTab=index;draw();
     }
-    void load(){bg=prefs.getInt("bg",0xfff3e7d5);fg=prefs.getInt("fg",0xff30221e);font=prefs.getInt("font",1);size=prefs.getInt("size",36);display=prefs.getInt("display",1);buttonColor=prefs.getInt("button_color",NO_COLOR);accentButtonColor=prefs.getInt("button_accent_color",NO_COLOR);}    
+    void load(){bg=prefs.getInt("bg",0xfff3e7d5);fg=prefs.getInt("fg",0xff30221e);font=prefs.getInt("font",0);size=prefs.getInt("size",34);display=prefs.getInt("display",1);buttonColor=prefs.getInt("button_color",NO_COLOR);accentButtonColor=prefs.getInt("button_accent_color",NO_COLOR);}    
     void put(String k,int v){prefs.edit().putInt(k,v).apply();
         if("bg".equals(k)||"fg".equals(k))ReadingThemeCycle.saveCustom(prefs,bg,fg);
     }
@@ -147,7 +149,7 @@ public class SettingsActivity extends NavigationActivity {
     void draw(){
         // Retain the scroll position of the tab being replaced, including after a live preference change.
         if(settingsScroll!=null&&shownTab>=0)sectionScroll[shownTab]=settingsScroll.getScrollY();
-        ttsWordPreview=null;rsvpPreview=null;rsvpPausedPreview=null;annotationPreview=null;modeSettings=null;modeSelector=null;
+        ttsWordPreview=null;rsvpPreview=null;rsvpPausedPreview=null;cursorPreview=null;rsvpPreviewLines=null;rsvpPreviewFrame=null;annotationPreview=null;modeSettings=null;modeSelector=null;
         root=col();root.setBackgroundColor(bg);root.setPadding(dp(13),dp(4),dp(13),dp(9));setContentView(root);SafeSystemBars.matchBackground(this,bg);
         String[] names={"Общие","Чтение","Аудио","Онлайн","Чтейцо"};
         AppToolbar.add(this,root,"Настройки · "+names[Math.max(0,Math.min(currentTab,names.length-1))]);
@@ -207,6 +209,7 @@ public class SettingsActivity extends NavigationActivity {
         LinearLayout sizing=typographyRow(R.drawable.ic_reading_font_size);sizing.addView(text("Размер шрифта",15,false),new LinearLayout.LayoutParams(0,-2,1));
         sizing.addView(sizeControl("−",-2),new LinearLayout.LayoutParams(dp(48),dp(48)));
         sizeValue=text(String.valueOf(size),16,true);sizeValue.setGravity(Gravity.CENTER);sizeValue.setMinWidth(dp(30));sizing.addView(sizeValue,new LinearLayout.LayoutParams(-2,-2));
+        NumericSettingInput.attach(sizeValue,"Размер шрифта",16,76,1,1,()->size,n->{size=n;put("size",size);sizeValue.setText(String.valueOf(size));applyPreview();});
         sizing.addView(sizeControl("+",2),new LinearLayout.LayoutParams(dp(48),dp(48)));list.addView(sizing);
         LinearLayout fontRow=typographyRow(R.drawable.ic_reading_font);fontRow.setBackground(outlined(cardColor(),12));fontRow.setMinimumHeight(dp(48));
         fontRow.addView(text("Шрифт",15,false),new LinearLayout.LayoutParams(0,-2,1));TextView choice=text(ReaderFontLibrary.choice(this,prefs),14,false);
@@ -218,24 +221,25 @@ public class SettingsActivity extends NavigationActivity {
         SeekBar fontWeight=new SeekBar(this);fontWeight.setMax(ReaderFontWeight.MAX_STEP);int currentWeight=ReaderFontLibrary.weight(prefs);fontWeight.setProgress(ReaderFontWeight.toStep(currentWeight));list.addView(fontWeight);
         fontWeight.setContentDescription("Толщина шрифта от 1 до 100");
         fontWeight.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener(){
-            public void onProgressChanged(SeekBar b,int n,boolean user){if(user){int value=ReaderFontWeight.fromStep(n);weightValue.setText(fontWeightLabel(value));put(ReaderFontLibrary.WEIGHT,value);applyPreview();}}
+            public void onProgressChanged(SeekBar b,int n,boolean user){int value=ReaderFontWeight.fromStep(n);weightValue.setText(fontWeightLabel(value));put(ReaderFontLibrary.WEIGHT,value);applyPreview();}
             public void onStartTrackingTouch(SeekBar b){} public void onStopTrackingTouch(SeekBar b){}
         });
-        TextView resetWeight=text("Исходное начертание",13,false);resetWeight.setGravity(Gravity.CENTER);resetWeight.setMinHeight(dp(44));resetWeight.setBackground(outlined(cardColor(),12));resetWeight.setOnClickListener(v->{put(ReaderFontLibrary.WEIGHT,0);fontWeight.setProgress(ReaderFontWeight.toStep(0));weightValue.setText(fontWeightLabel(0));applyPreview();});list.addView(resetWeight);
-        final int percent=ReaderTypography.clampSpacing(prefs.getInt("reading_line_spacing_percent",100));
+        NumericSettingInput.bind(weightValue,fontWeight,"Толщина шрифта",1,1,1);
+        final int percent=ReaderTypography.clampSpacing(prefs.getInt("reading_line_spacing_percent",50));
         LinearLayout spacingRow=typographyRow(R.drawable.ic_reading_line_spacing);spacingRow.addView(text("Межстрочный интервал",15,false),new LinearLayout.LayoutParams(0,-2,1));
         TextView lineLabel=text(lineSpacingLabel(percent),15,true);spacingRow.addView(lineLabel);list.addView(spacingRow);
-        SeekBar spacing=new SeekBar(this);spacing.setMax(30);spacing.setProgress((percent-50)/5);list.addView(spacing);
+        SeekBar spacing=new SeekBar(this);spacing.setMax(150);spacing.setProgress(percent-50);list.addView(spacing);
         spacing.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener(){
             @Override public void onProgressChanged(SeekBar bar,int step,boolean user){
-                int value=50+Math.max(0,Math.min(30,step))*5;lineLabel.setText(lineSpacingLabel(value));
-                if(user){put("reading_line_spacing_percent",value);applyPreview();}
+                int value=50+Math.max(0,Math.min(150,step));lineLabel.setText(lineSpacingLabel(value));
+                put("reading_line_spacing_percent",value);applyPreview();
             }
             @Override public void onStartTrackingTouch(SeekBar bar){}
             @Override public void onStopTrackingTouch(SeekBar bar){}
         });
+        NumericSettingInput.bind(lineLabel,spacing,"Межстрочный интервал",50,1,100);
     }
-    private static String fontWeightLabel(int w){return w==0?"Исходная":String.valueOf(ReaderFontWeight.label(w));}
+    private static String fontWeightLabel(int w){return String.valueOf(ReaderFontWeight.label(w));}
     private static String lineSpacingLabel(int percent){
         return String.format(java.util.Locale.forLanguageTag("ru-RU"),"%.2f×",percent/100f);
     }
@@ -495,6 +499,7 @@ public class SettingsActivity extends NavigationActivity {
     void drawRsvpSettings(){
         drawTypographySettings();
         drawAnnotationSettings();
+        settingSwitch("Анимация перелистывания",ReaderPageMath.ANIMATE,true);
         readingSectionDivider();
         int current=Math.max(0,Math.min(3,prefs.getInt("reading_mode",prefs.getBoolean("rsvp",true)?1:0)));
         modeSelector=col();list.addView(modeSelector,new LinearLayout.LayoutParams(-1,-2));
@@ -517,7 +522,7 @@ public class SettingsActivity extends NavigationActivity {
     private void renderModeSettings(int current){
         if(modeSettings==null)return;
         LinearLayout outer=list;list=modeSettings;list.removeAllViews();
-        ttsWordPreview=null;rsvpPreview=null;rsvpPausedPreview=null;
+        ttsWordPreview=null;rsvpPreview=null;rsvpPausedPreview=null;cursorPreview=null;rsvpPreviewLines=null;rsvpPreviewFrame=null;
         try{
             if(current==3){drawHighlightSettings();return;}
             if(current==NORMAL){drawNormalModeSettings();return;}
@@ -589,10 +594,10 @@ public class SettingsActivity extends NavigationActivity {
         final String secondsKey="reading_start_delay_"+suffix+"_seconds";
         headerWithHelp("Задержка перед стартом","Задержка старта");
         android.widget.Switch toggle=new android.widget.Switch(this);
-        toggle.setText("Задержка перед Play");toggle.setTextSize(16);
+        toggle.setTextSize(16);
         toggle.setTextColor(settingsInk());toggle.setPadding(dp(6),dp(5),dp(6),dp(5));
         boolean enabled=prefs.getBoolean(enabledKey,false);
-        toggle.setChecked(enabled);list.addView(toggle);
+        toggle.setText(enabled?"Включена":"Выключена");toggle.setChecked(enabled);list.addView(toggle);
         final int seconds=Math.max(1,Math.min(10,prefs.getInt(secondsKey,2)));
         TextView value=text("Длительность задержки: "+seconds+" сек",15,false);
         value.setPadding(dp(4),dp(7),0,dp(2));list.addView(value);
@@ -601,14 +606,15 @@ public class SettingsActivity extends NavigationActivity {
         seek.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener(){
             public void onProgressChanged(SeekBar bar,int progress,boolean fromUser){
                 int updated=progress+1;value.setText("Длительность задержки: "+updated+" сек");
-                if(fromUser)put(secondsKey,updated);
+                put(secondsKey,updated);
             }
             public void onStartTrackingTouch(SeekBar bar){}
             public void onStopTrackingTouch(SeekBar bar){}
         });
 
+        NumericSettingInput.bind(value,seek,"Длительность задержки, сек",1,1,1);
         toggle.setOnCheckedChangeListener((b,checked)->{
-            prefs.edit().putBoolean(enabledKey,checked).apply();seek.setEnabled(checked);
+            prefs.edit().putBoolean(enabledKey,checked).apply();seek.setEnabled(checked);toggle.setText(checked?"Включена":"Выключена");
         });
         gap(8);
     }
@@ -627,6 +633,7 @@ public class SettingsActivity extends NavigationActivity {
         colorSection("Цвет фона","cursor_background",0xff96583f,true);
         colorSection("Цвет текста","cursor_text",NO_COLOR,true);
         percentSlider("Размер выделенного слова","cursor_scale",100,180,100,1);
+        cursorPreview=highlightPreview(16,false);cursorPreview.setPadding(dp(6),dp(10),dp(6),dp(10));list.addView(cursorPreview);updateCursorPreview();
         gap(8);list.addView(action("Дополнительные паузы",()->cursorPauses()));
 
         gap(18);
@@ -637,21 +644,14 @@ public class SettingsActivity extends NavigationActivity {
         TextView portionLabel=text("Слов за один показ: "+currentPortion+" из 4",15,false);list.addView(portionLabel);
         SeekBar portionSlider=new SeekBar(this);portionSlider.setMax(3);portionSlider.setProgress(currentPortion-1);list.addView(portionSlider);
         portionSlider.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener(){
-            public void onProgressChanged(SeekBar b,int v,boolean user){portionLabel.setText("Слов за один показ: "+(v+1)+" из 4");if(user)put("rsvp_portion",v+1);}            public void onStartTrackingTouch(SeekBar b){}public void onStopTrackingTouch(SeekBar b){}
+            public void onProgressChanged(SeekBar b,int v,boolean user){portionLabel.setText("Слов за один показ: "+(v+1)+" из 4");put("rsvp_portion",v+1);}            public void onStartTrackingTouch(SeekBar b){}public void onStopTrackingTouch(SeekBar b){}
         });
 
+        NumericSettingInput.bind(portionLabel,portionSlider,"Слов за один показ",1,1,1);
         gap(8);list.addView(action("Дополнительные паузы",this::pauses));gap(12);
         header("Оформление слова");
         colorSection("Цвет текста слова",RsvpAppearance.WORD_TEXT,NO_COLOR,true);
         colorSection("Фон слова",RsvpAppearance.WORD_BG,NO_COLOR,true);
-        rsvpPreview=highlightPreview(26,true);rsvpPreview.setGravity(Gravity.CENTER);rsvpPreview.setPadding(dp(8),dp(12),dp(8),dp(12));list.addView(rsvpPreview);
-        header("Выбранное слово на паузе");
-        colorSection("Цвет текста на паузе",RsvpAppearance.PAUSE_TEXT,0xff915439,true);
-        colorSection("Фон слова на паузе",RsvpAppearance.PAUSE_BG,0xffffc94e,true);
-        transparencySlider("Прозрачность фона",RsvpAppearance.PAUSE_OPACITY,40);
-        percentSlider("Увеличение слова",RsvpAppearance.PAUSE_SCALE,100,180,110,1);
-        rsvpPausedPreview=highlightPreview(16,false);rsvpPausedPreview.setPadding(dp(6),dp(10),dp(6),dp(10));list.addView(rsvpPausedPreview);updateRsvpPreview();
-
         headerWithHelp("Точка фокусировки","Скоростное чтение — фокус");
         addFocusSwitch("Выделять опорную букву слова", "rsvp_focus_point",true);
 
@@ -663,8 +663,21 @@ public class SettingsActivity extends NavigationActivity {
         TextView positionLabel=text("Горизонтальная позиция: "+initial+"%",15,false);positionLabel.setPadding(0,dp(12),0,0);list.addView(positionLabel);
         SeekBar position=new SeekBar(this);position.setMax(100);position.setProgress(initial);list.addView(position);
         position.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener(){
-            public void onProgressChanged(SeekBar b,int v,boolean user){positionLabel.setText("Горизонтальная позиция: "+v+"%");if(user)put("rsvp_line_position",v);}            public void onStartTrackingTouch(SeekBar b){}public void onStopTrackingTouch(SeekBar b){}
+            public void onProgressChanged(SeekBar b,int v,boolean user){positionLabel.setText("Горизонтальная позиция: "+v+"%");put("rsvp_line_position",v);updateRsvpPreview();}            public void onStartTrackingTouch(SeekBar b){}public void onStopTrackingTouch(SeekBar b){}
         });
+        NumericSettingInput.bind(positionLabel,position,"Горизонтальная позиция, %",0,1,1);
+        rsvpPreviewFrame=new android.widget.FrameLayout(this);rsvpPreviewFrame.setBackground(rounded(bg,12));
+        rsvpPreview=highlightPreview(26,true);rsvpPreview.setGravity(Gravity.CENTER);rsvpPreview.setSingleLine(true);rsvpPreview.setPadding(0,0,0,0);
+        rsvpPreviewFrame.addView(rsvpPreview,new android.widget.FrameLayout.LayoutParams(-1,-1));
+        rsvpPreviewLines=new FocusLinesView(this);rsvpPreviewFrame.addView(rsvpPreviewLines,new android.widget.FrameLayout.LayoutParams(-1,-1));
+        list.addView(rsvpPreviewFrame,new LinearLayout.LayoutParams(-1,dp(126)));
+        header("Выбранное слово на паузе");
+        colorSection("Цвет текста на паузе",RsvpAppearance.PAUSE_TEXT,0xff915439,true);
+        colorSection("Фон слова на паузе",RsvpAppearance.PAUSE_BG,0xffffc94e,true);
+        transparencySlider("Прозрачность фона",RsvpAppearance.PAUSE_OPACITY,40);
+        percentSlider("Увеличение слова",RsvpAppearance.PAUSE_SCALE,100,180,110,1);
+        rsvpPausedPreview=highlightPreview(16,false);rsvpPausedPreview.setPadding(dp(6),dp(10),dp(6),dp(10));list.addView(rsvpPausedPreview);updateRsvpPreview();
+
         addFocusSwitch("Выбирать слово прокруткой вместо касания", "rsvp_scroll_words",false);
 
         gap(18);
@@ -676,18 +689,29 @@ public class SettingsActivity extends NavigationActivity {
         sw.setOnCheckedChangeListener((button,checked)->{prefs.edit().putBoolean(key,checked).apply();updateRsvpPreview();});
     }
     private void updateRsvpPreview(){
-        if(rsvpPreview==null||rsvpPausedPreview==null)return;
+        if(rsvpPreview==null)return;
         RsvpAppearance a=new RsvpAppearance(prefs);String word="скорость";
         android.text.SpannableString active=new android.text.SpannableString(word);
         if(a.wordBg!=NO_COLOR)active.setSpan(new ReaderBackgroundSpan(a.wordBg),0,word.length(),android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
         int focus=prefs.getInt("rsvp_focus_color",0xffed3030);int orp=ReadingWordMap.orp(word.length());
         if(prefs.getBoolean("rsvp_focus_point",true)&&focus!=NO_COLOR&&orp>=0&&orp<word.length())active.setSpan(new android.text.style.ForegroundColorSpan(focus),orp,orp+1,android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
-        rsvpPreview.setTextColor(a.wordText==NO_COLOR?fg:a.wordText);rsvpPreview.setText(active);
+        rsvpPreview.setTypeface(ReaderFontLibrary.rsvp(this,prefs));rsvpPreview.setTextSize(size);rsvpPreview.setTextColor(a.wordText==NO_COLOR?fg:a.wordText);rsvpPreview.setText(active);
+        if(rsvpPreviewLines!=null)rsvpPreviewLines.configure(prefs.getBoolean("rsvp_focus_lines",true),prefs.getInt("rsvp_line_color",0xff915439),fg,prefs.getInt("rsvp_line_position",50));
+        if(rsvpPausedPreview==null)return;
         android.text.SpannableString paused=new android.text.SpannableString("Он продолжил чтение с прежнего места.");int start=paused.toString().indexOf("чтение"),end=start+6;
         if(a.pauseBg!=NO_COLOR&&a.pauseOpacity>0)paused.setSpan(new ReaderBackgroundSpan(ColorValue.opacity(a.pauseBg,a.pauseOpacity)),start,end,android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
         if(a.pauseText!=NO_COLOR)paused.setSpan(new android.text.style.ForegroundColorSpan(a.pauseText),start,end,android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
         if(a.pauseScale>100)paused.setSpan(new android.text.style.RelativeSizeSpan(a.pauseScale/100f),start,end,android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
-        rsvpPausedPreview.setTextColor(fg);rsvpPausedPreview.setText(paused);
+        rsvpPausedPreview.setTypeface(face());rsvpPausedPreview.setTextSize(ReaderTypography.textSize(size));ReaderTypography.apply(rsvpPausedPreview,size,prefs.getInt("reading_line_spacing_percent",50));rsvpPausedPreview.setTextColor(fg);rsvpPausedPreview.setText(paused);
+    }
+    private void updateCursorPreview(){
+        if(cursorPreview==null)return;
+        android.text.SpannableString sample=new android.text.SpannableString("Он продолжил чтение с прежнего места.");int start=sample.toString().indexOf("чтение"),end=start+6;
+        int background=prefs.getInt("cursor_background",0xff96583f),color=prefs.getInt("cursor_text",NO_COLOR),scale=Math.max(100,Math.min(180,prefs.getInt("cursor_scale",100)));
+        if(background!=NO_COLOR)sample.setSpan(new ReaderBackgroundSpan(background),start,end,android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        if(color!=NO_COLOR)sample.setSpan(new android.text.style.ForegroundColorSpan(color),start,end,android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        if(scale>100)sample.setSpan(new android.text.style.RelativeSizeSpan(scale/100f),start,end,android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        cursorPreview.setTextColor(fg);cursorPreview.setTypeface(face());cursorPreview.setTextSize(ReaderTypography.textSize(size));ReaderTypography.apply(cursorPreview,size,prefs.getInt("reading_line_spacing_percent",50));cursorPreview.setText(sample);
     }
     private void addColorRow(View control){LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2);lp.setMargins(0,dp(3),0,dp(3));list.addView(control,lp);}
     void colorSection(String caption,String key,int fallback,boolean allowNone){
@@ -701,7 +725,7 @@ public class SettingsActivity extends NavigationActivity {
         SeekBar seek=new SeekBar(this);seek.setMax(100);seek.setProgress(initial);list.addView(seek);
         seek.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener(){
             public void onProgressChanged(SeekBar bar,int value,boolean user){
-                label.setText(title+": "+value+"%");if(!user)return;
+                label.setText(title+": "+value+"%");
                 put(key,ReaderTypography.complement(value)); // retain old persisted opacity values
                 if("tts_word_highlight_opacity".equals(key)||"sentence_highlight_opacity".equals(key))updateWordHighlightPreview();
                 if("annotation_opacity".equals(key))updateAnnotationPreview();
@@ -709,14 +733,16 @@ public class SettingsActivity extends NavigationActivity {
             }
             public void onStartTrackingTouch(SeekBar bar){}public void onStopTrackingTouch(SeekBar bar){}
         });
+        NumericSettingInput.bind(label,seek,title+", %",0,1,1);
     }
     void percentSlider(String title,String key,int min,int max,int fallback,int step){
         final int initial=Math.max(min,Math.min(max,prefs.getInt(key,fallback)));
         TextView label=text(title+": "+initial+"%",15,false);label.setPadding(0,dp(4),0,0);list.addView(label);
         SeekBar seek=new SeekBar(this);seek.setMax((max-min)/Math.max(1,step));seek.setProgress((initial-min)/Math.max(1,step));list.addView(seek);
         seek.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener(){
-            public void onProgressChanged(SeekBar b,int v,boolean user){int value=min+v*Math.max(1,step);label.setText(title+": "+value+"%");if(user){put(key,value);if("tts_word_highlight_opacity".equals(key))updateWordHighlightPreview();if("annotation_opacity".equals(key))updateAnnotationPreview();if(RsvpAppearance.PAUSE_OPACITY.equals(key)||RsvpAppearance.PAUSE_SCALE.equals(key))updateRsvpPreview();}}            public void onStartTrackingTouch(SeekBar b){}public void onStopTrackingTouch(SeekBar b){}
+            public void onProgressChanged(SeekBar b,int v,boolean user){int value=min+v*Math.max(1,step);label.setText(title+": "+value+"%");put(key,value);if("tts_word_highlight_opacity".equals(key))updateWordHighlightPreview();if("annotation_opacity".equals(key))updateAnnotationPreview();if(RsvpAppearance.PAUSE_OPACITY.equals(key)||RsvpAppearance.PAUSE_SCALE.equals(key))updateRsvpPreview();if("cursor_scale".equals(key))updateCursorPreview();}            public void onStartTrackingTouch(SeekBar b){}public void onStopTrackingTouch(SeekBar b){}
         });
+        NumericSettingInput.bind(label,seek,title+", %",min,Math.max(1,step),1);
     }
 
     private void settingSwitch(String title,String key,boolean fallback){
@@ -1054,6 +1080,7 @@ public class SettingsActivity extends NavigationActivity {
                 public void onProgressChanged(SeekBar s,int v,boolean user){indicators[index].setText((v-12)+" дБ");}
                 public void onStartTrackingTouch(SeekBar s){}public void onStopTrackingTouch(SeekBar s){}
             });
+            NumericSettingInput.bind(val,slider,"Эквалайзер, дБ",-12,1,1);
         }
         android.widget.EditText profile=new android.widget.EditText(this);
         profile.setSingleLine(true);profile.setHint("Название профиля");
@@ -1264,7 +1291,7 @@ public class SettingsActivity extends NavigationActivity {
         help.setContentDescription("Справка: "+section);help.setFocusable(true);help.setOnClickListener(v->startActivity(new Intent(this,ActivityInfo.class).putExtra("help_section",section)));
         row.addView(help,new LinearLayout.LayoutParams(dp(48),dp(48)));list.addView(row,new LinearLayout.LayoutParams(-1,-2));
     }
-    void applyPreview(){if(preview==null)return;preview.setTextColor(fg);preview.setTextSize(ReaderTypography.textSize(size));preview.setTypeface(face());preview.setBackground(rounded(bg,16));ReaderTypography.apply(preview,size,prefs.getInt("reading_line_spacing_percent",100));}
+    void applyPreview(){if(preview==null)return;preview.setTextColor(fg);preview.setTextSize(ReaderTypography.textSize(size));preview.setTypeface(face());preview.setBackground(rounded(bg,16));ReaderTypography.apply(preview,size,prefs.getInt("reading_line_spacing_percent",50));updateRsvpPreview();updateCursorPreview();}
     void changeSize(int delta){size=Math.max(16,Math.min(76,size+delta));put("size",size);sizeValue.setText(String.valueOf(size));applyPreview();}
     void cursorPauses(){
         int[] values=CursorReadingPolicy.pauses(prefs);
@@ -1288,8 +1315,9 @@ public class SettingsActivity extends NavigationActivity {
         TextView label=text(caption+": "+initial+"%",14,true);panel.addView(label);
         SeekBar slider=new SeekBar(this);slider.setMax(max);slider.setProgress(initial);panel.addView(slider);
         slider.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener(){
-            public void onProgressChanged(SeekBar b,int n,boolean user){label.setText(caption+": "+n+"%");if(user)put(key,n);}            public void onStartTrackingTouch(SeekBar b){}public void onStopTrackingTouch(SeekBar b){}
+            public void onProgressChanged(SeekBar b,int n,boolean user){label.setText(caption+": "+n+"%");put(key,n);}            public void onStartTrackingTouch(SeekBar b){}public void onStopTrackingTouch(SeekBar b){}
         });
+        NumericSettingInput.bind(label,slider,caption+", %",0,1,1);
         TextView desc=text("0% — пауза отключена.",12,false);desc.setPadding(0,0,0,dp(10));panel.addView(desc);
     }
     @Override public void onBackPressed(){BackNavigation.back(this);}

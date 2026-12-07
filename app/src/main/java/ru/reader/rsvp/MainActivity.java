@@ -112,7 +112,7 @@ public class MainActivity extends NavigationActivity {
     int pageStart = 0, pageEnd = 0;
     static final int PAGE_CHARS = 3000;
 
-    int index = 0, wpm = 350, display = 1, size = 36, bg = 0xfff3e7d5, fg = 0xff30221e, font = 1;
+    int index = 0, wpm = 350, display = 1, size = 34, bg = 0xfff3e7d5, fg = 0xff30221e, font = 0;
     boolean rsvp = true, playing = false;
     int normalY = 0;
     int screen = 0; // 0 home, 1 reader
@@ -218,10 +218,10 @@ public class MainActivity extends NavigationActivity {
     void loadPrefs() {
         wpm = prefs.getInt("wpm", 350);
         display = prefs.getInt("display", 1);
-        size = prefs.getInt("size", 36);
+        size = prefs.getInt("size", 34);
         bg = prefs.getInt("bg", 0xfff3e7d5);
         fg = prefs.getInt("fg", 0xff30221e);
-        font = prefs.getInt("font", 1);
+        font = prefs.getInt("font", 0);
         rsvp = prefs.getBoolean("rsvp", true);
         screen = 0;
         currentUri = prefs.getString("uri", "");
@@ -1139,11 +1139,11 @@ public class MainActivity extends NavigationActivity {
         seek.setMax(900);
         seek.setProgress(wpm - 100);
         seek.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
-            @Override public void onProgressChanged(SeekBar b, int p, boolean from) { wpm = p + 100; updateSpeedLabel(); if (from) saveAll(); }
+            @Override public void onProgressChanged(SeekBar b, int p, boolean from) { wpm = p + 100; updateSpeedLabel(); saveAll(); }
             @Override public void onStartTrackingTouch(SeekBar b) {}
             @Override public void onStopTrackingTouch(SeekBar b) {}
         });
-        speedPanel.addView(seek);
+        speedPanel.addView(seek);NumericSettingInput.bind(speedView,seek,"Скорость чтения, слов/мин",100,1,1);
 
         LinearLayout footer = row();
         TextView wordsAction = buttonish("Показ слов", softPanel(), fg, false);
@@ -2103,7 +2103,7 @@ public class MainActivity extends NavigationActivity {
                 librariesReady[0]=true;searchHandler.removeCallbacks(render);render.run();
             });
         },"library-search-index").start();
-        dialog.setOnShowListener(d->{query.requestFocus();
+        dialog.setOnShowListener(d->{DialogSwipeRouter.install(dialog,false);UiColorScheme.tintDialog(dialog,this);query.requestFocus();
             dialog.getWindow().setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE);
             ((android.view.inputmethod.InputMethodManager)getSystemService(INPUT_METHOD_SERVICE)).showSoftInput(query,android.view.inputmethod.InputMethodManager.SHOW_IMPLICIT);
         });dialog.show();
@@ -2202,8 +2202,11 @@ public class MainActivity extends NavigationActivity {
         SeekBar seek = new SeekBar(this);
         seek.setMax(60);
         seek.setProgress(size - 16);
+        LinearLayout panel=column();pad(panel,16);TextView value=text(String.valueOf(size),16,true);panel.addView(value);panel.addView(seek);
+        seek.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener(){public void onProgressChanged(SeekBar b,int n,boolean user){value.setText(String.valueOf(n+16));}public void onStartTrackingTouch(SeekBar b){}public void onStopTrackingTouch(SeekBar b){}});
+        NumericSettingInput.bind(value,seek,"Размер шрифта",16,1,1);
         new SwipeDialogs.Builder(this).setTitle("Размер шрифта: от 16 до 76")
-                .setView(seek)
+                .setView(panel)
                 .setPositiveButton("Применить", (d, w) -> { size = seek.getProgress() + 16; saveAll(); draw(); })
                 .setNegativeButton("Отмена", null).show();
     }
@@ -2215,12 +2218,14 @@ public class MainActivity extends NavigationActivity {
         String[] labels = {"Красный", "Зелёный", "Синий"};
         SeekBar[] sliders = new SeekBar[3];
         for (int i = 0; i < 3; i++) {
-            c.addView(text(labels[i], 16, false));
+            TextView value=text(labels[i],16,false);c.addView(value);
             SeekBar s = new SeekBar(this);
             s.setMax(255);
             s.setProgress(i == 0 ? Color.red(color) : i == 1 ? Color.green(color) : Color.blue(color));
             sliders[i] = s;
-            c.addView(s);
+            c.addView(s);String channel=labels[i];value.setText(channel+": "+s.getProgress());
+            s.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener(){public void onProgressChanged(SeekBar b,int n,boolean user){value.setText(channel+": "+n);}public void onStartTrackingTouch(SeekBar b){}public void onStopTrackingTouch(SeekBar b){}});
+            NumericSettingInput.bind(value,s,channel,0,1,1);
         }
         new SwipeDialogs.Builder(this).setTitle(background ? "Цвет фона (RGB)" : "Цвет текста (RGB)")
                 .setView(c)

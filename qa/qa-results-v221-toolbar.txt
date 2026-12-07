@@ -1,0 +1,4 @@
+PASS: toolbar order, shared animation preference, measured geometry, no speech seek on page turn, live translation and version 22100
+PASS: v221 typography, numeric UI, shared focus geometry, cursor preview, swipe routing, translation action order, comic indicator (source contracts)
+PASS: 13025 measured-page geometry, gesture and animation checks (Android doubles)
+PASS: parsed 306 Java files (syntax only, no Android type checks)

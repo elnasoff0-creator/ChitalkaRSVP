@@ -17,7 +17,7 @@ assert 'CompactActionMenu.scroll' in sheet and 'CompactActionMenu.scroll' in men
 assert 'ROW=48' in read('CompactActionMenu') and 'MAX_HEIGHT' not in read('CompactActionMenu')
 assert 'case "Удалить":' in menu and 'ic_download_action_trash' in menu
 assert 'new PopupMenu(' not in ''.join(f.read_text() for f in j.glob('*.java'))
-assert 'versionCode 22000' in (root/'app/build.gradle').read_text() and "versionName '1.11.220-beta'" in (root/'app/build.gradle').read_text()
+assert 'versionCode 22100' in (root/'app/build.gradle').read_text() and "versionName '1.11.221-beta'" in (root/'app/build.gradle').read_text()
 assert '.ProgressiveTranslationActivity' not in (root/'app/src/main/AndroidManifest.xml').read_text()
 for f in (root/'app/src/main').rglob('*.xml'):ET.parse(f)
 print('PASS: v214 progressive UI, isolated inline annotations, canonical library migration, shared cover, compact scrollable menus, manifest and XML (source contracts)')

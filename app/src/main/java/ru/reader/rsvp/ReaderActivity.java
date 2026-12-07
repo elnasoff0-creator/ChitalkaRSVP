@@ -70,7 +70,9 @@ public class ReaderActivity extends NavigationActivity {
     private boolean delayRsvpEnabled=false,delayCursorEnabled=false;
     private int delayRsvpSeconds=2,delayCursorSeconds=2;
     private float normalRsvpCenterOnScreen=-1f;
-    private RecyclerView textList;
+    private ReaderPageList textList;
+    private ImageButton toolbarViewAction;
+    private boolean viewPages,pageAnimation=true;
     private LinearLayoutManager layoutManager;
     private ChunkAdapter chunkAdapter;
     private ReaderTtsScrollController ttsScrollController;
@@ -99,7 +101,7 @@ public class ReaderActivity extends NavigationActivity {
     // One foreground catch-up, bound to the current viewport navigation epoch.
     // Do not turn a background gap into hundreds of smooth-scroll frames.
     private long resumeTtsFollowEpoch=-1L;
-    private int lineSpacingPercent=100;
+    private int lineSpacingPercent=50;
     private TextView ttsFloatingCaption;
     private boolean lastRenderedTtsPlayState=false;
     private boolean playStateRendered=false;
@@ -195,7 +197,7 @@ public class ReaderActivity extends NavigationActivity {
     private String[] words=new String[0];
     private int viewportWord=-1; // Browsing position; NEVER a playback/reading seek.
     private boolean manualViewportMovement=false;
-    private int index=0,wpm=350,portion=1,size=36,bg=0xfff3e7d5,fg=0xff30221e,font=1,mode=RSVP;
+    private int index=0,wpm=350,portion=1,size=34,bg=0xfff3e7d5,fg=0xff30221e,font=0,mode=RSVP;
     private int focusColor=0xffed3030,lineColor=0xff915439,linePosition=50;
     private int cursorBackground=0xff96583f,cursorText=NO_COLOR,cursorScale=100;
     private RsvpAppearance rsvpAppearance;
@@ -351,9 +353,10 @@ public class ReaderActivity extends NavigationActivity {
         if(!docUri.isEmpty())load(Uri.parse(docUri),getIntent().getBooleanExtra("reset",false));
     }
     private void readPreferences(){
+        viewPages=prefs.getBoolean(ReaderPageMath.MODE,false);pageAnimation=prefs.getBoolean(ReaderPageMath.ANIMATE,true);
         wpm=prefs.getInt("wpm",350);portion=ReadingWordMap.portion(prefs.getInt("rsvp_portion",1));
-        lineSpacingPercent=ReaderTypography.clampSpacing(prefs.getInt("reading_line_spacing_percent",100));
-        size=prefs.getInt("size",36);bg=prefs.getInt("bg",0xfff3e7d5);fg=prefs.getInt("fg",0xff30221e);font=prefs.getInt("font",1);
+        lineSpacingPercent=ReaderTypography.clampSpacing(prefs.getInt("reading_line_spacing_percent",50));
+        size=prefs.getInt("size",34);bg=prefs.getInt("bg",0xfff3e7d5);fg=prefs.getInt("fg",0xff30221e);font=prefs.getInt("font",0);
         mode=prefs.getInt("reading_mode",prefs.getBoolean("rsvp",true)?RSVP:NORMAL);mode=Math.max(0,Math.min(3,mode));
         rsvpScrollWords=prefs.getBoolean("rsvp_scroll_words",false);
         ttsLocal=prefs.getBoolean("tts_last_local",true);
@@ -410,11 +413,16 @@ public class ReaderActivity extends NavigationActivity {
         accentAtDraw=UiColorScheme.accent(this);panelAtDraw=panelColor();lastAppliedFont=ReaderFontLibrary.appearanceKey(this,prefs);
         int first=layoutManager==null?-1:layoutManager.findFirstVisibleItemPosition();
         View firstView=layoutManager==null||first<0?null:layoutManager.findViewByPosition(first);int offset=firstView==null?0:firstView.getTop();
+        int pageWord=-1;
+        if(viewPages&&first>0&&liveTranslation==null&&textList!=null&&textList.getVisibility()==View.VISIBLE){
+            pageWord=followSuspended||mode==NORMAL?visiblePageWord():index;
+        }
         root.setBackgroundColor(bg);readingFrame.setBackgroundColor(bg);
         int opaque=bg|0xff000000;
         toolbarStack.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,new int[]{opaque,(bg&0x00ffffff)|0xb0000000,bg&0x00ffffff}));
         for(int i=0;i<toolbar.getChildCount();i++){View v=toolbar.getChildAt(i);
             if(v instanceof ImageButton&&v!=toolbarThemeAction){v.setBackground(shape(buttonBg(),12));((ImageButton)v).setColorFilter(contrast(buttonBg()));}}
+        updateReaderViewIcon();
         toolbarThemeAction.setBackground(shape(buttonBg(),12));toolbarThemeAction.setImageDrawable(ReadingThemeCycle.drawable(this,prefs));toolbarThemeAction.clearColorFilter();
         toolbarThemeAction.setContentDescription("Тема чтения: "+ReadingThemeCycle.name(prefs)+". Нажмите для следующей темы");
         toolbarBookName.setBackground(shape(buttonBg(),10));toolbarBookName.setTextColor(contrast(buttonBg()));
@@ -425,7 +433,11 @@ public class ReaderActivity extends NavigationActivity {
         if(rsvpPlayFrame!=null)rsvpPlayFrame.setBackground(shape(accent(),12));if(playIcon!=null)playIcon.setColorFilter(contrast(accent()));
         if(wordView!=null){wordView.setTextColor(fg);wordView.setTextSize(size);wordView.setTypeface(ReaderFontLibrary.rsvp(this,prefs));}
         if(liveTranslation!=null){liveTranslation.appearanceChanged();liveChrome(liveTranslation);SafeSystemBars.matchBackground(this,bg);return;}
-        if(chunkAdapter!=null){chunkAdapter.notifyDataSetChanged();if(first>=0&&layoutManager!=null)layoutManager.scrollToPositionWithOffset(first,offset);}
+        if(textList!=null)textList.resetPages();
+        if(chunkAdapter!=null){chunkAdapter.notifyDataSetChanged();if(first>=0&&layoutManager!=null)layoutManager.scrollToPositionWithOffset(first,readerOffset(offset));}
+        if(pageWord>=0){final int target=pageWord;final long epoch=++viewportNavigationEpoch;
+            if(ttsScrollController!=null)ttsScrollController.cancel("PAGE_REFLOW");restoringScroll=true;
+            textList.postOnAnimation(()->positionReaderAtWord(target,epoch,0,false,false));}
         updateModeUI();updatePlayButton();if(selectionHandles!=null)selectionHandles.invalidate();SafeSystemBars.matchBackground(this,bg);
     }
     private int modeDrawable(){return mode==NORMAL?R.drawable.ic_book:mode==RSVP?R.drawable.ic_mode_speedreading:mode==CURSOR?R.drawable.ic_mode_cursor:R.drawable.ic_microphone;}
@@ -467,9 +479,12 @@ public class ReaderActivity extends NavigationActivity {
         toolbarModeAction.setContentDescription("Режим чтения: Чтение, Скорочтение, Курсор, Озвучка");
         LinearLayout.LayoutParams toolbarModeLp=new LinearLayout.LayoutParams(dp(44),dp(44));
         toolbarModeLp.leftMargin=dp(5);toolbar.addView(toolbarModeAction,1,toolbarModeLp);
+        toolbarViewAction=icon(viewPages?R.drawable.ic_comic_mode_pages:R.drawable.ic_comic_mode_feed,v->chooseReaderView());
+        LinearLayout.LayoutParams viewModeLp=new LinearLayout.LayoutParams(dp(44),dp(44));viewModeLp.leftMargin=dp(5);
+        toolbar.addView(toolbarViewAction,2,viewModeLp);updateReaderViewIcon();
         cursorScrollAction=icon(cursorAutoScroll?R.drawable.ic_cursor_scroll_auto:R.drawable.ic_cursor_scroll_manual,v->chooseCursorScroll());
         LinearLayout.LayoutParams cursorScrollLp=new LinearLayout.LayoutParams(dp(44),dp(44));cursorScrollLp.leftMargin=dp(5);
-        toolbar.addView(cursorScrollAction,2,cursorScrollLp);updateCursorScrollAction();
+        toolbar.addView(cursorScrollAction,3,cursorScrollLp);updateCursorScrollAction();
         toolbarModeAction.setBackground(shape(accent(),12));toolbarModeAction.setColorFilter(contrast(accent()));
         // Colored XML VectorDrawable next to the navigation actions; never tint.
         toolbarThemeAction=icon(ReadingThemeCycle.icon(prefs),v->cycleReadingTheme());
@@ -559,11 +574,15 @@ public class ReaderActivity extends NavigationActivity {
         LinearLayout.LayoutParams settingsLp=new LinearLayout.LayoutParams(dp(44),dp(44));settingsLp.leftMargin=dp(5);
         ImageButton overflowMenu=icon(R.drawable.ic_more_vertical,v->{
             if(liveTranslation!=null){liveMenu(v);return;}if(translationOpening)return;
-            ReaderSheets.overflow(this,v,mode==TTS,WebPageImporter.temporary(this,docUri),which->{if(WebPageImporter.temporary(this,docUri)&&which==(mode==TTS?7:6)){saveWebLocal(false);return;}if(which==0)showNotes();
-                    else if(which==1)showBookmarks();
-                    else if(which==2)showQuotes();
-                    else if(mode==TTS&&which==3)chooseTtsVoice();
-                    else if(which==(mode==TTS?4:3)){
+            ReaderSheets.overflow(this,v,mode==TTS,WebPageImporter.temporary(this,docUri),action->{
+                switch(action){
+                    case SEARCH:showBookSearch();break;
+                    case NOTES:showNotes();break;
+                    case BOOKMARKS:showBookmarks();break;
+                    case QUOTES:showQuotes();break;
+                    case VOICE:chooseTtsVoice();break;
+                    case TRANSLATE:showTranslationMenu();break;
+                    case DOWNLOAD:
                         if(!docUri.isEmpty()){
                             DownloadsRepository.showEdge(this,docUri);
                             startActivity(new Intent(this,UnifiedDownloadManagerActivity.class)
@@ -571,10 +590,11 @@ public class ReaderActivity extends NavigationActivity {
                                 .putExtra(UnifiedDownloadManagerActivity.EXTRA_TITLE,title)
                                 .putExtra(UnifiedDownloadManagerActivity.EXTRA_COVER,docUri)
                                 .putExtra(UnifiedDownloadManagerActivity.EXTRA_TYPE,DownloadsRepository.EDGE));
-                        }
-                    }
-                    else if(which==(mode==TTS?5:4))openEdgeDictionary();
-                    else if(which==(mode==TTS?6:5))showBookSearch();else showTranslationMenu();});
+                        }break;
+                    case DICTIONARY:openEdgeDictionary();break;
+                    case SAVE:saveWebLocal(false);break;
+                }
+            });
         });
         // Toolbar overflow follows the same configured ordinary button surface as the
         // other Reader toolbar controls. List-item ellipses remain frameless.
@@ -656,7 +676,11 @@ public class ReaderActivity extends NavigationActivity {
             return true;
         });
         layoutManager=new LinearLayoutManager(this);
-        textList=new RecyclerView(this);textList.setLayoutManager(layoutManager);
+        textList=new ReaderPageList(this,new ReaderPageList.Host(){
+            public boolean mayTurn(){return !translationOpening&&!selectionDragging&&selectionFrom<0&&!(mode==RSVP&&playing);}
+            public void beforeManualTurn(){beginPageBrowse();}
+            public void afterManualTurn(boolean moved){finishPageBrowse(moved);}
+        });textList.setLayoutManager(layoutManager);textList.configure(viewPages,pageAnimation);
         textList.setItemAnimator(null);textList.setHasFixedSize(false);
         textList.setBackgroundColor(Color.TRANSPARENT);
         chunkAdapter=new ChunkAdapter();textList.setAdapter(chunkAdapter);
@@ -684,7 +708,7 @@ public class ReaderActivity extends NavigationActivity {
                 @Override public void jumpToAdapterPosition(int position,int offsetPx){
                     if(layoutManager!=null&&textList!=null&&position>=0
                         &&position<layoutManager.getItemCount())
-                        layoutManager.scrollToPositionWithOffset(position,Math.max(dp(80),offsetPx));
+                        layoutManager.scrollToPositionWithOffset(position,readerOffset(Math.max(dp(80),offsetPx)));
                 }
             },dp(88),dp(96),dp(5),dp(1),dp(22));
         // Reader-only top caption, not a SYSTEM_ALERT_WINDOW. It does not
@@ -819,7 +843,7 @@ public class ReaderActivity extends NavigationActivity {
         // Initial restore is not a TTS animation: never show the cover while a
         // distant saved sentence is being restored, and never require Play.
         final long initialEpoch=viewportNavigationEpoch;
-        if(viewportWord>=0)textList.post(()->browseToWord(viewportWord));
+        if(viewportWord>=0){if(viewPages&&viewportWord==0)textList.post(()->{followSuspended=true;layoutManager.scrollToPositionWithOffset(0,0);updateProgress();});else textList.post(()->browseToWord(viewportWord));}
         else if(index<=0)textList.post(()->layoutManager.scrollToPositionWithOffset(0,0));
         else {
             textList.setAlpha(0f);
@@ -1055,12 +1079,12 @@ public class ReaderActivity extends NavigationActivity {
     private String inlineKey="";
     private void cancelInlineTasks(){for(java.util.concurrent.atomic.AtomicBoolean task:inlineTasks.values())task.set(true);inlineTasks.clear();}
     private void showTranslationMenu(){
-        if(liveTranslation!=null){liveMenu();return;}
+        if(liveTranslation!=null){liveMenu(null);return;}
         if(translationOpening||bookSession==null)return;
         if(TranslatedBookSession.isTranslation(this,docUri)){
-            new SwipeDialogs.Builder(this).setTitle("Перевод").setItems(new String[]{"Открыть оригинал","Настройки переводчика"},(d,w)->{if(w==0)openOriginalTranslation();else startActivity(new Intent(this,TranslationSettingsActivity.class));}).show();return;
+            UiNavigationSheet.showActionSheet(this,"Перевод",new String[]{"Открыть оригинал","Настройки переводчика"},new int[]{R.drawable.ic_book,R.drawable.ic_settings},w->{if(w==0)openOriginalTranslation();else startActivity(new Intent(this,TranslationSettingsActivity.class));});return;
         }
-        new SwipeDialogs.Builder(this).setTitle("Перевод").setItems(new String[]{"Перевести текущую главу","Перевести произведение","Продолжить сохранённый перевод","Настройки переводчика"},(d,w)->{if(w==3)startActivity(new Intent(this,TranslationSettingsActivity.class));else if(w==2)openProgressive(map.starts[map.clamp(index)],false,true);else translateBook(w==0);}).show();
+        UiNavigationSheet.showActionSheet(this,"Перевод",new String[]{"Перевести текущую главу","Перевести произведение","Продолжить сохранённый перевод","Настройки переводчика"},new int[]{R.drawable.ic_translate,R.drawable.ic_book,R.drawable.ic_play,R.drawable.ic_settings},w->{if(w==3)startActivity(new Intent(this,TranslationSettingsActivity.class));else if(w==2)openProgressive(map.starts[map.clamp(index)],false,true);else translateBook(w==0);});
     }
     private boolean translationAvailable(){if(translationOpening||liveTranslation!=null)return false;if(translationWorker!=null&&translationWorker.isAlive()){Toast.makeText(this,"Переход уже выполняется",Toast.LENGTH_SHORT).show();return false;}return true;}
     private void translateSelection(){String original=selectedText();if(original.trim().isEmpty()||inlineKey.isEmpty())return;int from=selectedStartChar(),to=selectedEndChar();TranslationSettings settings=TranslationSettings.read(this);String id=InlineTranslationStore.id(from,to,settings,original);
@@ -1101,7 +1125,7 @@ public class ReaderActivity extends NavigationActivity {
     }
     private void inlineMenu(View anchor,InlineTranslationStore.Item item){PalettePopupMenu menu=new PalettePopupMenu(this,anchor).downloadIcons();if(!item.value.isEmpty())menu.getMenu().add("Копировать").setOnMenuItemClickListener(i->{android.content.ClipboardManager cb=(android.content.ClipboardManager)getSystemService(CLIPBOARD_SERVICE);if(cb!=null)cb.setPrimaryClip(ClipData.newPlainText("Перевод",item.value));return true;});if(!item.complete&&!inlineTasks.containsKey(item.id))menu.getMenu().add("Продолжить перевод").setOnMenuItemClickListener(i->{startInline(item);return true;});menu.getMenu().add("Удалить").setOnMenuItemClickListener(i->{removeInline(item);return true;});menu.show();}
     private int firstWordAtOrAfter(int at){int pos=java.util.Arrays.binarySearch(map.starts,at);return map.clamp(pos>=0?pos:-pos-1);}
-    private void reindexTranslationRows(){if(bookSession==null||chunkAdapter==null||layoutManager==null)return;int row=layoutManager.findFirstVisibleItemPosition(),word=row>0&&chunks!=null?chunks.get(row-1).startWord:-1;View first=layoutManager.findViewByPosition(row);int top=first==null?0:first.getTop();chunks=translationChunks(bookSession,inlineItems,translationCards);indexTranslationCards();chunkAdapter.notifyDataSetChanged();if(row>=0)layoutManager.scrollToPositionWithOffset(word<0?0:chunks.chunkForWord(word)+1,top);}
+    private void reindexTranslationRows(){if(bookSession==null||chunkAdapter==null||layoutManager==null)return;if(textList!=null)textList.resetPages();int row=layoutManager.findFirstVisibleItemPosition(),word=row>0&&chunks!=null?chunks.get(row-1).startWord:-1;View first=layoutManager.findViewByPosition(row);int top=first==null?0:first.getTop();chunks=translationChunks(bookSession,inlineItems,translationCards);indexTranslationCards();chunkAdapter.notifyDataSetChanged();if(row>=0)layoutManager.scrollToPositionWithOffset(word<0?0:chunks.chunkForWord(word)+1,readerOffset(top));}
     private static BookChunkIndex translationChunks(UnifiedBookSession session,List<InlineTranslationStore.Item> items,List<TranslationChapterCards.Card> cards){if(items.isEmpty()&&cards.isEmpty())return session.blocks;TreeSet<Integer> forced=new TreeSet<>();for(TranslationChapterCards.Card card:cards)forced.add(card.anchor);return new BookChunkIndex(session.book.text,session.words,560,forced);}
     private void translateBook(boolean chapterOnly){if(bookSession==null||map.size()==0||!translationAvailable())return;final int at=map.starts[map.clamp(index)];final TranslationSettings settings=TranslationSettings.read(this);
         new SwipeDialogs.Builder(this).setTitle(chapterOnly?"Перевод главы":"Перевод произведения").setMessage("Движок: "+settings.label()+". Новые фрагменты отправляются онлайн; исходник не изменяется. Уже переведённые фрагменты сохраняются при выходе.").setNegativeButton("Отмена",null).setPositiveButton("Перевести",(d,w)->openProgressive(at,!chapterOnly,false)).show();
@@ -1133,16 +1157,17 @@ public class ReaderActivity extends NavigationActivity {
         if(contentsAction!=null){contentsAction.setVisibility(View.VISIBLE);contentsAction.setOnClickListener(v->showTranslationMenu());}
         if(textList!=null)textList.setVisibility(View.VISIBLE);
     }
-    private void liveMenu(){liveMenu(toolbarBookName);}
-    private void liveMenu(View anchor){ReaderLiveTranslation live=liveTranslation;if(live==null||anchor==null)return;
+    private void liveMenu(){liveMenu(null);}
+    private void liveMenu(View anchor){ReaderLiveTranslation live=liveTranslation;if(live==null)return;
         java.util.ArrayList<String> labels=new java.util.ArrayList<>();java.util.ArrayList<Runnable> actions=new java.util.ArrayList<>();java.util.ArrayList<Integer> icons=new java.util.ArrayList<>();
         labels.add("Читать оригинал");actions.add(live::back);icons.add(R.drawable.ic_book);
         if(live.ready()){labels.add("Открыть готовую главу");actions.add(()->live.openReady(live.readingMode));icons.add(R.drawable.ic_book);}
         if(live.failed()){labels.add("Продолжить перевод");actions.add(live::start);icons.add(R.drawable.ic_translate);}
-        labels.add("Настройки переводчика");actions.add(()->startActivity(new Intent(this,TranslationSettingsActivity.class)));icons.add(R.drawable.ic_translate);
+        labels.add("Настройки переводчика");actions.add(()->startActivity(new Intent(this,TranslationSettingsActivity.class)));icons.add(R.drawable.ic_settings);
         labels.add("Настройки чтения");actions.add(this::settings);icons.add(R.drawable.ic_book);
         int[] symbols=new int[icons.size()];for(int i=0;i<symbols.length;i++)symbols[i]=icons.get(i);
-        UiNavigationSheet.showActions(this,anchor,"Перевод · "+live.settings.label(),labels.toArray(new String[0]),symbols,w->actions.get(w).run());
+        if(anchor==null)UiNavigationSheet.showActionSheet(this,"Перевод · "+live.settings.label(),labels.toArray(new String[0]),symbols,w->actions.get(w).run());
+        else UiNavigationSheet.showActions(this,anchor,"Перевод · "+live.settings.label(),labels.toArray(new String[0]),symbols,w->actions.get(w).run());
     }
     void leaveLiveTranslation(ReaderLiveTranslation live,int at){if(!isLiveTranslation(live))return;
         live.persistPosition();live.stop();liveTranslation=null;
@@ -1177,7 +1202,7 @@ public class ReaderActivity extends NavigationActivity {
         LinearLayout.LayoutParams cp=new LinearLayout.LayoutParams(-1,-2);cp.topMargin=dp(3);inside.addView(content,cp);
         if(!item.complete){String status=inlineTasks.containsKey(item.id)?"Перевод выполняется…":item.error.isEmpty()?"Продолжить перевод":item.error+" · Повторить";TextView retry=text(status,12);retry.setTextColor(UiColorScheme.muted(this));retry.setOnClickListener(v->startInline(item));inside.addView(retry);}
         card.setClickable(true);card.setOnLongClickListener(v->{inlineMenu(v,item);return true;});
-        card.setOnTouchListener(new InlineTranslationGesture(card,()->inlineMenu(card,item)));
+        card.setTag(ReaderPageList.INLINE_GESTURE);card.setOnTouchListener(new InlineTranslationGesture(card,()->inlineMenu(card,item)));
         outer.addView(card,new LinearLayout.LayoutParams(-1,-2));return outer;
     }
     private int selectedStartChar(){
@@ -1657,6 +1682,74 @@ public class ReaderActivity extends NavigationActivity {
             {if(ReaderDiagnosticLog.enabled()) ReaderDiagnosticLog.event("TTS_DETAIL","HIGHLIGHT_ROW_UNAVAILABLE word="+index+" first="+isFirstSpokenWord(index));}
         lastHighlightedChunk=current;
     }
+    private int readerOffset(int absoluteTop){return absoluteTop-(textList==null?0:textList.getPaddingTop());}
+    private int readerTop(){return viewPages&&textList!=null?textList.getPaddingTop():dp(108);}
+    private void updateReaderViewIcon(){
+        if(toolbarViewAction==null)return;
+        toolbarViewAction.setImageResource(viewPages?R.drawable.ic_comic_mode_pages:R.drawable.ic_comic_mode_feed);
+        toolbarViewAction.setBackground(shape(accent(),12));toolbarViewAction.setColorFilter(contrast(accent()));
+        toolbarViewAction.setContentDescription(viewPages?"Режим просмотра: Страницы":"Режим просмотра: Лента");
+    }
+    private void chooseReaderView(){
+        UiNavigationSheet.showComicModes(this,viewPages?0:1,n->changeReaderView(n==0));
+    }
+    private void changeReaderView(boolean pages){
+        if(viewPages==pages)return;
+        int row=layoutManager==null?-1:layoutManager.findFirstVisibleItemPosition();
+        View first=row<0||layoutManager==null?null:layoutManager.findViewByPosition(row);
+        int relative=first==null||textList==null?0:first.getTop()-textList.getPaddingTop();
+        boolean ordinary=liveTranslation==null&&!translationOpening&&chunks!=null&&words.length>0;
+        if(ordinary&&textList!=null&&textList.getVisibility()==View.VISIBLE)rememberVisibleViewport();
+        int visible=viewportWord>=0?viewportWord:index;
+        boolean keepFollow=!followSuspended;
+        if(textList!=null){textList.stopScroll();textList.resetPages();}
+        if(ttsScrollController!=null)ttsScrollController.cancel("VIEW_MODE_CHANGE");
+        tocPreviewGeneration++;final long epoch=++viewportNavigationEpoch;restoringScroll=false;resumeTtsFollowEpoch=-1L;
+        viewPages=pages;prefs.edit().putBoolean(ReaderPageMath.MODE,pages).apply();updateReaderViewIcon();
+        if(textList==null)return;
+        textList.configure(pages,pageAnimation);
+        if(liveTranslation!=null){if(row>=0)layoutManager.scrollToPositionWithOffset(row,relative);return;}
+        if(!ordinary)return;
+        if(mode==NORMAL){
+            followSuspended=true; // Preserve the visible reading position when returning from settings.
+            if(pages)prefs.edit().putInt(ReaderPageMath.POSITION+docUri,visible).apply();else prefs.edit().remove(ReaderPageMath.POSITION+docUri).apply();
+            updateProgress();
+        }else if(keepFollow){viewportWord=-1;updateChapterTitle();}
+        // While audio is following, keep the current spoken word on screen, without seeking.
+        int target=keepFollow&&(mode==TTS||mode==CURSOR)&&textList.getVisibility()==View.VISIBLE?index:visible;
+        if(row==0&&target==0){layoutManager.scrollToPositionWithOffset(0,0);textList.setAlpha(1f);return;}
+        if(textList.getVisibility()==View.VISIBLE){restoringScroll=true;textList.postOnAnimation(()->positionReaderAtWord(target,epoch,0,false,false));}
+    }
+    private void beginPageBrowse(){
+        if(liveTranslation!=null)return;
+        viewportNavigationEpoch++;tocPreviewGeneration++;resumeTtsFollowEpoch=-1L;restoringScroll=false;
+        if(ttsScrollController!=null)ttsScrollController.cancel("MANUAL_PAGE");
+        chteicoTouch();followSuspended=true;userScrolling=false;manualViewportMovement=false;
+        if(mode==RSVP||(mode==CURSOR&&cursorAutoScroll&&playing))stop();
+    }
+    private void finishPageBrowse(boolean moved){
+        if(liveTranslation!=null){liveTranslation.persistPosition();liveChrome(liveTranslation);return;}
+        if(!moved)return;
+        int before=viewportWord>=0?viewportWord:index;rememberVisibleViewport();
+        long now=SystemClock.elapsedRealtime();int delta=viewportWord-before;
+        if(mode==NORMAL&&chteicoLastNormalCredit>0&&now-chteicoLastNormalCredit>=2000&&delta>0&&delta<=250){
+            int plausible=(int)Math.min(250,(now-chteicoLastNormalCredit)*10/1000);if(delta<=plausible)chteicoPendingWords+=delta;
+        }
+        chteicoLastNormalCredit=now;
+        if(viewPages&&mode==NORMAL&&!docUri.isEmpty())prefs.edit().putInt(ReaderPageMath.POSITION+docUri,viewportWord).apply();
+        if(mode==TTS)updateFloatingCaption();updateProgress();saveLight(true);
+    }
+    private void followReaderPage(boolean explicit){
+        if(textList==null||textList.getVisibility()!=View.VISIBLE||readerWasPaused||(!explicit&&restoringScroll))return;
+        if(isActiveWordVisible())return;
+        ReaderTtsScrollController.WordLocation loc=ttsWordLocation(index);
+        if(!explicit&&loc!=null){
+            int last=layoutManager.findLastVisibleItemPosition();
+            boolean next=loc.hasPosition?loc.centerY>=textList.pageBottom():loc.adapterPosition==last+1;
+            if(next&&textList.turn(1,false)){if(isActiveWordVisible())return;}
+        }
+        textList.resetPages();restoringScroll=true;positionReaderAtWord(index,viewportNavigationEpoch,0,false,false);
+    }
     private void updateCursorScrollAction(){
         if(cursorScrollAction==null)return;
         cursorScrollAction.setVisibility(mode==CURSOR?View.VISIBLE:View.GONE);
@@ -1678,9 +1771,9 @@ public class ReaderActivity extends NavigationActivity {
     }
     private void updateModeUI(){
         if(rsvpPane==null)return;
-        updateCursorScrollAction();
+        updateCursorScrollAction();updateReaderViewIcon();
         rsvpPane.setVisibility(mode==RSVP&&playing?View.VISIBLE:View.GONE);
-        if(focusLines!=null){focusLines.setVisibility(mode==RSVP&&focusLinesEnabled?View.VISIBLE:View.GONE);focusLines.invalidate();}
+        if(focusLines!=null){focusLines.setVisibility(mode==RSVP&&focusLinesEnabled?View.VISIBLE:View.GONE);focusLines.configure(focusLinesEnabled&&mode==RSVP,lineColor,fg,linePosition);}
         if(modeIcon!=null){modeIcon.setImageResource(modeDrawable());modeIcon.setColorFilter(contrast(buttonBg()));}
         if(toolbarModeAction!=null){toolbarModeAction.setImageResource(modeDrawable());
             toolbarModeAction.setBackground(shape(accent(),12));toolbarModeAction.setColorFilter(contrast(accent()));}
@@ -1785,7 +1878,8 @@ public class ReaderActivity extends NavigationActivity {
     private void updateProgress(){
         if(liveTranslation!=null){liveChrome(liveTranslation);return;}if(translationOpening)return;
         if(progressView==null||words.length==0)return;
-        int percent=(int)((index+1L)*100/words.length);
+        int displayedWord=viewPages&&mode==NORMAL&&viewportWord>=0?viewportWord:index;
+        int percent=(int)((displayedWord+1L)*100/words.length);
         if(mode==TTS){
             String status=edgeProgressStatus();
             lastEdgeProgressStatus=status;
@@ -1794,7 +1888,7 @@ public class ReaderActivity extends NavigationActivity {
             long elapsed=index*60L/rate,total=words.length*60L/rate;
             setReaderText(progressView,formatReadingTime(elapsed)+" / "+formatReadingTime(total)+" · "+percent+"%");
         }else{
-            setReaderText(progressView,(index+1)+" / "+words.length+" слов · "+percent+"%");
+            setReaderText(progressView,(displayedWord+1)+" / "+words.length+" слов · "+percent+"%");
         }
     }
     private String edgeProgressStatus(){
@@ -1841,6 +1935,7 @@ public class ReaderActivity extends NavigationActivity {
         }
     }
     private void stop(){
+        boolean pausedRsvpPage=viewPages&&mode==RSVP&&playing&&!readerWasPaused&&!followSuspended;
         playing=false;waitingForStart=false;cursorTickDue=0L;
         if(mode==CURSOR){
             if(ttsScrollController!=null)ttsScrollController.cancel("PLAYBACK_STOPPED");
@@ -1853,6 +1948,8 @@ public class ReaderActivity extends NavigationActivity {
         if(rsvpPane!=null)rsvpPane.setVisibility(View.GONE);
         applyFullscreenUi();
         refreshHighlight(index); // The current word remains marked after stopping RSVP.
+        if(pausedRsvpPage&&textList!=null){final ReaderPageList list=textList;final long epoch=viewportNavigationEpoch;
+            list.postOnAnimation(()->{if(textList==list&&epoch==viewportNavigationEpoch&&mode==RSVP&&!playing&&!followSuspended)followReaderPage(true);});}
     }
 
     private class CountdownRingView extends View {
@@ -1915,7 +2012,7 @@ public class ReaderActivity extends NavigationActivity {
             if(offset>=0&&offset<span.length())span.setSpan(new ForegroundColorSpan(focusColor),offset,offset+1,Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
         }
         wordView.setTextSize(size);wordView.setTypeface(ReaderFontLibrary.rsvp(this,prefs));wordView.setText(span);
-        if(focusLines!=null)focusLines.invalidate();updateProgress();
+        if(focusLines!=null)focusLines.configure(focusLinesEnabled&&mode==RSVP,lineColor,fg,linePosition);updateProgress();
     }
     private void updateChapterTitle(){
         if(liveTranslation!=null){liveChrome(liveTranslation);return;}if(translationOpening)return;
@@ -1969,7 +2066,7 @@ public class ReaderActivity extends NavigationActivity {
     private boolean isActiveWordVisible(){
         ReaderTtsScrollController.WordLocation location=ttsWordLocation(index);
         if(location==null||!location.hasPosition||textList==null)return false;
-        return location.centerY>dp(85)&&location.centerY<textList.getHeight()-dp(90);
+        return viewPages?location.centerY>=textList.getPaddingTop()&&location.centerY<textList.pageBottom():location.centerY>dp(85)&&location.centerY<textList.getHeight()-dp(90);
     }
     /** Position directly at the real line within a chunk, not at the chunk's top.
      * Called by initial restore and distant explicit return, never by WordBoundary.
@@ -1988,10 +2085,10 @@ public class ReaderActivity extends NavigationActivity {
             return;
         }
         int clamped=map.clamp(word),chunk=chunks.chunkForWord(clamped),row=chunk+1;
-        int anchor=dp(88)+Math.max(1,textList.getHeight()-dp(184))/2;
+        int anchor=viewPages?textList.getPaddingTop():dp(88)+Math.max(1,textList.getHeight()-dp(184))/2;
         RecyclerView.ViewHolder found=textList.findViewHolderForAdapterPosition(row);
         if(!(found instanceof ChunkAdapter.Holder)||((ChunkAdapter.Holder)found).value.getLayout()==null){
-            layoutManager.scrollToPositionWithOffset(row,anchor);
+            layoutManager.scrollToPositionWithOffset(row,readerOffset(anchor));
             if(attempt==0||attempt==6||attempt==16)
                 {if(ReaderDiagnosticLog.enabled()) ReaderDiagnosticLog.event("READER_STARTUP","RESTORE_RETRY reason=ROW_NOT_MEASURED attempt="+attempt);}
             if(attempt<28)textList.postOnAnimation(()->positionReaderAtWord(word,epoch,attempt+1,reveal,smoothFinish));
@@ -2002,12 +2099,12 @@ public class ReaderActivity extends NavigationActivity {
         android.text.Layout lines=value.getLayout();
         int charOffset=Math.max(0,Math.min(Math.max(0,value.length()-1),map.starts[clamped]-chunks.get(chunk).startChar));
         int line=lines.getLineForOffset(charOffset);
-        int innerCenter=((ChunkAdapter.Holder)found).inlineFrame.getTop()+value.getTop()+value.getTotalPaddingTop()+ReaderInlineFrame.lineCenter(value,lines,line);
+        int innerCenter=((ChunkAdapter.Holder)found).inlineFrame.getTop()+value.getTop()+value.getTotalPaddingTop()+(viewPages?lines.getLineTop(line)+ReaderInlineFrame.shift(value,line):ReaderInlineFrame.lineCenter(value,lines,line));
         int actual=((ChunkAdapter.Holder)found).itemView.getTop()+innerCenter;
         int remaining=actual-anchor;
-        if(Math.abs(remaining)>dp(7)&&attempt<28){
+        if(Math.abs(remaining)>dp(7)&&attempt<28&&(!viewPages||attempt==0||textList.canScrollVertically(remaining>0?1:-1))){
             // Exact adapter offset includes the line's distance from the start of its chunk.
-            layoutManager.scrollToPositionWithOffset(row,anchor-innerCenter);
+            layoutManager.scrollToPositionWithOffset(row,readerOffset(anchor-innerCenter));
             textList.postOnAnimation(()->positionReaderAtWord(word,epoch,attempt+1,reveal,smoothFinish));
             return;
         }
@@ -2015,7 +2112,7 @@ public class ReaderActivity extends NavigationActivity {
         {if(ReaderDiagnosticLog.enabled()) ReaderDiagnosticLog.event("READER_STARTUP","RESTORE_APPLIED word="+clamped+
             " row="+row+" remaining_px="+remaining+" attempts="+attempt);}
         if(reveal){if(ReaderDiagnosticLog.enabled()) ReaderDiagnosticLog.event("READER_STARTUP","RESTORE_COMPLETED word="+clamped);}
-        if(smoothFinish&&mode!=CURSOR&&Math.abs(remaining)>dp(2)&&Math.abs(remaining)<dp(120))
+        if(smoothFinish&&mode!=CURSOR&&!viewPages&&Math.abs(remaining)>dp(2)&&Math.abs(remaining)<dp(120))
             textList.smoothScrollBy(0,remaining);
     }
     /** Shared frame controller for live TTS and cursor; ordinary/RSVP explicit navigation is direct. */
@@ -2025,6 +2122,7 @@ public class ReaderActivity extends NavigationActivity {
         if(!explicitReturn&&followSuspended)return;
         if(mode==TTS||mode==CURSOR){
             if(readerWasPaused||(!explicitReturn&&mode==CURSOR&&!cursorAutoScroll))return;
+            if(viewPages){followReaderPage(explicitReturn);return;}
             if(ttsScrollController!=null)ttsScrollController.follow(index,explicitReturn);
             return;
         }
@@ -2077,11 +2175,12 @@ public class ReaderActivity extends NavigationActivity {
         });
     }
     private void abandonViewportPreview(){
+        if(textList!=null)textList.resetPages();
         tocPreviewGeneration++;viewportNavigationEpoch++;
         resumeTtsFollowEpoch=-1L;
         restoringScroll=false;
         viewportWord=-1;followSuspended=false;userScrolling=false;manualViewportMovement=false;
-        if(prefs!=null&&!docUri.isEmpty())prefs.edit().remove("viewport:"+docUri).apply();
+        if(prefs!=null&&!docUri.isEmpty())prefs.edit().remove("viewport:"+docUri).remove(ReaderPageMath.POSITION+docUri).apply();
     }
     private void returnToActiveWord(){
         if(liveTranslation!=null||translationOpening)return;
@@ -2097,6 +2196,7 @@ public class ReaderActivity extends NavigationActivity {
                 if(epoch==viewportNavigationEpoch&&!followSuspended&&selectionFrom<0
                         &&(mode!=TTS||!readerWasPaused)){
                     ReaderTtsScrollController.WordLocation loc=ttsWordLocation(index);
+                    if(viewPages){followReaderPage(true);return;}
                     if(mode==TTS&&(loc==null||!loc.hasPosition||
                         ReaderTtsScrollPolicy.needsFastReturn(loc.centerY-textList.getHeight()/2,textList.getHeight()))){
                         {if(ReaderDiagnosticLog.enabled()) ReaderDiagnosticLog.event("TTS_SCROLL","RETURN_FAST_POSITION word="+index+
@@ -2235,14 +2335,16 @@ public class ReaderActivity extends NavigationActivity {
         if((mode==RSVP||(mode==CURSOR&&cursorAutoScroll))&&playing)stop();
         int target=map.clamp(word),chunk=chunks.chunkForWord(target);
         final long generation=++tocPreviewGeneration;
+        if(textList!=null)textList.resetPages();
         viewportNavigationEpoch++;
         if(ttsScrollController!=null)ttsScrollController.cancel("TOC_BROWSE");
         if(textList!=null)textList.stopScroll();
         chteicoLastNormalCredit=SystemClock.elapsedRealtime();viewportWord=target;followSuspended=true;userScrolling=false;restoringScroll=true;updateChapterTitle();
-        if(prefs!=null&&!docUri.isEmpty())prefs.edit().putInt("viewport:"+docUri,target).apply();
+        if(prefs!=null&&!docUri.isEmpty()){SharedPreferences.Editor editor=prefs.edit().putInt("viewport:"+docUri,target);if(viewPages&&mode==NORMAL)editor.putInt(ReaderPageMath.POSITION+docUri,target);editor.apply();}
+        if(viewPages&&mode==NORMAL)updateProgress();
         {if(ReaderDiagnosticLog.enabled()) ReaderDiagnosticLog.event("NAVIGATION","TOC_VIEW_ONLY target="+target+
             " playing="+index+" chapter="+chapterForWord(target));}
-        layoutManager.scrollToPositionWithOffset(chunk+1,dp(108));
+        layoutManager.scrollToPositionWithOffset(chunk+1,readerOffset(readerTop()));
         // RecyclerView may not have laid out the destination when a first post()
         // executes. Retry across actual frames, without seeking the audio clock.
         textList.postOnAnimation(()->alignTocPreview(target,chunk,generation,0));
@@ -2254,7 +2356,7 @@ public class ReaderActivity extends NavigationActivity {
         if(!(holder instanceof ChunkAdapter.Holder)||
                 ((ChunkAdapter.Holder)holder).value.getLayout()==null){
             if(attempt<12){
-                layoutManager.scrollToPositionWithOffset(chunk+1,dp(108));
+                layoutManager.scrollToPositionWithOffset(chunk+1,readerOffset(readerTop()));
                 textList.postOnAnimation(()->alignTocPreview(target,chunk,generation,attempt+1));
             }else{restoringScroll=false;updateFloatingCaption();
                 {if(ReaderDiagnosticLog.enabled()) ReaderDiagnosticLog.event("NAVIGATION","TOC_LAYOUT_TIMEOUT word="+target);}}
@@ -2266,10 +2368,10 @@ public class ReaderActivity extends NavigationActivity {
         int line=lines.getLineForOffset(offset);
         int lineY=((ChunkAdapter.Holder)holder).inlineFrame.getTop()+value.getTop()+value.getTotalPaddingTop()+lines.getLineTop(line)+ReaderInlineFrame.shift(value,line);
         int top=holder.itemView.getTop()+lineY;
-        int delta=top-dp(108);
+        int delta=top-readerTop();
         if(Math.abs(delta)>dp(2)){
             // Offset inside the chunk is essential for chapters starting mid-block.
-            layoutManager.scrollToPositionWithOffset(chunk+1,dp(108)-lineY);
+            layoutManager.scrollToPositionWithOffset(chunk+1,readerOffset(readerTop()-lineY));
             if(attempt<12){
                 textList.postOnAnimation(()->alignTocPreview(target,chunk,generation,attempt+1));return;
             }
@@ -2279,23 +2381,25 @@ public class ReaderActivity extends NavigationActivity {
         updateFloatingCaption();
     }
     /** A genuine gesture can move the viewport but cannot seek the reading engine. */
-    private void rememberVisibleViewport(){
-        if(textList==null||layoutManager==null||chunks==null||words.length==0)return;
+    private int visiblePageWord(){
+        if(textList==null||layoutManager==null||chunks==null||words.length==0)return -1;
         int row=layoutManager.findFirstVisibleItemPosition()-1;
-        if(row<0){viewportWord=0;
-            prefs.edit().putInt("viewport:"+docUri,0).apply();return;
-        }
-        if(row>=chunks.size())return;
+        if(row<0)return 0;
+        if(row>=chunks.size())return -1;
         int word=chunks.get(row).startWord;
         RecyclerView.ViewHolder h=textList.findViewHolderForAdapterPosition(row+1);
         if(h instanceof ChunkAdapter.Holder){
             TextView v=((ChunkAdapter.Holder)h).value;
             if(v!=null&&v.getLayout()!=null){
-                int offset=ReaderInlineFrame.lineForY(v,v.getLayout(),dp(98)-h.itemView.getTop()-((ChunkAdapter.Holder)h).inlineFrame.getTop()-v.getTop()-v.getTotalPaddingTop());
+                int offset=ReaderInlineFrame.lineForY(v,v.getLayout(),(viewPages?textList.getPaddingTop()+1:dp(98))-h.itemView.getTop()-((ChunkAdapter.Holder)h).inlineFrame.getTop()-v.getTop()-v.getTotalPaddingTop());
                 word=map.atCharacter(chunks.get(row).startChar+v.getLayout().getLineStart(offset));
             }
         }
-        viewportWord=map.clamp(word);updateChapterTitle();
+        return map.clamp(word);
+    }
+    private void rememberVisibleViewport(){
+        int word=visiblePageWord();if(word<0)return;
+        viewportWord=word;updateChapterTitle();
         if(prefs!=null&&!docUri.isEmpty())prefs.edit().putInt("viewport:"+docUri,viewportWord).apply();
     }
     private void showToc(){
@@ -2584,15 +2688,18 @@ public class ReaderActivity extends NavigationActivity {
                 prefs.edit().putString("book_title:"+docUri,title)
                     .putString("book_author:"+docUri,author)
                     .putInt("book_words:"+docUri,words.length).apply();
-                if(reset){index=0;viewportWord=-1;followSuspended=false;pendingTtsWord=-1;}
+                if(reset){index=0;viewportWord=-1;followSuspended=false;pendingTtsWord=-1;prefs.edit().remove(ReaderPageMath.POSITION+docUri).apply();}
                 else if(!getIntent().hasExtra("word_index"))
                     index=map.clamp(UnifiedReadingProgress.read(prefs,docUri,WebPageImporter.source(this,docUri).isEmpty()?restoredFallback:0));
-                else index=map.clamp(session.translateOpeningWord(index));
+                else {index=map.clamp(session.translateOpeningWord(index));prefs.edit().remove(ReaderPageMath.POSITION+docUri).apply();}
                 if(!WebPageImporter.source(this,docUri).isEmpty()){if(ReaderDiagnosticLog.enabled()) ReaderDiagnosticLog.event(reset?"WEB_POSITION_RESET":"WEB_POSITION_RESTORED","work="+Integer.toHexString(docUri.hashCode())+" word="+index);}
                 session.finishOpeningMigration();
                 // Reloading a previously read book must not restore a stale cover viewport.
                 // In-session TOC browsing is kept in memory until explicitly exited.
                 if(root==null||viewportWord<0){viewportWord=-1;followSuspended=false;}
+                if(viewPages&&mode==NORMAL&&!reset&&!returningFromLive&&!getIntent().hasExtra("word_index")&&viewportWord<0){
+                    int savedPage=prefs.getInt(ReaderPageMath.POSITION+docUri,-1);if(savedPage>=0){viewportWord=map.clamp(savedPage);followSuspended=true;}
+                }
                 chteicoInitialIndex=index;chteicoLastWordIndex=index;chteicoReadingSeconds=0;chteicoTouch();
                 ChteicoStore.openBook(this,docUri,mode);
                 if(shellAwaitingBook&&sceneRoot!=null)buildReaderContent();else draw();saveLight(true);
@@ -3210,7 +3317,7 @@ public class ReaderActivity extends NavigationActivity {
         });
     }
     @Override protected void onResume(){super.onResume();
-        if(liveTranslation!=null){readerWasPaused=false;readPreferences();mode=NORMAL;applyReaderAppearance();liveTranslation.resumeView();return;}
+        if(liveTranslation!=null){readerWasPaused=false;readPreferences();mode=NORMAL;if(textList!=null)textList.configure(viewPages,pageAnimation);applyReaderAppearance();liveTranslation.resumeView();return;}
         if(translationOpening){readerWasPaused=false;return;}
         final boolean resumedFromPause=readerWasPaused;
         final boolean resumeSpeechMode=mode==TTS;
@@ -3235,6 +3342,7 @@ public class ReaderActivity extends NavigationActivity {
         boolean oldPoint=focusPoint,oldLines=focusLinesEnabled;
 
         readPreferences();
+        if(textList!=null)textList.configure(viewPages,pageAnimation);updateReaderViewIcon();
         // Speech-only punctuation/dictionary settings can change while the
         // settings screen is open; refresh the Edge cache identity on return.
         if(ttsStreamer!=null)ttsStreamer.refreshSettings();
@@ -3323,16 +3431,5 @@ public class ReaderActivity extends NavigationActivity {
                 .setNegativeButton("Отмена",(d,w)->{rememberWebSaveChoice(remember.isChecked());{if(ReaderDiagnosticLog.enabled()) ReaderDiagnosticLog.event("WEB_CLOSE","WITHOUT_SAVE");}BackNavigation.back(this);})
                 .setPositiveButton("Сохранить",(d,w)->{rememberWebSaveChoice(remember.isChecked());saveWebLocal(true);}).show();return;
         }BackNavigation.back(this);
-    }
-    private class FocusLinesView extends View {
-        final Paint paint=new Paint(Paint.ANTI_ALIAS_FLAG);
-        FocusLinesView(Context ctx){super(ctx);setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);}
-        @Override protected void onDraw(Canvas canvas){super.onDraw(canvas);if(!focusLinesEnabled||mode!=RSVP)return;
-            paint.setColor(lineColor==NO_COLOR?fg:lineColor);paint.setStrokeWidth(dp(1));paint.setStyle(Paint.Style.STROKE);
-            float x=getWidth()*linePosition/100f,mid=getHeight()/2f,half=dp(45);
-            canvas.drawLine(0,mid-half,getWidth(),mid-half,paint);canvas.drawLine(0,mid+half,getWidth(),mid+half,paint);
-            paint.setStrokeWidth(dp(2));canvas.drawLine(x,mid-half,x,mid-half+dp(9),paint);
-            canvas.drawLine(x,mid+half-dp(9),x,mid+half,paint);
-        }
     }
 }

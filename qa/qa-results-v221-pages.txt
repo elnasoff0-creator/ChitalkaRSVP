@@ -1,0 +1,258 @@
+GROUP 1/88
+PASS: parsed 306 Java files (syntax only, no Android type checks)
+GROUP 2/88
+PASS: 18829 pure JVM assertions (PCM, timing, gaps, full slug, paths, cover)
+RanobeLIB slug chars=230, title chars=222, URL chars=259
+PASS: RanobeLIB cover URLs, new CDN, old CDN, relative paths, identifiers, host restrictions
+GROUP 3/88
+PASS: 233 v218 weight/variable-axis/routing checks
+GROUP 4/88
+PASS: 2045 v219 punctuation, old index, in-memory PCM stream, retiming, memory budget checks
+GROUP 5/88
+Note: /mnt/data/pro221pages/app/src/main/java/ru/reader/rsvp/EdgeVoiceList.java uses or overrides a deprecated API.
+Note: Recompile with -Xlint:deprecation for details.
+PASS: 75 v220 voice catalog, fallback, full IDs, MRU and SSML checks
+GROUP 6/88
+PASS: 561 v221 defaults, numeric precision, validation, stable action routing checks
+GROUP 7/88
+PASS: v221 typography, numeric UI, shared focus geometry, cursor preview, swipe routing, translation action order, comic indicator (source contracts)
+GROUP 8/88
+PASS: 13025 measured-page geometry, gesture and animation checks (Android doubles)
+GROUP 9/88
+PASS: toolbar order, shared animation preference, measured geometry, no speech seek on page turn, live translation and version 22100
+GROUP 10/88
+PASS: 36 actual sheet and dialog routing checks with Android event doubles
+GROUP 11/88
+PASS: v220 picker, background catalog, preview lifecycle, existing voice routing, five exact replacement vectors
+GROUP 12/88
+PASS: v219 non-speech transitions, virtual PCM source and bounds, shared network turns, weight UI, backoff (source contracts)
+GROUP 13/88
+PASS: v218 default routing, independent trim/cache, safe chapter publisher, font and SAF explorer wiring (static contracts)
+GROUP 14/88
+PASS: 217 regression / 218 default routing, chapter download route, raw/in-memory PCM lifecycle, long URL, typography, MainActivity templates, icon (static contracts; device validation pending)
+GROUP 15/88
+PASS: TXT explicit and automatic encodings, DOCX/ODT ZIP/XML, metadata, headings, lists, table text, invalid ZIP and DTD rejection
+GROUP 16/88
+PASS: translation keys, UTF-16 boundaries, glossary, selection visibility/order, adaptive and legacy grouping, candidate windows
+GROUP 17/88
+PASS: v213 routes, no ML Kit, menu, common translation, live/bulk Edge layout, XML (static only)
+GROUP 18/88
+PASS: actual progressive block offsets, priority, blank paragraphs, complete coverage, Unicode, inline paragraph anchors and unchanged original word map
+GROUP 19/88
+PASS: v214 progressive UI, isolated inline annotations, canonical library migration, shared cover, compact scrollable menus, manifest and XML (source contracts)
+GROUP 20/88
+PASS: visual-line reservation arithmetic (3072 cases), end offsets, multiple inserts, zero-height removal and swipe thresholds (pure JVM)
+GROUP 21/88
+PASS: v215 in-reader translation, source-offset rows, native line reservations, gesture/menu isolation, lifecycle and themed settings wiring (static)
+GROUP 22/88
+PASS: 20598 local line and anchored viewport scenarios; multiple gaps, inverse mapping, removal and full-height reveal (pure JVM)
+GROUP 23/88
+PASS: local line mapping, loupe drag lifetime, anchored menu geometry/scroll routes and relocated SAF folders (static; device test required)
+GROUP 24/88
+PASS: actual translation storage/migration classes typecheck; canonical library, backup, orphan/file retention, resume, revision separation, inline persistence/deletion and mapping (API doubles)
+GROUP 25/88
+PASS: negative control reproduces ambiguous ClipboardManager and JSONObject/String mismatch
+PASS: corrected expressions compile with Java 17 language/API target (isolated API doubles)
+GROUP 26/88
+PASS: actual MediaFactsCache persists independent facts, rejects unknown and changed revisions, refreshes values
+PASS: v211 diagnostic gating, audio geometry/cache/cancellation, reader shell and lazy TTS, comic reuse and archive cancellation (source contracts)
+GROUP 27/88
+PASS: exact supplied sepia XML, XML parse, comic aspect-ratio, library menu, web marker, version
+GROUP 28/88
+PASS: exclusive repair isolates writers and releases waiters
+PASS: per-job write barrier, waits for writer, isolated jobs, duplicate mutation rejected, unlock on exception (provider stubs)
+GROUP 29/88
+PASS: developer mode toggle, disabled no directory/write, pending cancelled, existing events retained
+PASS: local diagnostic log persists, redacts URLs, rotates, exports, clears
+PASS: settings, manifest, FileProvider, Edge event instrumentation, no READ_LOGS
+GROUP 30/88
+PASS: v202 structural contracts; runtime not implied
+GROUP 31/88
+PASS: v203 retained XML, no retry resource, icon routing, comic ready/cancel wiring, web reset, prompt, version and clean README (structural)
+PASS: pet settings last reset action, common red trash and text, confirmation and existing death guard (structural)
+GROUP 32/88
+PASS: failed-current playlist detaches; failed ahead leaves current (JVM player double)
+PASS: v204 structural contracts
+GROUP 33/88
+PASS: incremental mapping equals full alignment for prefixes, lookahead and reordered metadata
+PASS: coverage excludes separators and ignored words, distinguishes grouped ranges, validates new/legacy timing, repairs raw metadata, stages/commits pair and rolls back interrupted publication
+PASS: compound, repeated first word, one/many ranges, accents, punctuation, regex/context/ignore, map compatibility and legacy cache (JVM, JSON double)
+GROUP 34/88
+PASS: guarded targeted repair, cache scan accounting, lexical diagnostics, SAF manifest commit ordering (structural checks)
+GROUP 35/88
+PASS: background batched logging and timing probes, indexed lookup, exclusive repair publication, audio-first gating, background index serialization (structural)
+GROUP 36/88
+PASS: v1.11.221-beta accepted in both stages
+PASS: v1.11.221 accepted in both stages
+PASS: v1.11.220-beta rejected in both stages
+PASS: v1.11.204-beta-hotfix rejected in both stages
+PASS: v1.11.221-beta-hotfix rejected in both stages
+PASS: v1.11.2210-beta rejected in both stages
+PASS: manifest, README, log version and unchanged timing map format
+GROUP 37/88
+PASS: 768 channel edits, 4096 HEX round trips, black/none distinction, validation and opacity
+PASS: actual RSVP migration, independence, preference reload, no-color and scale bounds (JVM preferences double)
+PASS: independent explicit panel/ordinary/primary/selection colors and standard inheritance (actual palette functions)
+PASS: common/mode layout, native dropdowns, four slots, independent RSVP/TTS, RGB callbacks/tint protection and Wi-Fi help wiring (source)
+GROUP 38/88
+Note: /tmp/tmpgpmjgism/ru/reader/rsvp/ReaderUi208Test.java uses unchecked or unsafe operations.
+Note: Recompile with -Xlint:unchecked for details.
+PASS: 101 opacity inversions, legacy spacing, safe minimum, simulated multiline baseline geometry, blank/transparent ranges and fade (Android doubles)
+PASS: layout, menu-derived folders, help samples, font popup, first RGB option, transparency and highlight wiring (source)
+GROUP 39/88
+Traceback (most recent call last):
+  File "/mnt/data/pro221pages/qa/check_cursor_comic_209.py", line 9, in <module>
+    assert 'centerActiveVisibleLine' not in r and 'if(smoothFinish&&mode!=CURSOR' in r
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError
+GROUP 39/88
+PASS: actual cursor policy, 901 WPM values, pause migration and independent edits, deadlines
+PASS: shared controller, cursor toolbar and independent pauses, chapter generation guard, developer switch (source)
+GROUP 40/88
+PASS: four bidirectional actual JS scenarios, edge, threshold, hint, haptic, missing chapter, short/fast/reversed/pinch/cancel/zoom, single firing (DOM doubles)
+PASS: 11 exact supplied XMLs, removed duplicate references, unified marks, chapter direction and restoration wiring
+GROUP 41/88
+PASS: foreground direct jump, confirmed timing, normal follow, manual selection, stale epoch and unchanged position (extracted Java branch, viewport stub)
+GROUP 42/88
+PASS: actual restore JS waits for decode, acknowledges once, rejects cancelled or broken image (simulated DOM)
+GROUP 43/88
+PASS: v199 menu, vector XML, safe move order, fixed viewport, feeding wiring and resource duplicates (structural checks)
+GROUP 44/88
+PASS: unique XML structures, drawable references, common trash, theme stroke, approved menu and link
+GROUP 45/88
+PASS: format routing, case-insensitive extensions, explicit HTML ambiguity and unsupported format
+GROUP 46/88
+PASS: word and character anchors after removal, nearest surviving passage, repeated text
+GROUP 47/88
+PASS: feeding only on enabled non-egg pet screen; no duplicate block or out-of-scope stage reference
+GROUP 48/88
+Note: /mnt/data/pro221pages/app/src/main/java/ru/reader/rsvp/ReadingStatisticsStore.java uses or overrides a deprecated API.
+Note: Recompile with -Xlint:deprecation for details.
+Note: /tmp/tmpcj02axx6/android/content/SharedPreferences.java uses unchecked or unsafe operations.
+Note: Recompile with -Xlint:unchecked for details.
+PASS: actual store migration, mood boundaries, death, feeding guard, farewell and independent fishing choices
+PASS: independently gated developer shimmer toggle
+PASS: developer grave preview preserves all existing keys, restores true stage, allows feeding, clears on disable/reset, real death unchanged
+PASS: shared daily store, deduplicated visual pages, no fake history, pet reset, midnight split
+PASS: UI source wiring (not Android rendering)
+PASS: developer preview selector, grave drawable, live refresh, lifecycle UI still uses real stage (structural)
+GROUP 49/88
+Note: /mnt/data/pro221pages/app/src/main/java/ru/reader/rsvp/ReadingStatisticsStore.java uses or overrides a deprecated API.
+Note: Recompile with -Xlint:deprecation for details.
+PASS: dashboard projection, reward totals, unknown dates, path isolation
+PASS: authenticated dashboard routes, fixed parent viewport, visible lifetime statistics, four browser tabs
+GROUP 50/88
+PASS: v195 source contracts, browser JS and unique Android resource names; device tests still required
+GROUP 51/88
+PASS: Web Transfer formats, Unicode filenames, path rejection, bounds, origin and chunked restrictions
+PASS: v192 Web Transfer lifecycle, browser UI, SAF, tabs, TTS word settings, clean docs and XML
+GROUP 52/88
+PASS: WebTransferServer Android API typecheck using isolated javac stubs
+GROUP 53/88
+PASS: Wi-Fi transfer durable journal, byte progress, import, cancellation, idempotency and recovery
+GROUP 54/88
+PASS: WebTransferActivity Android API typecheck using isolated javac stubs
+GROUP 55/88
+PASS: v193 toolbar, shared Wi-Fi download history, cancellation, help, SAF, browser IDs and CLEAN docs
+GROUP 56/88
+PASS: CSV roundtrip, BOM, literal/regex, accent, formulas, notes, import modes, duplicates, error lines
+GROUP 57/88
+PASS: EdgeDictionaryStore Java types, SQLite migration/import API, background option precompile
+GROUP 58/88
+PASS: full follow animation, explicit retarget, epoch cancellation, manual scroll
+GROUP 59/88
+PASS stable chapter IDs, fraction and fast-return routing
+PASS source integration: reading tab, position restoration, comic cancellation and logging
+GROUP 60/88
+PASS: version 193, scrolling lifecycle, Android CSV SAF UI, SQLite migration, atomic import, CLEAN docs
+GROUP 61/88
+PASS: active word follow, variable viewport, bounded retargetable scroll
+PASS: bubble scales inside fixed pet frame and truncation bounds
+PASS: version 193, scrolling lifecycle, Android CSV SAF UI, SQLite migration, atomic import, CLEAN docs
+GROUP 62/88
+PASS: v188 explicit Edge reselect and bounded SAF restore policy
+PASS: v188 monotonic trace correlation and privacy-safe stages
+GROUP 63/88
+PASS: v188 forced switch, first-audio trace, bounded SAF and CLEAN documentation
+GROUP 64/88
+v198 benchmark: paragraphs=100, groups=7, startup groups=2
+v198 benchmark: legacy groups=100, new groups=44
+PASS: whole sentences, UTF-8, manual selection, abbreviations, adaptation
+GROUP 65/88
+PASS: speech byte check matches actual transform for empty, legacy, ignore and SQLite rules
+GROUP 66/88
+PASS: v187 full sentence replay, pre-roll, first-word metadata and highlight guard
+PASS: v187 selection is painted before audio, cached/isolated replay and Media3 arm contracts
+PASS: selected MP3 is armed before prepare/play, no future-track substitution, 429 guarded
+GROUP 67/88
+PASS: v182 version, UI, SAF, Edge image, Ranobes URL, sentence-safe wiring and XML
+GROUP 68/88
+PASS: first-frame progressive reading, EOF, replay, cancellation
+GROUP 69/88
+PASS: parallel live MP3, immediate next audio, bounded stall, cancellation
+GROUP 70/88
+PASS: Quickify-inspired six-candidate limit, char budget, count limit
+GROUP 71/88
+PASS: candidate prefetch, end-of-track continuation, reusable sockets, adaptive whole-sentence groups
+GROUP 72/88
+PASS: entry into TTS does not issue a manual priority request or redundant warmups
+PASS: Play promotes the exact warmup ticket without a new request
+GROUP 73/88
+PASS: four bulk slots, reader and prefetch preemption, headroom, repair, cooldown and reduced rate after 429
+GROUP 74/88
+PASS: four concurrent disk spools, valid publication, invalid rejection, cancellation cleanup
+PASS: complete MP3 accepted, partial not published, invalid MP3 rejected
+GROUP 75/88
+PASS: stable request identity used for EdgeStreamingService cache commit
+GROUP 76/88
+PASS: MP3 with spaced headers and terminal control packet, voice/rate, endpoint, one handshake
+PASS: bulk delivers MP3 frames without returning an audio-sized byte array
+PASS: 429 fail-fast, adaptive cooldown, no retry storm
+PASS: HTTP 403 scenario: recover, calls=2
+PASS: HTTP 403 scenario: repeat-403, calls=2
+PASS: HTTP 403 scenario: bad-date, calls=1
+PASS: HTTP 403 scenario: same-window, calls=1
+PASS: late reader joins bulk, prefix replay, one socket, cancel=false
+PASS: late reader joins bulk, prefix replay, one socket, cancel=true
+PASS: two turns, one handshake, cached open websocket reused
+PASS: bounded resource pool and four parallel turns
+PASS: HTTP429, no automatic transport retry, server cooldown
+PASS: cancelled resource destroyed; next request uses fresh socket
+GROUP 77/88
+PASS: Retry-After HTTP 429 cooldown; no foreground Toast
+GROUP 78/88
+PASS: two turns, one handshake, cached open websocket reused
+PASS: bounded resource pool and four parallel turns
+PASS: HTTP429, no automatic transport retry, server cooldown
+PASS: cancelled resource destroyed; next request uses fresh socket
+GROUP 79/88
+PASS: idleExpiry original initializer compiles with javac (no illegal forward reference)
+GROUP 80/88
+PASS: 50/50 tap categories, 100% normal without enabled quotes, samples=200000
+GROUP 81/88
+PASS: v184 SQLite quotes CRUD, deduplication, companion flags and lossless annotation migration
+GROUP 82/88
+PASS: v185 selection geometry, crossing, UTF-16, manual TTS seek and stale callbacks
+GROUP 83/88
+PASS: WordBoundary refresh delay is bounded, prompt and audio-speed-aware
+GROUP 84/88
+PASS: touch policy separates tap, long press, scroll, recycled row and multi-touch
+GROUP 85/88
+PASS: v186 custom selection, themed teardrop handles, 1.5dp dictionary icons, smooth WordBoundary, live downloads, quotes and CLEAN docs
+GROUP 86/88
+GROUP 87/88
+GROUP 88/88
+warning: [options] system modules path not set in conjunction with -source 17
+PASS: ReaderActivity handlers exist and all unqualified calls resolve structurally
+ALL_PASS
+
+FINAL TARGETED CHECKS AFTER DOCS/BUILD LABEL
+PASS: parsed 306 Java files (syntax only, no Android type checks)
+PASS: v1.11.221-beta accepted in both stages
+PASS: v1.11.221 accepted in both stages
+PASS: v1.11.220-beta rejected in both stages
+PASS: v1.11.204-beta-hotfix rejected in both stages
+PASS: v1.11.221-beta-hotfix rejected in both stages
+PASS: v1.11.2210-beta rejected in both stages
+PASS: manifest, README, log version and unchanged timing map format
+PASS: toolbar order, shared animation preference, measured geometry, no speech seek on page turn, live translation and version 22100

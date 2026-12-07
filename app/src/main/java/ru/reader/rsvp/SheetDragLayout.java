@@ -13,7 +13,7 @@ public final class SheetDragLayout extends LinearLayout {
     private Dialog dialog;
     private boolean fromTop,anchored;
     private float startX,startY;
-    private boolean intercepting;
+    private boolean intercepting,tracking;
     private float movement;
     private long started;
     private final float density;
@@ -29,21 +29,21 @@ public final class SheetDragLayout extends LinearLayout {
     @Override public boolean onInterceptTouchEvent(MotionEvent event){
         switch(event.getActionMasked()){
             case MotionEvent.ACTION_DOWN:
-                startX=event.getRawX();startY=event.getRawY();intercepting=false;movement=0f;
-                started=android.os.SystemClock.uptimeMillis();
+                begin(event);
                 return false;
             case MotionEvent.ACTION_MOVE:
-                float dy=event.getRawY()-startY;
-                float dx=event.getRawX()-startX;
-                if(dialog!=null&&((fromTop&&dy<0)||(!fromTop&&dy>0))
-                        &&Math.abs(dy)>density*24&&Math.abs(dy)>Math.abs(dx)*1.35f
-                        &&!scrollableUnderFinger(this,fromTop?1:-1,startX,startY,anchored)){
-                    intercepting=true;
-                    return true;
-                }
+                if(shouldDrag(event)){intercepting=true;return true;}
                 return false;
+            case MotionEvent.ACTION_POINTER_DOWN:tracking=false;return false;
             default:return false;
         }
+    }
+    private void begin(MotionEvent e){startX=e.getRawX();startY=e.getRawY();intercepting=false;tracking=true;movement=0f;started=android.os.SystemClock.uptimeMillis();}
+    private boolean shouldDrag(MotionEvent event){
+        float dy=event.getRawY()-startY,dx=event.getRawX()-startX;
+        return tracking&&dialog!=null&&event.getPointerCount()==1&&((fromTop&&dy<0)||(!fromTop&&dy>0))
+            &&Math.abs(dy)>density*24&&Math.abs(dy)>Math.abs(dx)*1.35f
+            &&!scrollableUnderFinger(this,fromTop?1:-1,startX,startY,anchored);
     }
     private void moveWindow(float distance){
         if(dialog==null||dialog.getWindow()==null)return;
@@ -62,7 +62,13 @@ public final class SheetDragLayout extends LinearLayout {
         }else decor.animate().translationY(0f).setDuration(170).start();
     }
     @Override public boolean onTouchEvent(MotionEvent event){
-        if(!intercepting)return super.onTouchEvent(event);
+        // A non-clickable gap must own DOWN, otherwise Android never routes MOVE here.
+        if(event.getActionMasked()==MotionEvent.ACTION_DOWN){begin(event);return true;}
+        if(event.getActionMasked()==MotionEvent.ACTION_POINTER_DOWN){if(intercepting)settle(false);tracking=false;intercepting=false;return true;}
+        if(!intercepting){
+            if(event.getActionMasked()==MotionEvent.ACTION_MOVE&&shouldDrag(event))intercepting=true;
+            else {if(event.getActionMasked()==MotionEvent.ACTION_UP||event.getActionMasked()==MotionEvent.ACTION_CANCEL)tracking=false;return tracking||event.getActionMasked()==MotionEvent.ACTION_UP;}
+        }
         switch(event.getActionMasked()){
             case MotionEvent.ACTION_MOVE:
                 float dy=event.getRawY()-startY;
@@ -74,21 +80,22 @@ public final class SheetDragLayout extends LinearLayout {
                 float velocity=movement*1000f/elapsed;
                 boolean dismiss=(fromTop?-movement:movement)>Math.max(density*68,getHeight()*.28f)
                     ||(fromTop?-velocity:velocity)>density*700;
-                settle(dismiss);intercepting=false;return true;
+                settle(dismiss);intercepting=false;tracking=false;return true;
             case MotionEvent.ACTION_CANCEL:
-                settle(false);intercepting=false;return true;
+                settle(false);intercepting=false;tracking=false;return true;
             default:return true;
         }
     }
     /** Only the scrollable child actually touched may block a swipe-to-dismiss.
      * A chapter list must not disable swipes started on the header/drag handle. */
-    private static boolean scrollableUnderFinger(View v,int direction,float rawX,float rawY,boolean anchored){
+    static boolean scrollableUnderFinger(View v,int direction,float rawX,float rawY,boolean anchored){
         if(v.getVisibility()!=View.VISIBLE)return false;
         int[] location=new int[2];
         v.getLocationOnScreen(location);
         if(rawX<location[0]||rawX>=location[0]+v.getWidth()
                 ||rawY<location[1]||rawY>=location[1]+v.getHeight())return false;
-        if(anchored&&v instanceof android.widget.ScrollView)return true;
+        if(v instanceof android.widget.SeekBar||v instanceof android.widget.EditText||v instanceof android.widget.Switch)return true;
+        if(anchored&&v instanceof android.widget.ScrollView&&(v.canScrollVertically(1)||v.canScrollVertically(-1)))return true;
         if(v instanceof ViewGroup){
             ViewGroup group=(ViewGroup)v;
             for(int i=group.getChildCount()-1;i>=0;i--)

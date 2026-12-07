@@ -5,7 +5,7 @@ final class ComicChapterPull {
     private ComicChapterPull(){}
     static final String SCRIPT =
         "function installChapterPull(mode,token,hasPrev,hasNext,accent,ink,surface,surfaceInk){\n" +
-        "  var pages=document.getElementById('pages'), armed=false, locked=false, fired=false, startX=0,startY=0,started=0,pull=0,dir=0,first=false,last=false,target=null,hint=null,extent=1,readyBefore=false;\n" +
+        "  var pages=document.getElementById('pages'), armed=false, locked=false, fired=false, startX=0,startY=0,started=0,pull=0,dir=0,first=false,last=false,target=null,hint=null,parts=null,extent=1,readyBefore=false;\n" +
         "  if(!pages)return;\n" +
         "  function zoomed(){return window.visualViewport&&Math.abs(window.visualViewport.scale-1)>.02;}\n" +
         "  function edges(){\n" +
@@ -18,11 +18,18 @@ final class ComicChapterPull {
         "  function showHint(ready){\n" +
         "    if(!hint){hint=document.createElement('div');hint.setAttribute('aria-hidden','true');hint.style.cssText='position:fixed;z-index:1000;pointer-events:none;padding:9px 14px;border-radius:20px;font:14px sans-serif;text-align:center;max-width:85vw;box-shadow:0 2px 6px #0003;transition:opacity 160ms ease,background-color 120ms ease';document.body.appendChild(hint);}\n" +
         "    hint.style.left=mode===1?'50%':dir===1?'auto':'10px';hint.style.right=mode===0&&dir===1?'10px':'auto';\n" +
-        "    hint.style.top=mode===0?'50%':dir===-1?'12px':'auto';hint.style.bottom=mode===1&&dir===1?'12px':'auto';\n" +
-        "    hint.style.transform=mode===1?'translateX(-50%)':'translateY(-50%)';\n" +
+        "    hint.style.top='50%';hint.style.bottom='auto';\n" +
+        "    hint.style.transform=mode===1?'translate(-50%,-50%)':'translateY(-50%)';\n" +
         "    hint.style.background=ready&&available()?accent:surface;hint.style.color=ready&&available()?ink:surfaceInk;\n" +
         "    var name=dir===1?'следующая глава':'предыдущая глава';\n" +
-        "    hint.textContent=!available()?(dir===1?'Последняя глава':'Первая глава'):(ready?'Отпустите — ':'Потяните дальше — ')+name;\n" +
+        "    if(mode===1&&available()){\n" +
+        "      var ratio=Math.min(1,pull/threshold()),pct=Math.round(ratio*100);if(!ready)pct=Math.min(99,pct);\n" +
+        "      hint.style.width='min(232px,85vw)';hint.style.boxSizing='border-box';hint.style.padding='14px 16px';hint.style.borderRadius='17px';\n" +
+        "      if(!parts){hint.innerHTML='<div style=\"margin:auto;width:32px;height:32px;transition:transform 80ms ease-out\"><svg viewBox=\"0 0 24 24\" width=\"32\" height=\"32\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M4 5 L11 12 L4 19 M12 5 L19 12 L12 19\"/></svg></div><div style=\"font-weight:600;margin-top:8px\"></div><div style=\"margin-top:4px\"></div><div style=\"height:5px;border-radius:4px;margin:12px auto 0;background:rgba(127,127,127,.3);overflow:hidden\"><div style=\"height:100%;border-radius:4px\"></div></div>';parts=hint.children;}\n" +
+        "      var rotation=dir===1?-90:90,shift=dir===1?-4*ratio:4*ratio;parts[0].style.color=ready?ink:accent;parts[0].style.transform='translateY('+shift+'px) rotate('+rotation+'deg)';\n" +
+        "      parts[1].textContent=ready?'Отпустите':'Потяните дальше';parts[2].textContent=dir===1?'Следующая глава':'Предыдущая глава';\n" +
+        "      parts[3].children[0].style.width=pct+'%';parts[3].children[0].style.background=ready?ink:accent;\n" +
+        "    }else{parts=null;hint.textContent=!available()?(dir===1?'Последняя глава':'Первая глава'):(ready?'Отпустите — ':'Потяните дальше — ')+name;}\n" +
         "    hint.style.opacity=String(Math.min(1,pull/24));hint.style.display='block';\n" +
         "  }\n" +
         "  function reset(animate){\n" +

@@ -20,6 +20,7 @@ public final class TtsWpm {
         Button minus=new Button(activity);minus.setText("−10");stepper.addView(minus,new LinearLayout.LayoutParams(0,56*dp,1));
         Button plus=new Button(activity);plus.setText("+10");stepper.addView(plus,new LinearLayout.LayoutParams(0,56*dp,1));
         Runnable refresh=()->{value.setText(get(activity)+" слов/мин");if(changed!=null)changed.run();};
+        NumericSettingInput.attach(value,"Скорость озвучивания, слов/мин",100,1000,1,1,()->get(activity),n->{set(activity,n);refresh.run();});
         minus.setOnClickListener(v->{set(activity,get(activity)-10);refresh.run();});plus.setOnClickListener(v->{set(activity,get(activity)+10);refresh.run();});
         TextView label=new TextView(activity);label.setText("Быстрый выбор");label.setPadding(4*dp,10*dp,0,4*dp);content.addView(label);
         LinearLayout presets=new LinearLayout(activity);content.addView(presets);
@@ -42,6 +43,7 @@ public final class TtsWpm {
         Button minus=new Button(activity);minus.setText("−10");steps.addView(minus,new LinearLayout.LayoutParams(0,54*dp,1));
         Button plus=new Button(activity);plus.setText("+10");steps.addView(plus,new LinearLayout.LayoutParams(0,54*dp,1));
         Runnable apply=()->{value.setText(selected[0]+" слов/мин");applied.accept(selected[0]);};
+        NumericSettingInput.attach(value,"Скорость чтения, слов/мин",100,1000,1,1,()->selected[0],n->{selected[0]=n;apply.run();});
         minus.setOnClickListener(v->{selected[0]=Math.max(100,selected[0]-10);apply.run();});
         plus.setOnClickListener(v->{selected[0]=Math.min(1000,selected[0]+10);apply.run();});
         LinearLayout quick=new LinearLayout(activity);content.addView(quick);

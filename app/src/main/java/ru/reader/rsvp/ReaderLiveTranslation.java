@@ -49,7 +49,7 @@ final class ReaderLiveTranslation {
         settings=TranslationLinks.pendingSettings(app,pending);this.whole=pending!=null?pending.optBoolean("whole"):whole;
         initialAt=Math.max(0,Math.min(original.book.text.length()-1,at));
     }
-    void attach(RecyclerView view,LinearLayoutManager manager){list=view;layout=manager;list.setAdapter(rows);list.setAlpha(1f);}
+    void attach(RecyclerView view,LinearLayoutManager manager){list=view;layout=manager;if(list instanceof ReaderPageList)((ReaderPageList)list).resetPages();list.setAdapter(rows);list.setAlpha(1f);}
     private boolean alive(){return !cancelled.get()&&host.isLiveTranslation(this);}
     private int dp(int n){return Math.round(n*host.getResources().getDisplayMetrics().density);}
     boolean ready(){return ready!=null;}
@@ -58,7 +58,7 @@ final class ReaderLiveTranslation {
     String title(){BookChapterIndex.Chapter c=original.book.chapters.atChar(visibleSource());return c==null?original.book.title:titles.getOrDefault(c.startChar,c.title);}
     int visibleSource(){int pos=layout==null?-1:layout.findFirstVisibleItemPosition();return pos>=0&&pos<blocks.size()?blocks.get(pos).start:initialAt;}
     void persistPosition(){if(!finished&&alive())TranslationLinks.pending(app,source,visibleSource(),whole,settings);}
-    void appearanceChanged(){int row=layout==null?-1:layout.findFirstVisibleItemPosition();View first=row<0?null:layout.findViewByPosition(row);int top=first==null?0:first.getTop();rows.notifyDataSetChanged();if(row>=0)layout.scrollToPositionWithOffset(row,top);}
+    void appearanceChanged(){if(list instanceof ReaderPageList)((ReaderPageList)list).resetPages();int row=layout==null?-1:layout.findFirstVisibleItemPosition();View first=row<0?null:layout.findViewByPosition(row);int top=first==null?0:first.getTop();rows.notifyDataSetChanged();if(row>=0)layout.scrollToPositionWithOffset(row,top-list.getPaddingTop());}
     void start(){
         if(!alive()||opening||worker!=null&&worker.isAlive())return;
         failed=false;status="Подготовка текста…";host.liveChrome(this);
@@ -72,7 +72,7 @@ final class ReaderLiveTranslation {
                 List<TranslationBlockPlan.Block> plan=TranslationBlockPlan.blocks(original.book.text,original.book.chapters,start,end);
                 if(plan.isEmpty())throw new java.io.IOException("Нет текста для перевода");
                 // The plan is stable for the job. Preserve ready rows on retry.
-                ui.post(()->{if(!alive())return;boolean first=blocks.isEmpty();if(first){blocks=plan;positions.clear();for(int i=0;i<plan.size();i++)positions.put(plan.get(i).start,i);rows.notifyDataSetChanged();layout.scrollToPositionWithOffset(TranslationBlockPlan.at(plan,at),dp(90));}status="Перевод выполняется…";host.liveChrome(this);});
+                ui.post(()->{if(!alive())return;boolean first=blocks.isEmpty();if(first){blocks=plan;positions.clear();for(int i=0;i<plan.size();i++)positions.put(plan.get(i).start,i);rows.notifyDataSetChanged();layout.scrollToPositionWithOffset(TranslationBlockPlan.at(plan,at),Math.max(0,dp(90)-list.getPaddingTop()));}status="Перевод выполняется…";host.liveChrome(this);});
                 int warm=0;for(int n:TranslationBlockPlan.order(plan,at,original.book.chapters)){
                     if(warm++>=64)break;TranslationHttpClient.check(cancelled::get);TranslationBlockPlan.Block b=plan.get(n);String value=TranslationManager.cached(app,settings,b.text);if(value!=null)publish(b.start,b.end,value);
                 }
@@ -109,8 +109,9 @@ final class ReaderLiveTranslation {
             if(processed++>=256)break;Update update=entry.getValue();if(!updates.remove(entry.getKey(),update))continue;
             Integer pos=positions.get(update.start);if(pos!=null&&blocks.get(pos).end==update.end&&!Objects.equals(results.put(update.start,update.value),update.value))changed.add(pos);
         }
+        if(!changed.isEmpty()&&list instanceof ReaderPageList)((ReaderPageList)list).resetPages();
         int a=-1,b=-1;for(int pos:changed){if(a<0){a=b=pos;}else if(pos==b+1)b=pos;else{rows.notifyItemRangeChanged(a,b-a+1);a=b=pos;}}if(a>=0)rows.notifyItemRangeChanged(a,b-a+1);
-        if(!changed.isEmpty()&&firstVisible>=0&&list.getScrollState()==RecyclerView.SCROLL_STATE_IDLE&&changed.first()<firstVisible)layout.scrollToPositionWithOffset(firstVisible,top);
+        if(!changed.isEmpty()&&firstVisible>=0&&list.getScrollState()==RecyclerView.SCROLL_STATE_IDLE&&changed.first()<firstVisible)layout.scrollToPositionWithOffset(firstVisible,top-list.getPaddingTop());
         flushPosted.set(false);if(!updates.isEmpty()&&flushPosted.compareAndSet(false,true))ui.postDelayed(this::flushUpdates,24);
     }
     private void updateTitles(TranslatedBookSession.Result snapshot){try{

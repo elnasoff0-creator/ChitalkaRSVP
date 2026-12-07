@@ -1,0 +1,66 @@
+"""Exercise production page math and RecyclerView subclass using Android doubles.
+Not a substitute for Android compilation, native layout or instrumented UI tests.
+"""
+from pathlib import Path
+import subprocess,tempfile
+root=Path(__file__).resolve().parents[1];j=root/'app/src/main/java/ru/reader/rsvp'
+files={
+'android/content/Context.java':'package android.content; public class Context {public android.content.res.Resources getResources(){return new android.content.res.Resources();}}',
+'android/content/res/Resources.java':'package android.content.res; public class Resources{public android.util.DisplayMetrics getDisplayMetrics(){return new android.util.DisplayMetrics();}}',
+'android/util/DisplayMetrics.java':'package android.util; public class DisplayMetrics{public float density=1;}',
+'android/os/Build.java':'package android.os; public class Build{public static class VERSION{public static final int SDK_INT=35;}}',
+'android/os/Bundle.java':'package android.os; public class Bundle{}',
+'android/graphics/Rect.java':'''package android.graphics;public class Rect{public int left,top,right,bottom;public Rect(int a,int b,int c,int d){left=a;top=b;right=c;bottom=d;}public boolean contains(int x,int y){return x>=left&&x<right&&y>=top&&y<bottom;}}''',
+'android/graphics/Canvas.java':'''package android.graphics;public class Canvas{public int bottom;public float translation;public int save(){return 1;}public boolean clipRect(int a,int b,int c,int d){bottom=d;return true;}public void translate(float x,float y){translation=x;}public void restoreToCount(int n){}}''',
+'android/animation/ValueAnimator.java':'''package android.animation;public class ValueAnimator{public static int starts;public static boolean enabled=true;float v;Update u;interface Dummy{}public interface Update{void onAnimationUpdate(ValueAnimator a);}public static boolean areAnimatorsEnabled(){return enabled;}public static ValueAnimator ofFloat(float... v){ValueAnimator a=new ValueAnimator();a.v=v[0];return a;}public void setDuration(long n){}public void addUpdateListener(Update u){this.u=u;}public Object getAnimatedValue(){return v;}public void start(){starts++;if(u!=null)u.onAnimationUpdate(this);}public void cancel(){}}''',
+'android/text/Layout.java':'''package android.text;public class Layout{public int getLineCount(){return 100;}public int getLineTop(int i){return i*35;}public int getLineBottom(int i){return (i+1)*35;}}''',
+'android/view/View.java':'''package android.view;import android.content.*;public class View{public static final int VISIBLE=0;public int w=400,h=600,x,y;public Object tag;Context c;public View(Context c){this.c=c;}public android.content.res.Resources getResources(){return c.getResources();}public int getWidth(){return w;}public int getHeight(){return h;}public int getVisibility(){return VISIBLE;}public Object getTag(){return tag;}public void invalidate(){}protected void onSizeChanged(int w,int h,int ow,int oh){}protected void onDetachedFromWindow(){}public boolean dispatchTouchEvent(MotionEvent e){return true;}public boolean onKeyDown(int key,KeyEvent e){return false;}public boolean performAccessibilityAction(int a,android.os.Bundle b){return false;}}''',
+'android/view/ViewGroup.java':'''package android.view;import android.content.*;import android.graphics.*;import java.util.*;public class ViewGroup extends View{public List<View> children=new ArrayList<>();public ViewGroup(Context c){super(c);}public int getChildCount(){return children.size();}public View getChildAt(int i){return children.get(i);}public void offsetDescendantRectToMyCoords(View v,Rect r){r.left+=v.x;r.right+=v.x;r.top+=v.y;r.bottom+=v.y;}protected void dispatchDraw(Canvas c){} }''',
+'android/view/ViewConfiguration.java':'package android.view;public class ViewConfiguration{public static ViewConfiguration get(android.content.Context c){return new ViewConfiguration();}public int getScaledTouchSlop(){return 8;}}',
+'android/view/MotionEvent.java':'''package android.view;public class MotionEvent{public static final int ACTION_DOWN=0,ACTION_UP=1,ACTION_MOVE=2,ACTION_CANCEL=3,ACTION_POINTER_DOWN=5,ACTION_POINTER_UP=6;int action;float x,y;public MotionEvent(int a,float x,float y){action=a;this.x=x;this.y=y;}public static MotionEvent obtain(MotionEvent e){return new MotionEvent(e.action,e.x,e.y);}public void setAction(int a){action=a;}public int getActionMasked(){return action;}public float getX(){return x;}public float getY(){return y;}public float getX(int i){return x;}public float getY(int i){return y;}public int getPointerId(int i){return 0;}public int findPointerIndex(int id){return id==0?0:-1;}public void recycle(){}}''',
+'android/view/KeyEvent.java':'package android.view;public class KeyEvent{public static final int KEYCODE_PAGE_DOWN=93,KEYCODE_PAGE_UP=92,KEYCODE_DPAD_RIGHT=22,KEYCODE_DPAD_LEFT=21;}',
+'android/view/accessibility/AccessibilityNodeInfo.java':'package android.view.accessibility;public class AccessibilityNodeInfo{public static final int ACTION_SCROLL_FORWARD=4096,ACTION_SCROLL_BACKWARD=8192;}',
+'androidx/recyclerview/widget/RecyclerView.java':'''package androidx.recyclerview.widget;import android.view.*;import android.content.*;public class RecyclerView extends ViewGroup{public int offset,limit=3000,pt,pb,cancels,downs,ups;public boolean computing;public RecyclerView(Context c){super(c);}public void setClipToPadding(boolean b){}public int getPaddingTop(){return pt;}public int getPaddingBottom(){return pb;}public void setPadding(int l,int t,int r,int b){int d=t-pt;pt=t;pb=b;for(View v:children)v.y+=d;}public void stopScroll(){}public boolean canScrollVertically(int dir){return dir>0?offset<limit:offset>0;}public boolean isComputingLayout(){return computing;}public void scrollBy(int x,int y){int next=Math.max(0,Math.min(limit,offset+y)),d=next-offset;offset=next;for(View v:children)v.y-=d;onScrolled(x,d);}public void onScrolled(int x,int y){}@Override public boolean dispatchTouchEvent(MotionEvent e){switch(e.getActionMasked()){case 0:downs++;break;case 1:ups++;break;case 3:cancels++;break;}return true;}}''',
+'ru/reader/rsvp/ReaderMarginMarksTextView.java':'''package ru.reader.rsvp;import android.content.*;import android.text.*;class ReaderMarginMarksTextView extends android.view.View{ReaderMarginMarksTextView(Context c){super(c);h=3500;}Layout getLayout(){return new Layout();}int getTotalPaddingTop(){return 0;}int getScrollY(){return 0;}}''',
+'ru/reader/rsvp/ReaderInlineFrame.java':'package ru.reader.rsvp;class ReaderInlineFrame{static int shift(ReaderMarginMarksTextView v,int line){return 0;}}',
+'ru/reader/rsvp/PagesTest.java':'''package ru.reader.rsvp;import android.content.*;import android.graphics.*;import android.view.*;import android.animation.*;
+public class PagesTest{
+ static int checks;static void yes(boolean v,String m){checks++;if(!v)throw new AssertionError(m);}
+ static class Host implements ReaderPageList.Host{int before,after;boolean allow=true;public boolean mayTurn(){return allow;}public void beforeManualTurn(){before++;}public void afterManualTurn(boolean moved){if(moved)after++;}}
+ static void event(ReaderPageList r,int a,float x,float y){r.dispatchTouchEvent(new MotionEvent(a,x,y));}
+ static void swipe(ReaderPageList r,int x,int y,int endX,int endY){event(r,0,x,y);event(r,2,endX,endY);event(r,1,endX,endY);}
+ public static void main(String[] args){
+  for(int h=1;h<=2000;h++)yes(ReaderPageMath.inset(96,h)<=h/4,"landscape inset");
+  for(int top=0;top<100;top++)for(int bottom=top+20;bottom<top+130;bottom++){
+   int start=bottom-7,cut=ReaderPageMath.cut(top,bottom,bottom,start,start+20);
+   yes(cut==start&&ReaderPageMath.forwardStep(top,cut)==start-top,"next page starts at hidden line");}
+  yes(ReaderPageMath.cut(0,100,100,0,500)==100,"tall line still advances");
+  yes(ReaderPageMath.cut(0,100,100,70,100)==100,"complete line retained");
+  yes(ReaderPageMath.previousStart(100,100,83,118)==83,"previous align");
+  Context c=new Context();Host host=new Host();ReaderPageList list=new ReaderPageList(c,host);ReaderMarginMarksTextView text=new ReaderMarginMarksTextView(c);list.children.add(text);
+  list.configure(true,false);yes(list.getPaddingTop()==88&&list.getPaddingBottom()==96,"safe area");
+  int end=list.pageBottom();yes(end==473,"cut measured line: "+end);Canvas canvas=new Canvas();list.dispatchDraw(canvas);yes(canvas.bottom==end,"actual draw clipped");
+  yes(list.turn(1,true)&&list.offset==385,"exact first turn");yes(host.before==1&&host.after==1,"manual callbacks");
+  yes(list.turn(1,true)&&list.offset==770,"second page no lost line");yes(list.turn(-1,true)&&list.offset==385,"reverse exact");yes(list.turn(-1,true)&&list.offset==0,"reverse first");
+  int old=list.offset;swipe(list,300,200,100,200);yes(list.offset>old&&list.cancels==1&&list.ups==0,"left swipe cancels underlying tap");
+  old=list.offset;swipe(list,100,200,300,200);yes(list.offset<old,"right swipe previous");
+  old=list.offset;swipe(list,150,200,150,400);yes(list.offset==old,"vertical swipe no free scroll");
+  swipe(list,150,200,165,200);yes(list.offset==old,"short swipe ignored");
+  event(list,0,150,200);event(list,5,150,200);event(list,2,20,200);event(list,1,20,200);yes(list.offset==old,"multitouch cannot turn");
+  int ups=list.ups;event(list,0,150,200);event(list,1,150,200);yes(list.ups==ups+1,"ordinary tap delegated");
+  View card=new View(c);card.x=0;card.y=120;card.h=90;card.tag=ReaderPageList.INLINE_GESTURE;list.children.add(card);int cancels=list.cancels;swipe(list,100,150,250,150);yes(list.cancels==cancels,"inline right swipe stays with card");list.children.remove(card);
+  host.allow=false;yes(!list.turn(1,true),"selection blocks manual turn");host.allow=true;
+  int m=host.before;yes(list.turn(1,false)&&host.before==m,"automatic turn never triggers manual browse");yes(ValueAnimator.starts==0,"animation disabled");
+  list.configure(true,true);yes(list.turn(1,true)&&ValueAnimator.starts==1,"enabled animates");ValueAnimator.enabled=false;yes(list.turn(1,true)&&ValueAnimator.starts==1,"system reduce motion respected");
+  list.scrollBy(0,9999);yes(!list.turn(1,true)&&list.pageBottom()==504,"last page clamp");
+  list.configure(false,true);yes(list.getPaddingTop()==0&&list.getPaddingBottom()==0&&!list.turn(-1,true),"feed reset");
+  System.out.println("PASS: "+checks+" measured-page geometry, gesture and animation checks (Android doubles)");
+ }
+}'''
+}
+with tempfile.TemporaryDirectory() as d:
+ base=Path(d);paths=[]
+ for name,body in files.items():
+  p=base/name;p.parent.mkdir(parents=True,exist_ok=True);p.write_text(body);paths.append(str(p))
+ subprocess.run(['javac','--release','17','-encoding','UTF-8','-d',str(base),*paths,str(j/'ReaderPageMath.java'),str(j/'ReaderPageList.java')],check=True)
+ subprocess.run(['java','-cp',str(base),'ru.reader.rsvp.PagesTest'],check=True)

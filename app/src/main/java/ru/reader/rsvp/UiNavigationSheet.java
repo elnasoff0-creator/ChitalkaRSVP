@@ -154,6 +154,26 @@ final class UiNavigationSheet {
         }
         sh.show();
     }
+    /** Standard action sheet, used for translation choices in every reader state. */
+    static void showActionSheet(Activity a,String heading,String[] names,int[] icons,IndexChoice choice){
+        if(names.length!=icons.length)throw new IllegalArgumentException("Action icons mismatch");
+        Sheet sh=sheet(a,heading);int ink=UiColorScheme.foreground(a),neutral=UiColorScheme.neutral(a);
+        LinearLayout rows=new LinearLayout(a);rows.setOrientation(LinearLayout.VERTICAL);
+        ScrollView scroll=CompactActionMenu.scroll(a,rows);
+        for(int i=0;i<names.length;i++){
+            final int option=i;LinearLayout row=new LinearLayout(a);row.setGravity(Gravity.CENTER_VERTICAL);row.setMinimumHeight(dp(a,48));row.setPadding(dp(a,12),dp(a,9),dp(a,12),dp(a,9));row.setBackground(shape(a,neutral,12));
+            LinearLayout.LayoutParams rp=new LinearLayout.LayoutParams(-1,-2);rp.bottomMargin=dp(a,4);rows.addView(row,rp);
+            ImageView image=new ImageView(a);image.setImageResource(icons[i]);image.setColorFilter(ink);row.addView(image,new LinearLayout.LayoutParams(dp(a,24),dp(a,24)));
+            TextView text=label(a,names[i],16,ink);text.setPadding(dp(a,12),0,0,0);row.addView(text,new LinearLayout.LayoutParams(0,-2,1));
+            row.setContentDescription(names[i]);row.setOnClickListener(v->{sh.dialog.dismiss();choice.onSelect(option);});
+        }
+        android.graphics.Rect visible=new android.graphics.Rect();a.getWindow().getDecorView().getWindowVisibleDisplayFrame(visible);
+        int height=visible.height()>0?visible.height():a.getResources().getDisplayMetrics().heightPixels;
+        int width=visible.width()>0?visible.width():a.getResources().getDisplayMetrics().widthPixels;
+        rows.measure(View.MeasureSpec.makeMeasureSpec(Math.max(1,width-dp(a,34)),View.MeasureSpec.EXACTLY),View.MeasureSpec.makeMeasureSpec(0,View.MeasureSpec.UNSPECIFIED));
+        sh.content.addView(scroll,new LinearLayout.LayoutParams(-1,Math.min(rows.getMeasuredHeight(),Math.max(dp(a,48),height-dp(a,115)))));
+        sh.show();
+    }
     /** Icon actions share the exact same stable top sheet as the reading-mode picker. */
     static void showActions(Activity a,View anchor,String heading,String[] names,int[] icons,IndexChoice choice){
         if(names.length!=icons.length)throw new IllegalArgumentException("Action icons mismatch");

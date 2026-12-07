@@ -36,5 +36,5 @@ for folder in res.iterdir():
                 if e.get('name') and e.tag not in ('declare-styleable','public'):
                     seen[(e.get('type') if e.tag=='item' else e.tag,e.get('name'))]+=1
     assert not [k for k,v in seen.items() if v>1],(folder,seen)
-assert "versionCode 22000; versionName '1.11.220-beta'" in (root/'app/build.gradle').read_text()
+assert "versionCode 22100; versionName '1.11.221-beta'" in (root/'app/build.gradle').read_text()
 print('PASS: v199 menu, vector XML, safe move order, fixed viewport, feeding wiring and resource duplicates (structural checks)')

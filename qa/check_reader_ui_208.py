@@ -13,7 +13,7 @@ assert 'Общие настройки чтения' not in reading and 'Режи
 assert reading.index('drawTypographySettings();')<reading.index('drawAnnotationSettings();')<reading.index('readingSectionDivider();')<reading.index('modeSelector=col()')
 assert 'Предпросмотр текста\\nМежстрочный интервал' in s
 assert 'ReaderTypography.apply(preview,size,' in s and 'ReaderTypography.apply(item,size,lineSpacingPercent)' in r
-assert 'spacing.setMax(30)' in s and 'int value=50+' in s and 'dp(36),dp(36),Gravity.CENTER' in s
+assert 'spacing.setMax(150)' in s and 'int value=50+' in s and 'dp(36),dp(36),Gravity.CENTER' in s
 fonts=s.split('private void fontDialog(View anchor)',1)[1].split('private void drawSelectedTab',1)[0]
 for x in ['ListPopupWindow','Добавить шрифт TTF / OTF','isEnabled(int i){return i!=1;}','position==0','pickFont()','setOnItemLongClickListener','ReaderFontLibrary.preview','Удалить шрифт?']:assert x in fonts,x
 assert 'options.add(0,new Choice("Пользовательский цвет…"' in c and 'options.add(1,new Choice("",0,0,false,false,null))' in c and 'isEnabled(int i){return options.get(i).action!=null;}' in c
