@@ -72,7 +72,8 @@ public class ReaderActivity extends NavigationActivity {
     private float normalRsvpCenterOnScreen=-1f;
     private ReaderPageList textList;
     private ImageButton toolbarViewAction;
-    private boolean viewPages,pageAnimation=true;
+    private boolean viewPages,preferredPages,pageAnimation=true;
+    private int pageEffect=ReaderPageMath.REVEAL;
     private LinearLayoutManager layoutManager;
     private ChunkAdapter chunkAdapter;
     private ReaderTtsScrollController ttsScrollController;
@@ -108,7 +109,36 @@ public class ReaderActivity extends NavigationActivity {
     private String lastCaptionText="";
     private TextView toolbarSleepValue;
     private View toolbarSleepAction;
-    private long lastSleepBadgeUpdate=-1L;
+    private PlaybackSleepCountdown readerSleepClock;
+    private View sleepNotice,liveLoading;
+    private final Runnable readerSleepTick=new Runnable(){@Override public void run(){
+        if(readerWasPaused||isDestroyed()||isFinishing())return;
+        syncReaderSleep();updateSleepTimerBadge();
+        if(ReaderSleepNotice.consume(ReaderActivity.this,docUri))showSleepNotice();
+        handler.postDelayed(this,1000L);
+    }};
+    private void startReaderSleepUi(){if(readerSleepClock==null)readerSleepClock=new PlaybackSleepCountdown(this,PlaybackSleepCountdown.READER_KEY);handler.removeCallbacks(readerSleepTick);handler.post(readerSleepTick);}
+    private void syncReaderSleep(){
+        if(readerSleepClock==null||mode==TTS)return;
+        boolean reading=!readerWasPaused&&!translationOpening&&(liveTranslation==null||!liveTranslation.waitingForFirstText())&&words.length>0&&(mode==NORMAL||playing&&!waitingForStart);
+        if(readerSleepClock.tick(reading)){if(mode!=NORMAL){stop();saveLight(true);}ReaderSleepNotice.publish(this,docUri);}
+    }
+    private void showSleepNotice(){
+        if(sceneRoot==null)return;if(sleepNotice!=null&&sleepNotice.getParent() instanceof ViewGroup)((ViewGroup)sleepNotice.getParent()).removeView(sleepNotice);
+        LinearLayout notice=column();notice.setGravity(Gravity.CENTER);notice.setPadding(dp(20),dp(18),dp(20),dp(18));notice.setBackground(shape(buttonBg(),16));notice.setElevation(dp(14));notice.setClickable(true);
+        ImageView symbol=new ImageView(this);symbol.setImageResource(R.drawable.ic_sleep_timer);symbol.setColorFilter(contrast(buttonBg()));notice.addView(symbol,new LinearLayout.LayoutParams(dp(34),dp(34)));
+        TextView heading=text("Время чтения закончилось",19);heading.setTextColor(contrast(buttonBg()));heading.setGravity(Gravity.CENTER);notice.addView(heading);
+        if(mode!=NORMAL){TextView detail=text(mode==TTS?"Озвучивание остановлено":mode==CURSOR?"Курсор остановлен":"Скорочтение остановлено",14);detail.setTextColor(contrast(buttonBg()));detail.setGravity(Gravity.CENTER);notice.addView(detail);}
+        TextView close=text("Закрыть",16);close.setTextColor(contrast(buttonBg()));close.setGravity(Gravity.CENTER);close.setPadding(dp(8),dp(12),dp(8),0);notice.addView(close,new LinearLayout.LayoutParams(-1,-2));
+        close.setOnClickListener(v->{if(notice.getParent() instanceof ViewGroup)((ViewGroup)notice.getParent()).removeView(notice);sleepNotice=null;});
+        FrameLayout.LayoutParams lp=new FrameLayout.LayoutParams(-1,-2,Gravity.CENTER);lp.leftMargin=dp(24);lp.rightMargin=dp(24);sceneRoot.addView(notice,lp);sleepNotice=notice;
+    }
+    private void applyEffectivePages(){
+        viewPages=ReaderPageMath.effectivePages(preferredPages,mode);
+        if(textList!=null){textList.appearance(bg,pageEffect);textList.configure(viewPages,pageAnimation);}
+    }
+    private boolean cursorFollows(){return viewPages||cursorAutoScroll;}
+
     private long launchStartedAt=0L;
     private long initialDrawElapsed=0L;
     private long edgePlayerBindStartedAt=0L,edgeStreamBindStartedAt=0L;
@@ -295,7 +325,7 @@ public class ReaderActivity extends NavigationActivity {
     }};
     private final Runnable beginDelayedReading=new Runnable(){@Override public void run(){
         if(!playing||!waitingForStart)return;
-        waitingForStart=false;removeCountdownRing();
+        waitingForStart=false;removeCountdownRing();syncReaderSleep();
         handler.removeCallbacks(ticker);
         scheduleReadingTick(true);
     }};
@@ -345,6 +375,7 @@ public class ReaderActivity extends NavigationActivity {
         // After reopening the book, the canonical saved reading/TTS word wins.
         viewportWord=-1;followSuspended=false;
         if(!docUri.isEmpty())prefs.edit().remove("viewport:"+docUri).apply();
+        applyEffectivePages();
         long drawStarted=ReaderDiagnosticLog.diagnosticTime();
         if(!docUri.isEmpty())title=BookTitleStore.title(this,BookTitleStore.TEXT,docUri,prefs.getString("book_title:"+docUri,""));
         draw();
@@ -353,11 +384,11 @@ public class ReaderActivity extends NavigationActivity {
         if(!docUri.isEmpty())load(Uri.parse(docUri),getIntent().getBooleanExtra("reset",false));
     }
     private void readPreferences(){
-        viewPages=prefs.getBoolean(ReaderPageMath.MODE,false);pageAnimation=prefs.getBoolean(ReaderPageMath.ANIMATE,true);
+        preferredPages=prefs.getBoolean(ReaderPageMath.MODE,false);pageAnimation=prefs.getBoolean(ReaderPageMath.ANIMATE,true);pageEffect=ReaderPageMath.effect(prefs.getInt(ReaderPageMath.EFFECT,ReaderPageMath.REVEAL));
         wpm=prefs.getInt("wpm",350);portion=ReadingWordMap.portion(prefs.getInt("rsvp_portion",1));
         lineSpacingPercent=ReaderTypography.clampSpacing(prefs.getInt("reading_line_spacing_percent",50));
         size=prefs.getInt("size",34);bg=prefs.getInt("bg",0xfff3e7d5);fg=prefs.getInt("fg",0xff30221e);font=prefs.getInt("font",0);
-        mode=prefs.getInt("reading_mode",prefs.getBoolean("rsvp",true)?RSVP:NORMAL);mode=Math.max(0,Math.min(3,mode));
+        mode=prefs.getInt("reading_mode",prefs.getBoolean("rsvp",true)?RSVP:NORMAL);mode=Math.max(0,Math.min(3,mode));viewPages=ReaderPageMath.effectivePages(preferredPages,mode);
         rsvpScrollWords=prefs.getBoolean("rsvp_scroll_words",false);
         ttsLocal=prefs.getBoolean("tts_last_local",true);
         focusPoint=prefs.getBoolean("rsvp_focus_point",true);focusLinesEnabled=prefs.getBoolean("rsvp_focus_lines",true);
@@ -408,6 +439,7 @@ public class ReaderActivity extends NavigationActivity {
     }
     private void applyReaderAppearance(){
         if(translationOpening)return;
+        if(textList!=null)textList.appearance(bg,pageEffect);
         if(root==null||readingFrame==null||words.length==0){if(!shellAwaitingBook)draw();return;}
         appearanceRevision++;annotationPaintVersion++;
         accentAtDraw=UiColorScheme.accent(this);panelAtDraw=panelColor();lastAppliedFont=ReaderFontLibrary.appearanceKey(this,prefs);
@@ -445,6 +477,7 @@ public class ReaderActivity extends NavigationActivity {
     private int accentAtDraw=Integer.MIN_VALUE;
     private void draw(){
         // Invalidate pending layout/scroll callbacks from the previous RecyclerView.
+        if(textList!=null)textList.resetPages();applyEffectivePages();sleepNotice=null;liveLoading=null;
         viewportNavigationEpoch++;
         restoringScroll=false;
         if(ttsScrollController!=null){ttsScrollController.dispose();ttsScrollController=null;}
@@ -544,10 +577,10 @@ public class ReaderActivity extends NavigationActivity {
         sleepBadge.addView(toolbarSleepValue,sleepCounterLp);
         toolbarSleepValue.setVisibility(View.GONE);
         SleepTimerBadge.layout(sleepBadge,sleepIcon,toolbarSleepValue,false,22);
-        sleepBadge.setOnClickListener(v->chooseTtsSleep());sleepBadge.setContentDescription("Таймер сна");
+        sleepBadge.setOnClickListener(v->chooseReaderSleep());sleepBadge.setContentDescription("Таймер сна");
         toolbarSleepAction=sleepBadge;
         LinearLayout.LayoutParams sleepLp=new LinearLayout.LayoutParams(dp(44),dp(44));sleepLp.leftMargin=dp(5);
-        toolbar.addView(sleepBadge,sleepLp);
+        // The timer is attached to the bottom bar after the content has loaded.
         LinearLayout speedGauge=new LinearLayout(this);speedGauge.setGravity(Gravity.CENTER);speedGauge.setOrientation(LinearLayout.VERTICAL);
         speedGauge.setBackground(shape(buttonBg(),12));speedGauge.setPadding(dp(3),dp(2),dp(3),dp(2));
         ImageView speedNeedle=new ImageView(this);speedNeedle.setImageResource(R.drawable.ic_audio_speed);
@@ -606,8 +639,10 @@ public class ReaderActivity extends NavigationActivity {
         if(words.length==0&&!docUri.isEmpty()){
             shellAwaitingBook=true;toolbarBookName.setText(title.isEmpty()?"Загрузка книги…":title);
             FrameLayout overlay=new FrameLayout(this);overlay.setClickable(true);
-            TextView status=text("Загрузка книги…",16);status.setGravity(Gravity.CENTER);
-            overlay.addView(status,new FrameLayout.LayoutParams(-1,-1));sceneRoot.addView(overlay,new FrameLayout.LayoutParams(-1,-1));
+            LinearLayout statusBox=column();statusBox.setGravity(Gravity.CENTER);
+            ScreenLoadingIndicator ring=new ScreenLoadingIndicator(this,accent());statusBox.addView(ring,new LinearLayout.LayoutParams(dp(48),dp(48)));
+            TextView status=text("Загрузка книги…",16);status.setGravity(Gravity.CENTER);statusBox.addView(status);
+            overlay.addView(statusBox,new FrameLayout.LayoutParams(-1,-2,Gravity.CENTER));sceneRoot.addView(overlay,new FrameLayout.LayoutParams(-1,-1));
             openingOverlay=overlay;return;
         }
         if(words.length==0){applySystemBars(false);
@@ -677,10 +712,10 @@ public class ReaderActivity extends NavigationActivity {
         });
         layoutManager=new LinearLayoutManager(this);
         textList=new ReaderPageList(this,new ReaderPageList.Host(){
-            public boolean mayTurn(){return !translationOpening&&!selectionDragging&&selectionFrom<0&&!(mode==RSVP&&playing);}
+            public boolean mayTurn(){return mode!=TTS&&!translationOpening&&!selectionDragging&&selectionFrom<0&&!(mode==RSVP&&playing);}
             public void beforeManualTurn(){beginPageBrowse();}
             public void afterManualTurn(boolean moved){finishPageBrowse(moved);}
-        });textList.setLayoutManager(layoutManager);textList.configure(viewPages,pageAnimation);
+        });textList.setLayoutManager(layoutManager);applyEffectivePages();
         textList.setItemAnimator(null);textList.setHasFixedSize(false);
         textList.setBackgroundColor(Color.TRANSPARENT);
         chunkAdapter=new ChunkAdapter();textList.setAdapter(chunkAdapter);
@@ -697,7 +732,7 @@ public class ReaderActivity extends NavigationActivity {
                         &&layoutManager!=null&&chunks!=null&&words.length>0
                         &&!followSuspended&&!userScrolling&&!selectionDragging&&selectionFrom<0
                         &&(!restoringScroll||explicitReturn)
-                        &&(explicitReturn||(mode==TTS?ttsCurrentlyPlaying():playing&&cursorAutoScroll));
+                        &&(explicitReturn||(mode==TTS?ttsCurrentlyPlaying():playing&&cursorFollows()));
                 }
                 @Override public boolean jumpToWordLine(int word,int targetY){
                     final long epoch=viewportNavigationEpoch;
@@ -731,6 +766,7 @@ public class ReaderActivity extends NavigationActivity {
         sceneRoot.addView(ttsFloatingCaption,captionLp);
         textList.addOnScrollListener(new RecyclerView.OnScrollListener(){
             @Override public void onScrollStateChanged(RecyclerView rv,int state){
+                if(textList!=null&&textList.previewing())return;
                 if(liveTranslation!=null||translationOpening){if(state==RecyclerView.SCROLL_STATE_IDLE&&liveTranslation!=null){liveTranslation.persistPosition();liveChrome(liveTranslation);}return;}
                 if(state==RecyclerView.SCROLL_STATE_DRAGGING){
                     viewportNavigationEpoch++;
@@ -744,7 +780,7 @@ public class ReaderActivity extends NavigationActivity {
                     chteicoTouch();userScrolling=true;manualViewportMovement=true;followSuspended=true;tocPreviewGeneration++;
                     if(mode==TTS)updateFloatingCaption();
                     if(mode==RSVP){stop();scrollWordAccumulator=0;}
-                    if(mode==CURSOR&&cursorAutoScroll&&playing)stop();
+                    if(mode==CURSOR&&cursorFollows()&&playing)stop();
                 }
                 if(state==RecyclerView.SCROLL_STATE_IDLE){
                     userScrolling=false;
@@ -764,6 +800,7 @@ public class ReaderActivity extends NavigationActivity {
                 }
             }
             @Override public void onScrolled(RecyclerView rv,int dx,int dy){
+                if(textList!=null&&textList.previewing())return;
                 if(liveTranslation!=null||translationOpening)return;
                 if(selectionHandles!=null)selectionHandles.invalidate();
                 if(dy!=0&&selectionPopup!=null&&!selectionDragging){
@@ -776,7 +813,7 @@ public class ReaderActivity extends NavigationActivity {
                     if(toolbarWpm!=null)toolbarWpm.setVisibility(dy<0&&mode!=NORMAL?View.VISIBLE:View.INVISIBLE);
 
                 }
-                if(userScrolling&&mode==CURSOR&&cursorAutoScroll&&playing&&!isActiveWordVisible()){
+                if(userScrolling&&mode==CURSOR&&cursorFollows()&&playing&&!isActiveWordVisible()){
                     // Do not move the viewport; the reader must press Play explicitly.
                     stop();
                 }
@@ -815,6 +852,10 @@ public class ReaderActivity extends NavigationActivity {
         // A shared floating WPM button on the right; Play/Pause stays geometrically centered.
         FrameLayout.LayoutParams lowerWpm=new FrameLayout.LayoutParams(dp(44),dp(44),Gravity.RIGHT|Gravity.CENTER_VERTICAL);
         lowerWpm.rightMargin=dp(2);bottomBar.addView(toolbarWpm,lowerWpm);
+        if(toolbarSleepAction.getParent() instanceof ViewGroup)((ViewGroup)toolbarSleepAction.getParent()).removeView(toolbarSleepAction);
+        FrameLayout.LayoutParams timerLp=new FrameLayout.LayoutParams(dp(44),dp(44),Gravity.RIGHT|Gravity.CENTER_VERTICAL);
+        timerLp.rightMargin=dp(51);bottomBar.addView(toolbarSleepAction,timerLp);
+        bottomBar.addOnLayoutChangeListener((v,l,t,rr,b,ol,ot,orr,ob)->layoutBottomTimer());layoutBottomTimer();
         toolbarWpm.setBackground(shape(buttonBg(),12));
         for(int i=0;i<toolbarWpm.getChildCount();i++){View child=toolbarWpm.getChildAt(i);
             if(child instanceof ImageView)((ImageView)child).setColorFilter(contrast(buttonBg()));
@@ -1149,6 +1190,8 @@ public class ReaderActivity extends NavigationActivity {
         if(!isLiveTranslation(live))return;
         if(toolbarBookName!=null){toolbarBookName.setText("Перевод · "+live.settings.label()+" · "+live.title());toolbarBookName.setOnClickListener(v->showTranslationMenu());}
         if(progressView!=null)progressView.setText(live.status());
+        if(liveLoading==null&&sceneRoot!=null){ScreenLoadingIndicator ring=new ScreenLoadingIndicator(this,accent());ring.setBackground(shape(buttonBg(),14));sceneRoot.addView(ring,new FrameLayout.LayoutParams(dp(48),dp(48),Gravity.CENTER));liveLoading=ring;}
+        if(liveLoading instanceof ScreenLoadingIndicator)((ScreenLoadingIndicator)liveLoading).show(live.waitingForFirstText());
         if(selectWordButton!=null)selectWordButton.setVisibility(View.GONE);
         if(rsvpPane!=null)rsvpPane.setVisibility(View.GONE);
         if(controls!=null)controls.setVisibility(View.GONE);
@@ -1686,15 +1729,17 @@ public class ReaderActivity extends NavigationActivity {
     private int readerTop(){return viewPages&&textList!=null?textList.getPaddingTop():dp(108);}
     private void updateReaderViewIcon(){
         if(toolbarViewAction==null)return;
+        toolbarViewAction.setVisibility(mode==TTS?View.GONE:View.VISIBLE);
         toolbarViewAction.setImageResource(viewPages?R.drawable.ic_comic_mode_pages:R.drawable.ic_comic_mode_feed);
         toolbarViewAction.setBackground(shape(accent(),12));toolbarViewAction.setColorFilter(contrast(accent()));
         toolbarViewAction.setContentDescription(viewPages?"Режим просмотра: Страницы":"Режим просмотра: Лента");
     }
     private void chooseReaderView(){
+        if(mode==TTS)return;
         UiNavigationSheet.showComicModes(this,viewPages?0:1,n->changeReaderView(n==0));
     }
     private void changeReaderView(boolean pages){
-        if(viewPages==pages)return;
+        if(mode==TTS||viewPages==pages)return;
         int row=layoutManager==null?-1:layoutManager.findFirstVisibleItemPosition();
         View first=row<0||layoutManager==null?null:layoutManager.findViewByPosition(row);
         int relative=first==null||textList==null?0:first.getTop()-textList.getPaddingTop();
@@ -1705,7 +1750,7 @@ public class ReaderActivity extends NavigationActivity {
         if(textList!=null){textList.stopScroll();textList.resetPages();}
         if(ttsScrollController!=null)ttsScrollController.cancel("VIEW_MODE_CHANGE");
         tocPreviewGeneration++;final long epoch=++viewportNavigationEpoch;restoringScroll=false;resumeTtsFollowEpoch=-1L;
-        viewPages=pages;prefs.edit().putBoolean(ReaderPageMath.MODE,pages).apply();updateReaderViewIcon();
+        preferredPages=pages;viewPages=pages;prefs.edit().putBoolean(ReaderPageMath.MODE,pages).apply();updateReaderViewIcon();updateCursorScrollAction();
         if(textList==null)return;
         textList.configure(pages,pageAnimation);
         if(liveTranslation!=null){if(row>=0)layoutManager.scrollToPositionWithOffset(row,relative);return;}
@@ -1725,7 +1770,7 @@ public class ReaderActivity extends NavigationActivity {
         viewportNavigationEpoch++;tocPreviewGeneration++;resumeTtsFollowEpoch=-1L;restoringScroll=false;
         if(ttsScrollController!=null)ttsScrollController.cancel("MANUAL_PAGE");
         chteicoTouch();followSuspended=true;userScrolling=false;manualViewportMovement=false;
-        if(mode==RSVP||(mode==CURSOR&&cursorAutoScroll&&playing))stop();
+        if(mode==RSVP||(mode==CURSOR&&cursorFollows()&&playing))stop();
     }
     private void finishPageBrowse(boolean moved){
         if(liveTranslation!=null){liveTranslation.persistPosition();liveChrome(liveTranslation);return;}
@@ -1741,7 +1786,7 @@ public class ReaderActivity extends NavigationActivity {
     }
     private void followReaderPage(boolean explicit){
         if(textList==null||textList.getVisibility()!=View.VISIBLE||readerWasPaused||(!explicit&&restoringScroll))return;
-        if(isActiveWordVisible())return;
+        if(textList.gestureActive()||isActiveWordVisible())return;
         ReaderTtsScrollController.WordLocation loc=ttsWordLocation(index);
         if(!explicit&&loc!=null){
             int last=layoutManager.findLastVisibleItemPosition();
@@ -1752,13 +1797,14 @@ public class ReaderActivity extends NavigationActivity {
     }
     private void updateCursorScrollAction(){
         if(cursorScrollAction==null)return;
-        cursorScrollAction.setVisibility(mode==CURSOR?View.VISIBLE:View.GONE);
+        cursorScrollAction.setVisibility(mode==CURSOR&&!viewPages?View.VISIBLE:View.GONE);
         cursorScrollAction.setImageResource(cursorAutoScroll?R.drawable.ic_cursor_scroll_auto:R.drawable.ic_cursor_scroll_manual);
         int color=cursorAutoScroll?accent():buttonBg();
         cursorScrollAction.setBackground(shape(color,12));cursorScrollAction.setColorFilter(contrast(color));
         cursorScrollAction.setContentDescription(cursorAutoScroll?"Автопрокрутка. Выбрать режим прокрутки":"Ручная прокрутка. Выбрать режим прокрутки");
     }
     private void chooseCursorScroll(){
+        if(mode!=CURSOR||viewPages)return;
         UiNavigationSheet.showCursorScrollModes(this,cursorAutoScroll?0:1,n->{
             if(mode!=CURSOR||cursorAutoScroll==(n==0))return;
             cursorAutoScroll=n==0;prefs.edit().putBoolean(CursorReadingPolicy.AUTO,cursorAutoScroll).apply();
@@ -1769,7 +1815,17 @@ public class ReaderActivity extends NavigationActivity {
             if(cursorAutoScroll&&playing&&selectionFrom<0)returnToActiveWord();
         });
     }
+    private void layoutBottomTimer(){
+        if(bottomBar==null||toolbarSleepAction==null||toolbarWpm==null)return;
+        int width=bottomBar.getWidth()>0?bottomBar.getWidth():getResources().getDisplayMetrics().widthPixels-dp(16);
+        int side=Math.max(dp(32),Math.min(dp(44),(width/2-dp(35)-dp(7))/2));
+        if(!(toolbarSleepAction.getLayoutParams() instanceof FrameLayout.LayoutParams)||!(toolbarWpm.getLayoutParams() instanceof FrameLayout.LayoutParams))return;
+        FrameLayout.LayoutParams timer=(FrameLayout.LayoutParams)toolbarSleepAction.getLayoutParams();int margin=mode==NORMAL?dp(2):side+dp(7);
+        if(timer.width!=side||timer.rightMargin!=margin){timer.width=side;timer.rightMargin=margin;toolbarSleepAction.setLayoutParams(timer);}
+        FrameLayout.LayoutParams speed=(FrameLayout.LayoutParams)toolbarWpm.getLayoutParams();if(speed.width!=side){speed.width=side;toolbarWpm.setLayoutParams(speed);}
+    }
     private void updateModeUI(){
+        applyEffectivePages();
         if(rsvpPane==null)return;
         updateCursorScrollAction();updateReaderViewIcon();
         rsvpPane.setVisibility(mode==RSVP&&playing?View.VISIBLE:View.GONE);
@@ -1784,7 +1840,7 @@ public class ReaderActivity extends NavigationActivity {
             toolbarEngineAction.setColorFilter(contrast(accent()));}
         refreshActiveTtsIcon();
         if(toolbarVoiceAction!=null)toolbarVoiceAction.setVisibility(mode==TTS?View.VISIBLE:View.GONE);
-        if(toolbarSleepAction!=null)toolbarSleepAction.setVisibility(mode==TTS?View.VISIBLE:View.GONE);
+        if(toolbarSleepAction!=null){toolbarSleepAction.setVisibility(View.VISIBLE);layoutBottomTimer();updateSleepTimerBadge();}
         if(toolbarWpm!=null)toolbarWpm.setVisibility(mode==NORMAL?View.GONE:View.VISIBLE);
         if(contentsAction!=null){contentsAction.setBackground(shape(buttonBg(),13));
             if(contentsIcon!=null){contentsIcon.setBackground(shape(accent(),12));
@@ -1931,12 +1987,13 @@ public class ReaderActivity extends NavigationActivity {
             showCountdownRing(seconds);
             handler.postDelayed(beginDelayedReading,seconds*1000L);
         }else{
-            scheduleReadingTick(true);
+            syncReaderSleep();scheduleReadingTick(true);
         }
     }
     private void stop(){
         boolean pausedRsvpPage=viewPages&&mode==RSVP&&playing&&!readerWasPaused&&!followSuspended;
         playing=false;waitingForStart=false;cursorTickDue=0L;
+        if(readerSleepClock!=null&&mode!=TTS&&mode!=NORMAL&&readerSleepClock.tick(false))ReaderSleepNotice.publish(this,docUri);
         if(mode==CURSOR){
             if(ttsScrollController!=null)ttsScrollController.cancel("PLAYBACK_STOPPED");
             // Cancel pending explicit positioning as well; do not cancel the user's drag/fling.
@@ -2121,7 +2178,7 @@ public class ReaderActivity extends NavigationActivity {
         if(selectionDragging||selectionFrom>=0)return;
         if(!explicitReturn&&followSuspended)return;
         if(mode==TTS||mode==CURSOR){
-            if(readerWasPaused||(!explicitReturn&&mode==CURSOR&&!cursorAutoScroll))return;
+            if(readerWasPaused||(!explicitReturn&&mode==CURSOR&&!cursorFollows()))return;
             if(viewPages){followReaderPage(explicitReturn);return;}
             if(ttsScrollController!=null)ttsScrollController.follow(index,explicitReturn);
             return;
@@ -2332,7 +2389,7 @@ public class ReaderActivity extends NavigationActivity {
         if(textList==null||layoutManager==null||chunks==null||words.length==0)return;
         // RSVP hides the text viewport during playback: show it for TOC browsing,
         // but NEVER change the saved playing word until an explicit tap.
-        if((mode==RSVP||(mode==CURSOR&&cursorAutoScroll))&&playing)stop();
+        if((mode==RSVP||(mode==CURSOR&&cursorFollows()))&&playing)stop();
         int target=map.clamp(word),chunk=chunks.chunkForWord(target);
         final long generation=++tocPreviewGeneration;
         if(textList!=null)textList.resetPages();
@@ -2435,15 +2492,18 @@ public class ReaderActivity extends NavigationActivity {
         if(ttsScrollController!=null)ttsScrollController.cancel("MODE_CHANGE");
         final long modeSelectedAt=ReaderDiagnosticLog.diagnosticTime();
         if(next==TTS){if(ReaderDiagnosticLog.enabled()) ReaderDiagnosticLog.event("READER_STARTUP","tts_mode_selected engine="+(ttsLocal?"local":"edge"));}
+        if(mode==NORMAL&&viewPages&&textList!=null&&textList.getVisibility()==View.VISIBLE){rememberVisibleViewport();if(next==TTS&&viewportWord>=0&&!selectedWordActive)index=map.clamp(viewportWord);}
         chteicoTouch();stop();int old=index,previousMode=mode;
+        transferSleepMode(previousMode,next);
         // Switching modes reuses the same book cursor for all reading engines.
         if(previousMode==TTS){saveLight(true);releaseTts();}
         else if(next==TTS)saveLight(true);
         index=map.clamp(UnifiedReadingProgress.read(prefs,docUri,index));
         pendingTtsWord=-1;speechPosition.reset();
-        mode=next;selecting=false;selectedWordActive=false;normalChromeVisible=false;toolbarExpanded=true;
+        mode=next;applyEffectivePages();selecting=false;selectedWordActive=false;normalChromeVisible=false;toolbarExpanded=true;
         ReaderToolbarController.reset(toolbarStack);
         updateModeUI();refreshHighlight(old);
+        if(previousMode==TTS||next==TTS){followSuspended=false;viewportWord=-1;}
         if(!followSuspended)returnToActiveWord();
         saveLight(true);
         if(mode==TTS){
@@ -2622,6 +2682,7 @@ public class ReaderActivity extends NavigationActivity {
         cancelInlineTasks();
         if(bookLoadThread!=null)bookLoadThread.interrupt();
         if(speechWarmup!=null)speechWarmup.interrupt();
+        applyEffectivePages();if(liveLoading!=null){liveLoading.setVisibility(View.GONE);liveLoading=null;}
         final boolean initialSpeech=mode==TTS;
         final int fallbackIndex=index;
         final boolean legacyPosition=!reset&&!getIntent().hasExtra("word_index")
@@ -2734,7 +2795,7 @@ public class ReaderActivity extends NavigationActivity {
                 {if(ReaderDiagnosticLog.enabled()) ReaderDiagnosticLog.event("READER_STARTUP","loaded_ui_ms="+(SystemClock.elapsedRealtime()-uiBegin)+
                     " total_ms="+(SystemClock.elapsedRealtime()-requestAt)+" count="+words.length);}
             });
-        }catch(Exception ex){runOnUiThread(()->{if(!isFinishing()&&!isDestroyed()&&loadSerial==bookLoadSerial){boolean wasOpening=translationOpening;translationOpening=false;if(wasOpening){mode=NORMAL;getIntent().putExtra("book_uri",docUri).putExtra("word_index",map.clamp(index));draw();}new SwipeDialogs.Builder(this).setMessage("Не удалось открыть книгу: "+ex.getMessage()).setPositiveButton("OK",null).show();}});}
+        }catch(Exception ex){runOnUiThread(()->{if(!isFinishing()&&!isDestroyed()&&loadSerial==bookLoadSerial){boolean wasOpening=translationOpening;translationOpening=false;if(wasOpening){mode=NORMAL;getIntent().putExtra("book_uri",docUri).putExtra("word_index",map.clamp(index));draw();}if(openingOverlay!=null){openingOverlay.setVisibility(View.GONE);}new SwipeDialogs.Builder(this).setMessage("Не удалось открыть книгу: "+ex.getMessage()).setNegativeButton("Закрыть",(d,w)->{if(words.length==0)finish();}).setPositiveButton("Повторить",(d,w)->{if(openingOverlay!=null)openingOverlay.setVisibility(View.VISIBLE);load(uri,reset);}).show();}});}
     },"reader-open");bookLoadThread.start();}
     private void settings(){if(mode!=TTS)stop();startActivity(new Intent(this,SettingsActivity.class).putExtra("rsvp_tab",true));}
     private void audioMenu(){
@@ -3235,10 +3296,27 @@ public class ReaderActivity extends NavigationActivity {
         int endIdx=Math.min(chapters.size()-1,current+Math.max(1,count)-1);
         return map.atCharacter(chapters.get(endIdx).endChar);
     }
-    private long sleepDeadlineRemaining(){
-        if(ttsLocal){
+    private void transferSleepMode(int from,int to){
+        if(from==to)return;if(readerSleepClock==null)readerSleepClock=new PlaybackSleepCountdown(this,PlaybackSleepCountdown.READER_KEY);
+        if(from==TTS&&to!=TTS){
             AudioPlaybackService local=AudioPlaybackService.instance;
-            if(local!=null&&local.isTtsMode())return local.getSleepRemainingMillis();
+            if(local!=null&&local.isTtsMode()&&docUri.equals(local.getTtsBookUri()))local.pauseForAnotherSource();
+            if(ttsPlayer!=null&&("edge:"+docUri).equals(ttsPlayer.currentBookId()))ttsPlayer.pause();
+            long left=sleepDeadlineRemaining();
+            if(left>0){readerSleepClock.setRemainingMillis(left);if(local!=null&&local.isTtsMode()&&docUri.equals(local.getTtsBookUri()))local.setReaderSleepRemainingMillis(0);if(ttsPlayer!=null&&("edge:"+docUri).equals(ttsPlayer.currentBookId()))ttsPlayer.setSleepRemainingMillis(0);prefs.edit().putLong(PlaybackSleepCountdown.TTS_KEY,0L).apply();}
+        }else if(from!=TTS&&to==TTS){
+            readerSleepClock.freeze();long left=readerSleepClock.remainingMillis();if(left>0){
+                prefs.edit().putLong(PlaybackSleepCountdown.TTS_KEY,left).remove(PlaybackSleepCountdown.TTS_CHAPTER_KEY).apply();
+                AudioPlaybackService local=AudioPlaybackService.instance;if(ttsLocal&&local!=null&&local.isTtsMode()&&docUri.equals(local.getTtsBookUri()))local.setReaderSleepRemainingMillis(left);
+                readerSleepClock.setRemainingMillis(0);
+            }
+        }
+    }
+    private long sleepDeadlineRemaining(){
+        if(mode!=TTS)return readerSleepClock==null?Math.max(0L,prefs.getLong(PlaybackSleepCountdown.READER_KEY,0L)):readerSleepClock.remainingMillis();
+        if(ttsLocal||backupTtsForThisBook()){
+            AudioPlaybackService local=AudioPlaybackService.instance;
+            if(local!=null&&local.isTtsMode()&&docUri.equals(local.getTtsBookUri()))return local.getSleepRemainingMillis();
         }else if(ttsPlayer!=null)return ttsPlayer.sleepRemainingMs();
         return Math.max(0L,prefs.getLong(PlaybackSleepCountdown.TTS_KEY,0L));
     }
@@ -3256,7 +3334,8 @@ public class ReaderActivity extends NavigationActivity {
         return map.clamp(index);
     }
     private int sleepTargetWord(){
-        if(ttsLocal){AudioPlaybackService local=AudioPlaybackService.instance;
+        if(mode!=TTS)return -1;
+        if(ttsLocal||backupTtsForThisBook()){AudioPlaybackService local=AudioPlaybackService.instance;
             if(local!=null&&local.isTtsMode()&&local.ttsSleepEndWord()>=0)
                 return local.ttsSleepEndWord();
             return prefs.getInt(PlaybackSleepCountdown.TTS_CHAPTER_KEY,-1);
@@ -3273,7 +3352,7 @@ public class ReaderActivity extends NavigationActivity {
         return sleepDeadlineRemaining()>0||sleepTargetWord()>=0;
     }
     private void updateSleepTimerBadge(){
-        if(mode!=TTS||toolbarSleepValue==null)return;
+        if(toolbarSleepValue==null)return;
         long fixed=sleepDeadlineRemaining();
         long chapter=fixed<=0?sleepChapterRemaining():-1L;
         String label=fixed>0?((fixed+59999L)/60000L)+"м":
@@ -3291,20 +3370,32 @@ public class ReaderActivity extends NavigationActivity {
             }
         }
     }
+    private void chooseReaderSleep(){
+        if(mode!=TTS){SleepTimerSheet.open(this,false,new SleepTimerSheet.Listener(){
+            public void minutes(int minutes){if(readerSleepClock==null)readerSleepClock=new PlaybackSleepCountdown(ReaderActivity.this,PlaybackSleepCountdown.READER_KEY);ReaderSleepNotice.consume(ReaderActivity.this,docUri);readerSleepClock.setMinutes(minutes);syncReaderSleep();updateSleepTimerBadge();}
+            public void chapters(int count){}
+            public long remainingMillis(int count){return -1;}
+        });return;}
+        chooseTtsSleep();
+    }
     private void chooseTtsSleep(){
         if(mode!=TTS)return;
         SleepTimerSheet.open(this,new SleepTimerSheet.Listener(){
             @Override public void minutes(int minutes){
-                prefs.edit().remove(PlaybackSleepCountdown.TTS_CHAPTER_KEY).apply();
-                if(ttsLocal)startService(new Intent(ReaderActivity.this,AudioPlaybackService.class)
-                    .setAction(AudioPlaybackService.SLEEP).putExtra("minutes",minutes));
-                else if(ttsPlayer!=null)ttsPlayer.setSleepMinutes(minutes);
+                ReaderSleepNotice.consume(ReaderActivity.this,docUri);
+                long left=Math.max(0L,Math.min(10080L,minutes))*60000L;
+                prefs.edit().putLong(PlaybackSleepCountdown.TTS_KEY,left).remove(PlaybackSleepCountdown.TTS_CHAPTER_KEY).apply();
+                AudioPlaybackService local=AudioPlaybackService.instance;
+                if((ttsLocal||backupTtsForThisBook())&&local!=null&&local.isTtsMode()&&docUri.equals(local.getTtsBookUri()))local.setReaderSleepRemainingMillis(left);
+                else if(!ttsLocal&&ttsPlayer!=null)ttsPlayer.setSleepMinutes(minutes);
                 updateSleepTimerBadge();scheduleTtsUi();
             }
             @Override public void chapters(int count){
                 int end=chapterEndAfter(currentPlaybackWord(),count);
-                if(ttsLocal){
-                    prefs.edit().putInt(PlaybackSleepCountdown.TTS_CHAPTER_KEY,end).apply();
+                prefs.edit().putLong(PlaybackSleepCountdown.TTS_KEY,0L).putInt(PlaybackSleepCountdown.TTS_CHAPTER_KEY,end).apply();
+                if(ttsLocal||backupTtsForThisBook()){
+                    AudioPlaybackService local=AudioPlaybackService.instance;
+                    if(local==null||!local.isTtsMode()||!docUri.equals(local.getTtsBookUri()))return;
                     startService(new Intent(ReaderActivity.this,AudioPlaybackService.class)
                         .setAction(AudioPlaybackService.SLEEP).putExtra("minutes",-count).putExtra("end_word",end));
                 }else if(ttsPlayer!=null)ttsPlayer.setSleepChapterEnd(end);
@@ -3317,11 +3408,11 @@ public class ReaderActivity extends NavigationActivity {
         });
     }
     @Override protected void onResume(){super.onResume();
-        if(liveTranslation!=null){readerWasPaused=false;readPreferences();mode=NORMAL;if(textList!=null)textList.configure(viewPages,pageAnimation);applyReaderAppearance();liveTranslation.resumeView();return;}
-        if(translationOpening){readerWasPaused=false;return;}
+        if(liveTranslation!=null){readerWasPaused=false;readPreferences();mode=NORMAL;applyEffectivePages();startReaderSleepUi();applyReaderAppearance();liveTranslation.resumeView();return;}
+        if(translationOpening){readerWasPaused=false;startReaderSleepUi();return;}
         final boolean resumedFromPause=readerWasPaused;
         final boolean resumeSpeechMode=mode==TTS;
-        readerWasPaused=false;
+        readerWasPaused=false;startReaderSleepUi();
         if(resumedFromPause&&words.length>0&&!followSuspended&&mode!=TTS) returnToActiveWord();
         if(!localStateReceiverRegistered){
             IntentFilter stateFilter=new IntentFilter(AudioPlaybackService.ACTION_STATE);
@@ -3342,13 +3433,13 @@ public class ReaderActivity extends NavigationActivity {
         boolean oldPoint=focusPoint,oldLines=focusLinesEnabled;
 
         readPreferences();
-        if(textList!=null)textList.configure(viewPages,pageAnimation);updateReaderViewIcon();
+        applyEffectivePages();updateReaderViewIcon();
         // Speech-only punctuation/dictionary settings can change while the
         // settings screen is open; refresh the Edge cache identity on return.
         if(ttsStreamer!=null)ttsStreamer.refreshSettings();
         int wantedMode=mode;
         if(root!=null&&words.length>0&&wantedMode!=oldMode){
-            mode=oldMode;setMode(wantedMode);
+            mode=oldMode;applyEffectivePages();setMode(wantedMode);
         }
         if(root!=null&&words.length>0&&(!lastAppliedFont.equals(ReaderFontLibrary.appearanceKey(this,prefs))||oldBg!=bg||oldFg!=fg||oldSize!=size||oldLineSpacing!=lineSpacingPercent||oldFont!=font||oldMode!=mode||oldPortion!=portion
             ||oldCursorBg!=cursorBackground||oldCursorText!=cursorText||oldCursorScale!=cursorScale||oldNormalText!=normalSelectText
@@ -3370,6 +3461,7 @@ public class ReaderActivity extends NavigationActivity {
         }
     }
     @Override protected void onPause(){
+        handler.removeCallbacks(readerSleepTick);if(readerSleepClock!=null&&mode!=TTS){if(readerSleepClock.tick(false))ReaderSleepNotice.publish(this,docUri);readerSleepClock.freeze();}if(textList!=null)textList.resetPages();
         if(liveTranslation!=null||translationOpening){readerWasPaused=true;if(liveTranslation!=null)liveTranslation.persistPosition();
             if(localStateReceiverRegistered){try{this.unregisterReceiver(localStateReceiver);}catch(Exception ignored){}localStateReceiverRegistered=false;}
             super.onPause();return;}
@@ -3389,6 +3481,7 @@ public class ReaderActivity extends NavigationActivity {
         chteicoCompleteIfReachedEnd();save();stop();super.onPause();
     }
     @Override protected void onDestroy(){
+        handler.removeCallbacks(readerSleepTick);if(textList!=null)textList.resetPages();
         if(liveTranslation!=null){liveTranslation.persistPosition();liveTranslation.stop();liveTranslation=null;}
         if(localStateReceiverRegistered){try{this.unregisterReceiver(localStateReceiver);}catch(Exception ignored){}localStateReceiverRegistered=false;}
         if(translationWorker!=null)translationWorker.interrupt();

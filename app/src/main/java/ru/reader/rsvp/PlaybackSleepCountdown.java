@@ -4,9 +4,10 @@ import android.content.Context;
 import android.content.SharedPreferences;
 import android.os.SystemClock;
 
-/** Counts only audible playback time. The two domains have distinct persistent keys.
+/** Counts active reading or audible playback time. Each domain has a distinct persistent key.
  * Neither wall clock time nor background buffering advances this countdown. */
 final class PlaybackSleepCountdown {
+    static final String READER_KEY="reader_sleep_remaining_ms";
     static final String TTS_KEY="tts_sleep_remaining_ms";
     static final String AUDIOBOOK_KEY="audiobook_sleep_remaining_ms";
     static final String TTS_CHAPTER_KEY="tts_sleep_chapter_end";
@@ -20,8 +21,10 @@ final class PlaybackSleepCountdown {
     }
     void reload(){remaining=Math.max(0L,prefs.getLong(key,0L));lastClock=0L;wasPlaying=false;}
     void setMinutes(int minutes){
-        remaining=minutes>0?Math.min((long)minutes,10080L)*60000L:0L;
-        lastClock=0L;wasPlaying=false;persist();
+        setRemainingMillis(minutes>0?Math.min((long)minutes,10080L)*60000L:0L);
+    }
+    void setRemainingMillis(long ms){
+        remaining=Math.max(0L,Math.min(ms,10080L*60000L));lastClock=0L;wasPlaying=false;persist();
     }
     long remainingMillis(){
         if(!wasPlaying||lastClock==0||remaining<=0)return remaining;

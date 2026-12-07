@@ -49,7 +49,7 @@ public final class KvuheBookActivity extends UrlImportActivity {
         toggles.addView(none,new LinearLayout.LayoutParams(0,dp(48),1));
         all.setOnClickListener(v->{for(CheckBox c:checks)if(c.isEnabled())c.setChecked(true);});
         none.setOnClickListener(v->{for(CheckBox c:checks)c.setChecked(false);});
-        chapters=new LinearLayout(this);chapters.setOrientation(LinearLayout.VERTICAL);add(root,chapters);
+        chapters=new LinearLayout(this);chapters.setOrientation(LinearLayout.VERTICAL);add(root,chapters);attachResultLoader();
         find=button("Повторить анализ страницы");add(root,find);find.setOnClickListener(v->fetch());
         overall=text("",13);add(root,overall);
 

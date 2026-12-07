@@ -63,6 +63,8 @@ public final class ComicReaderActivity extends NavigationActivity {
     private volatile boolean restoreFailed=false;
     private boolean visualPending=false;
     private TextView comicLoading;
+    private LinearLayout comicLoadingBox;private ScreenLoadingIndicator comicLoadingRing;
+    private void showComicLoading(boolean show,boolean waiting){if(comicLoadingBox!=null)comicLoadingBox.setVisibility(show?View.VISIBLE:View.GONE);if(comicLoadingRing!=null)comicLoadingRing.show(show&&waiting);}
     private double restoringFraction=-1;
     private Thread discoveryWorker,indexWorker,chapterWorker;
     private volatile PdfPageProvider pdfProvider;private Uri pdfSource;private final Object pdfLock=new Object();
@@ -241,7 +243,7 @@ public final class ComicReaderActivity extends NavigationActivity {
                         @Override public void onComplete(long requestId){
                             if(token!=generation||restoreFailed||restoreInterruptedByTouch||!restoringPage||isDestroyed()||isFinishing())return;
                             restoringPage=false;visualPending=false;web.setAlpha(1f);web.invalidate();
-                            if(comicLoading!=null)comicLoading.setVisibility(View.GONE);
+                            showComicLoading(false,false);
                             {if(ReaderDiagnosticLog.enabled()) ReaderDiagnosticLog.event("COMIC_VISUAL_READY","token="+token+" page="+restoringIndex);}
                             if(tracking){tracker.removeCallbacks(trackPosition);tracker.postDelayed(trackPosition,350L);}
                             if(comic!=null){int count; synchronized(currentAssets){count=currentAssets.size();}if(count>0){comic.page=Math.max(0,Math.min(restoringIndex,count-1));ChteicoStore.recordComicPage(ComicReaderActivity.this,comic.uri,comic.chapter,comic.page);maybeCompleteComic();}}
@@ -316,7 +318,9 @@ public final class ComicReaderActivity extends NavigationActivity {
         comicLoading=new TextView(this);comicLoading.setTextColor(neutralInk);comicLoading.setTextSize(15);
         comicLoading.setGravity(Gravity.CENTER);comicLoading.setPadding(dp(16),dp(12),dp(16),dp(12));
         comicLoading.setBackground(rounded(neutral,13));comicLoading.setText("Загрузка страницы…");
-        main.addView(comicLoading,new FrameLayout.LayoutParams(-2,-2,Gravity.CENTER));
+        comicLoadingBox=new LinearLayout(this);comicLoadingBox.setOrientation(LinearLayout.VERTICAL);comicLoadingBox.setGravity(Gravity.CENTER);
+        comicLoadingRing=new ScreenLoadingIndicator(this,accent);comicLoadingBox.addView(comicLoadingRing,new LinearLayout.LayoutParams(dp(48),dp(48)));
+        comicLoadingBox.addView(comicLoading,new LinearLayout.LayoutParams(-2,-2));main.addView(comicLoadingBox,new FrameLayout.LayoutParams(-2,-2,Gravity.CENTER));showComicLoading(true,true);
         // The bottom panel shares ReaderActivity's transparent 74dp overlay and
         // its left chapter chip: neutral rounded pill, accent 42x44dp list button.
         FrameLayout footer=new FrameLayout(this);footerOverlay=footer;
@@ -381,7 +385,7 @@ public final class ComicReaderActivity extends NavigationActivity {
         restoreFailed=true;visualPending=false;web.setAlpha(1f);web.invalidate();
         web.evaluateJavascript("window.__comicRestoreCancelled=true",null);
         {if(ReaderDiagnosticLog.enabled()) ReaderDiagnosticLog.event(event,"token="+token+" page="+restoringIndex);}
-        if(comicLoading!=null){comicLoading.setText(message);comicLoading.setVisibility(View.VISIBLE);
+        if(comicLoading!=null){comicLoading.setText(message);showComicLoading(true,false);
             comicLoading.setOnClickListener(v->loadChapter());}
     }
     /** ReaderActivity-like chrome: overlays leave the WebView viewport untouched. */
@@ -408,7 +412,7 @@ public final class ComicReaderActivity extends NavigationActivity {
             if(restoringPage){
                 restoreInterruptedByTouch=true;restoringPage=false;
                 if(web!=null){web.setAlpha(1f);web.evaluateJavascript("window.__comicRestoreCancelled=true",null);web.invalidate();}
-                if(comicLoading!=null)comicLoading.setVisibility(View.GONE);
+                showComicLoading(false,false);
                 startDeferredIndex();
                 {if(ReaderDiagnosticLog.enabled()) ReaderDiagnosticLog.event("COMIC_RESTORE","RESTORE_CANCELLED reason=USER_TOUCH token="+generation);}
             }
@@ -500,7 +504,7 @@ public final class ComicReaderActivity extends NavigationActivity {
         if(chapterWorker!=null)chapterWorker.interrupt();
         if(chapters.isEmpty()){
             String msg = "pdf".equals(comic.kind)?"Не удалось открыть PDF: файл повреждён, защищён паролем или недоступен":ComicLibrary.isArchiveKind(comic.kind) ? "Комикс не содержит изображений или архив не удалось прочитать" : "В папке нет HTML-файлов или изображений";
-            if(comicLoading!=null)comicLoading.setVisibility(View.GONE);
+            showComicLoading(false,false);
             web.loadData("<p style='padding:16px'>"+msg+"</p>","text/html","UTF-8");
             return;
         }
@@ -519,7 +523,7 @@ public final class ComicReaderActivity extends NavigationActivity {
         final double previousFraction=ComicRestorePolicy.clampFraction(comic.pageFraction);
         restoringScroll=previousScroll;restoringIndex=previousPage;restoringFraction=ComicRestorePolicy.clampFraction(comic.pageFraction);
         restoringToken=token;restoringPage=true;restoreInterruptedByTouch=false;restoreAttempt=0;restoreFailed=false;visualPending=false;
-        if(comicLoading!=null){comicLoading.setOnClickListener(null);comicLoading.setClickable(false);comicLoading.setText(previousPage==Integer.MAX_VALUE?"Открывается предыдущая глава…":"Загрузка страницы…");comicLoading.setVisibility(View.VISIBLE);}
+        if(comicLoading!=null){comicLoading.setOnClickListener(null);comicLoading.setClickable(false);comicLoading.setText(previousPage==Integer.MAX_VALUE?"Открывается предыдущая глава…":"Загрузка страницы…");showComicLoading(true,true);}
         {if(ReaderDiagnosticLog.enabled()) ReaderDiagnosticLog.event("COMIC_OPEN_START","token="+token+" chapter="+comic.chapter+" page="+previousPage);}
         {if(ReaderDiagnosticLog.enabled()) ReaderDiagnosticLog.event("COMIC_RESTORE","POSITION_LOADED chapter="+comic.chapter+
             " page="+previousPage+" scroll="+previousScroll+" token="+token);}

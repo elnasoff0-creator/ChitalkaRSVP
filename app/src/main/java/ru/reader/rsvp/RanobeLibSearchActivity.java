@@ -18,6 +18,7 @@ import java.util.concurrent.Executors;
 
 /** Search by Russian/original title or paste a public RanobeLIB book/read URL. */
 public final class RanobeLibSearchActivity extends NavigationActivity {
+    private ScreenLoadingIndicator initialLoading;
     private int bg=0xfff3e7d5,ink=0xff30221e,panel=0xfffff9f2;
     private final ExecutorService network=Executors.newSingleThreadExecutor();
     private EditText query;private LinearLayout results;private TextView status;
@@ -39,28 +40,28 @@ public final class RanobeLibSearchActivity extends NavigationActivity {
         query.setOnEditorActionListener((v,action,event)->{if(action==EditorInfo.IME_ACTION_SEARCH){search(1);return true;}return false;});
         LinearLayout.LayoutParams bp=new LinearLayout.LayoutParams(-1,dp(48));bp.topMargin=dp(9);root.addView(action("Найти книги",()->search(1)),bp);
         status=label("Поиск по каталогу RanobeLIB. Выберите произведение, том или отдельные главы.",13,false);status.setPadding(0,dp(12),0,dp(12));root.addView(status);
-        ScrollView scroll=new ScrollView(this);root.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));results=new LinearLayout(this);results.setOrientation(LinearLayout.VERTICAL);scroll.addView(results);
+        ScrollView scroll=new ScrollView(this);initialLoading=ScreenLoadingIndicator.wrap(root,scroll,new LinearLayout.LayoutParams(-1,0,1));results=new LinearLayout(this);results.setOrientation(LinearLayout.VERTICAL);scroll.addView(results);
         String initial=getIntent().getStringExtra("ranobelib_query");if(initial==null)initial=theme.getString("ranobelib_last_query","");query.setText(initial);if(!initial.isEmpty())search(1);
     }
     @Override protected void onActivityResult(int request,int result,Intent data){super.onActivityResult(request,result,data);DownloadFolderPicker.receive(this,request,result,data,DownloadFolderPicker.RANOBE_REQUEST,DownloadFolderPicker.sourceKey("ranobelib"));}
     private void search(int targetPage){String entered=query.getText().toString().trim();if(entered.isEmpty())return;
-        int token=++generation;lastQuery=entered;page=targetPage;results.removeAllViews();status.setText("Поиск RanobeLIB…");
+        int token=++generation;lastQuery=entered;page=targetPage;results.removeAllViews();status.setText("Поиск RanobeLIB…");if(initialLoading!=null)initialLoading.show(true);
         getSharedPreferences("reader",0).edit().putString("ranobelib_last_query",entered).apply();
         network.execute(()->{
             try{
                 String slug=RanobeLibApi.slugFromLink(entered);
-                if(!slug.isEmpty()){runOnUiThread(()->{if(token==generation&&!isFinishing())open(slug);});return;}
+                if(!slug.isEmpty()){runOnUiThread(()->{if(token==generation&&!isFinishing()){if(initialLoading!=null)initialLoading.show(false);open(slug);}});return;}
                 if(entered.matches("(?i)^(https?://|www\\.|ranobelib\\.).*"))throw new java.io.IOException("Некорректная ссылка RanobeLIB: нужен полный идентификатор книги");
                 List<RanobeLibApi.Title> titles=new RanobeLibApi().search(entered,targetPage);
                 runOnUiThread(()->{
-                    if(token!=generation||isFinishing())return;
+                    if(token!=generation||isFinishing())return;if(initialLoading!=null)initialLoading.show(false);
                     status.setText(titles.isEmpty()?"Ничего не найдено. Проверьте название.":"Страница "+page+" · найдено "+titles.size());results.removeAllViews();
                     for(RanobeLibApi.Title title:titles)showTitle(title);
                     LinearLayout pages=new LinearLayout(this);pages.setGravity(Gravity.CENTER);results.addView(pages);
                     if(page>1){TextView prev=action("← Назад",()->search(page-1));pages.addView(prev,new LinearLayout.LayoutParams(0,dp(48),1));}
                     if(!titles.isEmpty()){TextView next=action("Далее →",()->search(page+1));pages.addView(next,new LinearLayout.LayoutParams(0,dp(48),1));}
                 });
-            }catch(Exception error){runOnUiThread(()->{if(token==generation&&!isFinishing()){status.setText("Ошибка: "+error.getMessage());Toast.makeText(this,error.getMessage(),Toast.LENGTH_LONG).show();}});}
+            }catch(Exception error){runOnUiThread(()->{if(token==generation&&!isFinishing()){if(initialLoading!=null)initialLoading.show(false);status.setText("Ошибка: "+error.getMessage());Toast.makeText(this,error.getMessage(),Toast.LENGTH_LONG).show();}});}
         });
     }
     private void showTitle(RanobeLibApi.Title title){

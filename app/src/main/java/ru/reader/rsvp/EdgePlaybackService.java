@@ -123,7 +123,7 @@ public final class EdgePlaybackService extends Service {
     }};
     private final Runnable sleepRunnable=new Runnable(){@Override public void run(){
         if(ttsSleepClock!=null && ttsSleepClock.tick(isPlaying())){
-            ttsSleepClock.setMinutes(0);pause();
+            ReaderSleepNotice.publish(EdgePlaybackService.this,activeBookId);ttsSleepClock.setMinutes(0);pause();
         }
         handler.postDelayed(this,1000);
     }};
@@ -196,10 +196,7 @@ public final class EdgePlaybackService extends Service {
                         " auto_transition="+completed);}
                     {if(ReaderDiagnosticLog.enabled()) ReaderDiagnosticLog.event("PLAYER","NEXT_CLIP_STARTED start="+track.start+
                         " cached="+(track.live==null));}
-                    if(sleepChapterEndWord>=0 && track.start>=sleepChapterEndWord){
-                        sleepChapterEndWord=-1;getSharedPreferences("reader",0).edit().remove(PlaybackSleepCountdown.TTS_CHAPTER_KEY).apply();
-                        pause();return;
-                    }
+                    if(finishSleepAtChapterEnd(track.start)){pause();return;}
                     for (Listener listener:new ArrayList<>(listeners)) listener.onTrackChanged(track.start, track.end, track.key, completed);
                 }
                 notifyState();
@@ -407,6 +404,12 @@ public final class EdgePlaybackService extends Service {
     public boolean shouldStopAfterWord(int nextWord){
         return sleepChapterEndWord>=0 && nextWord>=sleepChapterEndWord;
     }
+    public boolean finishSleepAtChapterEnd(int nextWord){
+        if(!shouldStopAfterWord(nextWord))return false;
+        sleepChapterEndWord=-1;getSharedPreferences("reader",0).edit().remove(PlaybackSleepCountdown.TTS_CHAPTER_KEY).apply();
+        ReaderSleepNotice.publish(this,activeBookId);return true;
+    }
+    void setSleepRemainingMillis(long ms){sleepChapterEndWord=-1;getSharedPreferences("reader",0).edit().remove(PlaybackSleepCountdown.TTS_CHAPTER_KEY).apply();if(ttsSleepClock!=null)ttsSleepClock.setRemainingMillis(ms);notifyState();}
     public int trackIndex() { return player==null?-1:player.getCurrentMediaItemIndex(); }
     public int trackCount() { return tracks.size(); }
     public int currentStartWord() {

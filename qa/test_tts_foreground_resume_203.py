@@ -12,7 +12,7 @@ refresh=s.split('    private void refreshTtsPosition(){',1)[1].split('    /** Ke
 branch='        if(active&&actual>=0&&actual<words.length){'+refresh.split('        if(active&&actual>=0&&actual<words.length){',1)[1].split('        if(mode==TTS&&!ttsCurrentlyPlaying()',1)[0]
 assert 'if(mode!=TTS||readerWasPaused)return;' in s.split('private void queueTtsUi(',1)[1].split('private void scheduleTtsUi',1)[0]
 assert 'if(mode!=TTS||readerWasPaused||words.length==0)return;' in refresh
-assert 'return (mode==TTS||mode==CURSOR)&&!readerWasPaused' in s and '(mode==TTS?ttsCurrentlyPlaying():playing&&cursorAutoScroll)' in s
+assert 'return (mode==TTS||mode==CURSOR)&&!readerWasPaused' in s and '(mode==TTS?ttsCurrentlyPlaying():playing&&cursorFollows())' in s
 pause=s.split('protected void onPause(){',1)[1].split('protected void onDestroy()',1)[0]
 assert pause.index('readerWasPaused=true;')<pause.index('cancelTtsUi();')
 resume=s.split('protected void onResume(){',1)[1].split('protected void onPause()',1)[0]

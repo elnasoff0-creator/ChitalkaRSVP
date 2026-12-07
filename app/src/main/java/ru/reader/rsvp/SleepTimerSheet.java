@@ -33,7 +33,8 @@ final class SleepTimerSheet {
         long seconds=Math.max(0,ms)/1000;
         return String.format(java.util.Locale.ROOT,"%02d:%02d:%02d",seconds/3600,(seconds/60)%60,seconds%60);
     }
-    static void open(Activity activity,Listener listener){
+    static void open(Activity activity,Listener listener){open(activity,true,listener);}
+    static void open(Activity activity,boolean chapterOption,Listener listener){
         UiNavigationSheet.showTopCustom(activity,"Таймер сна",(body,dialog)->{
             for(int value:new int[]{0,5,10,15,30,60}){
                 TextView item=text(activity,value==0?"Выключить":value+" минут",16);
@@ -43,6 +44,7 @@ final class SleepTimerSheet {
                 body.addView(item,lp);
                 item.setOnClickListener(v->{dialog.dismiss();listener.minutes(value);});
             }
+            if(chapterOption){
             TextView chapter=text(activity,"Конец главы  ·  удерживайте для выбора числа глав",15);
             chapter.setGravity(Gravity.CENTER_VERTICAL);chapter.setPadding(dp(activity,14),0,dp(activity,10),0);
             chapter.setBackground(surface(activity));
@@ -88,6 +90,7 @@ final class SleepTimerSheet {
             chapter.setOnLongClickListener(v->{picker.setVisibility(View.VISIBLE);apply.setVisibility(View.VISIBLE);
                 countdown.setVisibility(View.VISIBLE);update.run();return true;});
             apply.setOnClickListener(v->{dialog.dismiss();listener.chapters(count[0]);});
+            }
             TextView custom=text(activity,"Пользовательский · минут",16);
             custom.setPadding(dp(activity,14),dp(activity,12),dp(activity,14),dp(activity,12));
             custom.setBackground(surface(activity));

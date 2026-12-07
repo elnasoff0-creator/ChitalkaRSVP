@@ -30,6 +30,7 @@ import java.util.concurrent.TimeUnit;
 
 /** MangaLib-only search, chapter selection and durable CBZ queue UI. */
 public final class MangaLibSearchActivity extends NavigationActivity {
+    private ScreenLoadingIndicator initialLoading;
     private int BG=0xfff3e7d5,PANEL=0xfffff9f2,INK=0xff30221e;
     private final ExecutorService executor=Executors.newSingleThreadExecutor();
     private LinearLayout list;private TextView message;private EditText query;
@@ -66,7 +67,7 @@ public final class MangaLibSearchActivity extends NavigationActivity {
         LinearLayout.LayoutParams sb=new LinearLayout.LayoutParams(-1,dp(50));sb.topMargin=dp(10);root.addView(search,sb);search.setOnClickListener(v->search());
         message=label("Поиск по публичному каталогу MangaLib. Выберите главы для сохранения в CBZ.",13,false);
         message.setPadding(0,dp(12),0,dp(12));root.addView(message);
-        ScrollView scroll=new ScrollView(this);root.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));
+        ScrollView scroll=new ScrollView(this);initialLoading=ScreenLoadingIndicator.wrap(root,scroll,new LinearLayout.LayoutParams(-1,0,1));
         list=new LinearLayout(this);list.setOrientation(LinearLayout.VERTICAL);scroll.addView(list);
         String initial=getIntent().getStringExtra("mangalib_query");if(initial!=null){query.setText(initial);search();}
     }
@@ -74,8 +75,8 @@ public final class MangaLibSearchActivity extends NavigationActivity {
         super.onActivityResult(request,result,data);
         DownloadFolderPicker.receive(this,request,result,data,DownloadFolderPicker.MANGA_REQUEST,DownloadFolderPicker.sourceKey("mangalib"));
     }
-    private void loading(String text){message.setText(text);list.removeAllViews();}
-    private void showError(String text){message.setText(text);Toast.makeText(this,text,Toast.LENGTH_LONG).show();}
+    private void loading(String text){message.setText(text);list.removeAllViews();if(initialLoading!=null)initialLoading.show(true);}
+    private void showError(String text){if(initialLoading!=null)initialLoading.show(false);message.setText(text);Toast.makeText(this,text,Toast.LENGTH_LONG).show();}
     private void search(){
         String q=query.getText().toString().trim();if(q.isEmpty())return;
         int token=++generation;loading("Поиск MangaLib…");
@@ -96,7 +97,7 @@ public final class MangaLibSearchActivity extends NavigationActivity {
                 if(searchQuery.isEmpty())throw new java.io.IOException("Ссылка MangaLib не содержит названия или идентификатора произведения");
                 List<MangaLibApi.Title> found=new MangaLibApi().search(searchQuery);
                 runOnUiThread(()->{if(token!=generation||isFinishing())return;
-                    message.setText(found.isEmpty()?"По запросу ничего не найдено. Проверьте название или ссылку MangaLib":"Найдено: "+found.size()+" · MangaLib");list.removeAllViews();
+                    if(initialLoading!=null)initialLoading.show(false);message.setText(found.isEmpty()?"По запросу ничего не найдено. Проверьте название или ссылку MangaLib":"Найдено: "+found.size()+" · MangaLib");list.removeAllViews();
                     for(MangaLibApi.Title t:found)addRow(t.title+"\n"+t.slug,()->loadChapters(t));
                 });
             }catch(Exception e){runOnUiThread(()->{if(token==generation)showError("Поиск: "+e.getMessage());});}
@@ -108,7 +109,7 @@ public final class MangaLibSearchActivity extends NavigationActivity {
     private void loadChapters(MangaLibApi.Title title){int token=++generation;loading("Загрузка глав: "+title.title);
         executor.execute(()->{
             try{List<MangaLibApi.Chapter> chapters=new MangaLibApi().chapters(title.slug);
-                runOnUiThread(()->{if(token!=generation||isFinishing())return;message.setText(title.title+" · Глав: "+chapters.size());
+                runOnUiThread(()->{if(token!=generation||isFinishing())return;if(initialLoading!=null)initialLoading.show(false);message.setText(title.title+" · Глав: "+chapters.size());
                     list.removeAllViews();addRow("← Вернуться к поиску",()->search());
                     addRow("Выбрать главы для скачивания (CBZ)",()->selectChapters(title,chapters));
                     for(MangaLibApi.Chapter c:chapters){

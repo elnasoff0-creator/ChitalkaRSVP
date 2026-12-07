@@ -53,6 +53,7 @@ final class ReaderLiveTranslation {
     private boolean alive(){return !cancelled.get()&&host.isLiveTranslation(this);}
     private int dp(int n){return Math.round(n*host.getResources().getDisplayMetrics().density);}
     boolean ready(){return ready!=null;}
+    boolean waitingForFirstText(){return results.isEmpty()&&!finished&&!failed&&!cancelled.get();}
     boolean failed(){return failed;}
     String status(){return status;}
     String title(){BookChapterIndex.Chapter c=original.book.chapters.atChar(visibleSource());return c==null?original.book.title:titles.getOrDefault(c.startChar,c.title);}
@@ -112,7 +113,7 @@ final class ReaderLiveTranslation {
         if(!changed.isEmpty()&&list instanceof ReaderPageList)((ReaderPageList)list).resetPages();
         int a=-1,b=-1;for(int pos:changed){if(a<0){a=b=pos;}else if(pos==b+1)b=pos;else{rows.notifyItemRangeChanged(a,b-a+1);a=b=pos;}}if(a>=0)rows.notifyItemRangeChanged(a,b-a+1);
         if(!changed.isEmpty()&&firstVisible>=0&&list.getScrollState()==RecyclerView.SCROLL_STATE_IDLE&&changed.first()<firstVisible)layout.scrollToPositionWithOffset(firstVisible,top-list.getPaddingTop());
-        flushPosted.set(false);if(!updates.isEmpty()&&flushPosted.compareAndSet(false,true))ui.postDelayed(this::flushUpdates,24);
+        host.liveChrome(this);flushPosted.set(false);if(!updates.isEmpty()&&flushPosted.compareAndSet(false,true))ui.postDelayed(this::flushUpdates,24);
     }
     private void updateTitles(TranslatedBookSession.Result snapshot){try{
         TranslationLinks.Entry e=TranslationLinks.entry(app,snapshot.uri);if(e==null)return;org.json.JSONArray labels=e.meta.optJSONArray("labels");if(labels==null)return;Map<Integer,String> batch=new HashMap<>();for(int i=0;i<labels.length();i++){org.json.JSONArray row=labels.getJSONArray(i);batch.put(row.getInt(0),row.getString(2));}

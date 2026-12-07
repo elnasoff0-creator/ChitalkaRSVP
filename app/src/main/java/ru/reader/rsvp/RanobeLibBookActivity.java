@@ -20,6 +20,7 @@ import java.util.concurrent.Executors;
 
 /** Cover, metadata, volume chooser and chapter selection for a RanobeLIB title. */
 public final class RanobeLibBookActivity extends NavigationActivity {
+    private ScreenLoadingIndicator initialLoading;
     private final ExecutorService background=Executors.newSingleThreadExecutor();
     private int bg=0xfff3e7d5,ink=0xff30221e,panel=0xfffff9f2;
     private String slug;private RanobeLibApi.Title title;
@@ -41,20 +42,20 @@ public final class RanobeLibBookActivity extends NavigationActivity {
         TextView heading=label("RanobeLIB · Книга",20,true);heading.setGravity(Gravity.CENTER);toolbar.addView(heading,new LinearLayout.LayoutParams(0,-2,1));
         ImageView folder=new ImageView(this);folder.setImageResource(R.drawable.ic_folder_audio);folder.setColorFilter(ink);folder.setBackground(shape(panel));folder.setPadding(dp(10),dp(10),dp(10),dp(10));folder.setContentDescription("Выбрать папку HTML");toolbar.addView(folder,new LinearLayout.LayoutParams(dp(44),dp(44)));folder.setOnClickListener(v->DownloadFolderPicker.choose(this,DownloadFolderPicker.RANOBE_REQUEST,DownloadFolderPicker.sourceKey("ranobelib")));
         notice=label("Загружаем книгу и оглавление…",13,false);notice.setPadding(dp(4),dp(13),dp(4),dp(10));root.addView(notice);
-        ScrollView scroll=new ScrollView(this);root.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));body=new LinearLayout(this);body.setOrientation(LinearLayout.VERTICAL);scroll.addView(body);
+        ScrollView scroll=new ScrollView(this);initialLoading=ScreenLoadingIndicator.wrap(root,scroll,new LinearLayout.LayoutParams(-1,0,1));body=new LinearLayout(this);body.setOrientation(LinearLayout.VERTICAL);scroll.addView(body);
         title=RanobeLibStorage.savedTitle(this,slug);redraw();refreshOnline();
     }
     @Override protected void onResume(){super.onResume();if(body!=null&&!chapters.isEmpty())redraw();}
     @Override protected void onActivityResult(int request,int result,Intent data){super.onActivityResult(request,result,data);DownloadFolderPicker.receive(this,request,result,data,DownloadFolderPicker.RANOBE_REQUEST,DownloadFolderPicker.sourceKey("ranobelib"));}
-    private void refreshOnline(){int token=++generation;notice.setText("Получаем сведения и список глав…");
+    private void refreshOnline(){int token=++generation;if(initialLoading!=null)initialLoading.show(title==null);notice.setText("Получаем сведения и список глав…");
         background.execute(()->{try{RanobeLibApi api=new RanobeLibApi();RanobeLibApi.Title loaded=api.title(slug);
             RanobeLibStorage.rememberTitle(getApplicationContext(),loaded);
             RanobeLibStorage.ensureCover(getApplicationContext(),loaded,api);
             // Metadata and artwork are useful even when the chapter list is temporarily unavailable.
-            runOnUiThread(()->{if(token!=generation||isFinishing())return;title=loaded;redraw();});
+            runOnUiThread(()->{if(token!=generation||isFinishing())return;if(initialLoading!=null)initialLoading.show(false);title=loaded;redraw();});
             List<RanobeLibApi.Chapter> list=api.chapters(slug);
-            runOnUiThread(()->{if(token!=generation||isFinishing())return;title=loaded;chapters=list;notice.setText("Томов: "+countVolumes(list)+" · Глав: "+primaryTranslations(list).size());redraw();});
-        }catch(Exception error){runOnUiThread(()->{if(token==generation&&!isFinishing()){notice.setText("Не удалось получить данные: "+error.getMessage());redraw();}});}});
+            runOnUiThread(()->{if(token!=generation||isFinishing())return;if(initialLoading!=null)initialLoading.show(false);title=loaded;chapters=list;notice.setText("Томов: "+countVolumes(list)+" · Глав: "+primaryTranslations(list).size());redraw();});
+        }catch(Exception error){runOnUiThread(()->{if(token==generation&&!isFinishing()){if(initialLoading!=null)initialLoading.show(false);notice.setText("Не удалось получить данные: "+error.getMessage()+" · повторить");notice.setOnClickListener(v->refreshOnline());redraw();}});}});
     }
     private void retryCover(){notice.setText("Повторно загружаем обложку…");
         background.execute(()->{

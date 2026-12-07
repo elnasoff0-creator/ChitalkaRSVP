@@ -26,6 +26,7 @@ import java.util.HashSet;
 
 /** Public-site audiobook/series results. No MP3 is requested until a book is selected. */
 public final class KvuheSearchActivity extends NavigationActivity {
+    private ScreenLoadingIndicator initialLoading;
     private static final int BG=0xfff3e7d5,INK=0xff30221e,MUTED=0xff716259,ACCENT=0xffa26949,WHITE=0xfffff9f0;
     private EditText query;
     private TextView state;
@@ -71,7 +72,7 @@ public final class KvuheSearchActivity extends NavigationActivity {
         state=text("Введите название и нажмите «Найти»",13);state.setTextColor(MUTED);
         state.setPadding(dp(2),dp(11),0,dp(10));contentPanel.addView(state);
         RecyclerView list=new RecyclerView(this);list.setLayoutManager(new LinearLayoutManager(this));adapter=new ResultAdapter();list.setAdapter(adapter);
-        contentPanel.addView(list,new LinearLayout.LayoutParams(-1,0,1));
+        initialLoading=ScreenLoadingIndicator.wrap(contentPanel,list,new LinearLayout.LayoutParams(-1,0,1));
         more=button("Показать ещё");more.setBackground(shape(ReaderButtonColors.neutral(this,WHITE),16));
         more.setTextColor(ReaderButtonColors.contrastingText(ReaderButtonColors.neutral(this,WHITE)));
         more.setVisibility(View.GONE);more.setOnClickListener(v->fetch(failedPage.isEmpty()?next:failedPage));
@@ -91,7 +92,7 @@ public final class KvuheSearchActivity extends NavigationActivity {
     private void fetch(String url){
         if(pending||url==null||url.isEmpty()||visitedPages.contains(url))return;
         pending=true;final int generation=requestId;more.setVisibility(View.GONE);searchButton.setEnabled(false);
-        state.setText(books.isEmpty()&&series.isEmpty()?"Поиск аудиокниг…":"Загрузка следующей страницы…");
+        state.setText(books.isEmpty()&&series.isEmpty()?"Поиск аудиокниг…":"Загрузка следующей страницы…");if(initialLoading!=null)initialLoading.show(books.isEmpty()&&series.isEmpty());
         new Thread(()->{
             try{
                 KvuheSearchParser.Page page=KvuheSearchParser.fetch(url);
@@ -106,14 +107,14 @@ public final class KvuheSearchActivity extends NavigationActivity {
                     // Never loop indefinitely if the website ignores page=N or repeats results.
                     if(next.equals(url)||visitedPages.contains(next)||added==0&&!books.isEmpty())next="";
                     if(totalBooks>=0&&books.size()>=totalBooks)next="";
-                    failedPage="";pending=false;searchButton.setEnabled(true);
+                    failedPage="";pending=false;if(initialLoading!=null)initialLoading.show(false);searchButton.setEnabled(true);
                     if(books.isEmpty()&&!series.isEmpty())tab=1;
                     update();
                 });
             }catch(Exception ex){runOnUiThread(()->{
                 if(generation!=requestId||isFinishing())return;
                 pending=false;searchButton.setEnabled(true);failedPage=url;
-                state.setText("Ошибка поиска: "+(ex.getMessage()==null?"повторите попытку":ex.getMessage()));
+                if(initialLoading!=null)initialLoading.show(false);state.setText("Ошибка поиска: "+(ex.getMessage()==null?"повторите попытку":ex.getMessage()));
                 more.setText("Повторить загрузку");more.setVisibility(View.VISIBLE);
             });}
         },"knigavuhe-search").start();

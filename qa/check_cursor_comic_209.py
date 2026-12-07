@@ -4,7 +4,7 @@ from pathlib import Path
 import subprocess,tempfile,re,json,xml.etree.ElementTree as ET
 root=Path(__file__).resolve().parents[1]; j=root/'app/src/main/java/ru/reader/rsvp'; read=lambda n:(j/(n+'.java')).read_text()
 r=read('ReaderActivity'); s=read('SettingsActivity'); c=read('ComicReaderActivity'); controller=read('ReaderTtsScrollController'); f=read('ChteicoFishingView')
-for x in ['return mode==CURSOR?1:portion','first+activePortion()-1','Math.min(activePortion(),words.length-index)','handler.postAtTime(ticker,cursorTickDue)','CursorReadingPolicy.delay(wpm,words[first]','mode==TTS?ttsCurrentlyPlaying():playing&&cursorAutoScroll','mode==CURSOR&&!cursorAutoScroll','ttsScrollController.cancel("PLAYBACK_STOPPED")','ttsScrollController.cancel("SCROLL_MODE_CHANGE")','UiNavigationSheet.showCursorScrollModes','cursorScrollAction.setVisibility(mode==CURSOR?View.VISIBLE:View.GONE)','CursorReadingPolicy.AUTO,cursorAutoScroll']:
+for x in ['return mode==CURSOR?1:portion','first+activePortion()-1','Math.min(activePortion(),words.length-index)','handler.postAtTime(ticker,cursorTickDue)','CursorReadingPolicy.delay(wpm,words[first]','mode==TTS?ttsCurrentlyPlaying():playing&&cursorFollows()','mode==CURSOR&&!cursorFollows()','ttsScrollController.cancel("PLAYBACK_STOPPED")','ttsScrollController.cancel("SCROLL_MODE_CHANGE")','UiNavigationSheet.showCursorScrollModes','cursorScrollAction.setVisibility(mode==CURSOR&&!viewPages?View.VISIBLE:View.GONE)','CursorReadingPolicy.AUTO,cursorAutoScroll']:
  assert x in r,x
 assert 'centerActiveVisibleLine' not in r and 'if(smoothFinish&&mode!=CURSOR' in r
 assert 'postOnAnimation(frame)' in controller and 'host.logComponent()' in controller and '++edgeStallFrames>=3' in controller

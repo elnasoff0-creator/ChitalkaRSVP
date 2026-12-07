@@ -67,7 +67,7 @@ public final class DownloadActivity extends NavigationActivity {
     private final ExecutorService scan=Executors.newSingleThreadExecutor(r->{Thread t=new Thread(r,"DownloadListDisk");t.setPriority(Thread.MIN_PRIORITY);return t;});
     private EdgeStreamingService edge;
     private TextView summary;
-    private RecyclerView list;
+    private RecyclerView list;private ScreenLoadingIndicator initialLoading;
     private JobsAdapter adapter;
     private int filter;
     private final ArrayList<DisplayRow> rows=new ArrayList<>();
@@ -310,7 +310,7 @@ public final class DownloadActivity extends NavigationActivity {
         adapter=new JobsAdapter();adapter.setHasStableIds(true);
         DefaultItemAnimator animations=new DefaultItemAnimator();
         animations.setSupportsChangeAnimations(false);animations.setRemoveDuration(170);animations.setMoveDuration(170);
-        list.setItemAnimator(animations);list.setAdapter(adapter);root.addView(list,new LinearLayout.LayoutParams(-1,0,1));
+        list.setItemAnimator(animations);list.setAdapter(adapter);initialLoading=ScreenLoadingIndicator.wrap(root,list,new LinearLayout.LayoutParams(-1,0,1));
         attachArchiveSwipe();
     }
     private void confirmFullScan(){
@@ -373,7 +373,7 @@ public final class DownloadActivity extends NavigationActivity {
     private void refresh(){
         if(!visible||adapter==null||refreshInFlight||scan.isShutdown())return;
         long now=android.os.SystemClock.elapsedRealtime();
-        refreshInFlight=true;
+        refreshInFlight=true;if(initialLoading!=null)initialLoading.show(rows.isEmpty()&&lastAll.isEmpty());
         final int currentFilter=filter;
         final int scannedRevision=archiveRevision;
         // Read the bound Service only on the main thread. Background scanning
@@ -429,7 +429,7 @@ public final class DownloadActivity extends NavigationActivity {
                 DownloadListSnapshot.save(getApplicationContext(),all);
                 final int running=active,complete=done;
                 main.post(()->{
-                    refreshInFlight=false;
+                    refreshInFlight=false;if(initialLoading!=null)initialLoading.show(false);
                     if(!visible||adapter==null)return;
                     diskScannedAt=android.os.SystemClock.elapsedRealtime();
                     if(coversDue)mangaCoversAt=diskScannedAt;
@@ -448,7 +448,7 @@ public final class DownloadActivity extends NavigationActivity {
                 });
             }catch(Exception error){
                 {if(ReaderDiagnosticLog.enabled()) android.util.Log.w("DownloadActivity","Index scan failed",error);}
-                main.post(()->{refreshInFlight=false;if(visible&&rows.isEmpty())summary.setText("Не удалось загрузить список");});
+                main.post(()->{refreshInFlight=false;if(initialLoading!=null)initialLoading.show(false);if(visible&&rows.isEmpty())summary.setText("Не удалось загрузить список · нажмите для повтора");summary.setOnClickListener(v->refresh());});
             }
         });
     }

@@ -499,7 +499,17 @@ public class SettingsActivity extends NavigationActivity {
     void drawRsvpSettings(){
         drawTypographySettings();
         drawAnnotationSettings();
-        settingSwitch("Анимация перелистывания",ReaderPageMath.ANIMATE,true);
+        android.widget.Spinner pageEffect=new android.widget.Spinner(this);
+        pageEffect.setAdapter(contrastSpinnerAdapter(new String[]{"Сдвиг","Раскрытие","Загиб страницы"}));styleSpinner(pageEffect);
+        pageEffect.setSelection(ReaderPageMath.effect(prefs.getInt(ReaderPageMath.EFFECT,ReaderPageMath.REVEAL)));
+        pageEffect.setOnItemSelectedListener(new android.widget.AdapterView.OnItemSelectedListener(){
+            public void onItemSelected(android.widget.AdapterView<?> parent,View view,int position,long id){prefs.edit().putInt(ReaderPageMath.EFFECT,position).apply();}
+            public void onNothingSelected(android.widget.AdapterView<?> parent){}
+        });
+        android.widget.Switch pageToggle=new android.widget.Switch(this);pageToggle.setChecked(prefs.getBoolean(ReaderPageMath.ANIMATE,true));
+        pageEffect.setEnabled(pageToggle.isChecked());pageToggle.setOnCheckedChangeListener((button,enabled)->{prefs.edit().putBoolean(ReaderPageMath.ANIMATE,enabled).apply();pageEffect.setEnabled(enabled);});
+        audioCard(R.drawable.ic_reading_page_turn,"Анимация перелистывания","Для режима «Страницы», кроме озвучивания",pageToggle,null);
+        audioCard(R.drawable.ic_reading_page_turn,"Эффект перелистывания",null,pageEffect,null);
         readingSectionDivider();
         int current=Math.max(0,Math.min(3,prefs.getInt("reading_mode",prefs.getBoolean("rsvp",true)?1:0)));
         modeSelector=col();list.addView(modeSelector,new LinearLayout.LayoutParams(-1,-2));

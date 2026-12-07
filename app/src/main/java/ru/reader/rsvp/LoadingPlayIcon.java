@@ -55,6 +55,8 @@ final class LoadingPlayIcon {
         view.setContentDescription("Ожидание: кнопка управления остаётся доступной");
     }
 
+    static Drawable ring(float density,int color){return new Ring(null,density,color);}
+
     private static final class Ring extends Drawable implements Animatable {
         private final Drawable center;
         private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -68,7 +70,7 @@ final class LoadingPlayIcon {
             paint.setStrokeCap(Paint.Cap.ROUND);
             paint.setStrokeWidth(2.5f * density);
             paint.setColor(color);
-            center.setTint(color);
+            if(center!=null)center.setTint(color);
         }
         @Override protected void onBoundsChange(Rect bounds) { super.onBoundsChange(bounds); }
         @Override public void draw(Canvas canvas) {
@@ -79,14 +81,15 @@ final class LoadingPlayIcon {
             float radius = Math.max(0, side * 0.46f - paint.getStrokeWidth() / 2f);
             canvas.drawArc(cx - radius, cy - radius, cx + radius, cy + radius,
                 degrees - 90f, 265f, false, paint);
+            if(center==null)return;
             // Keep a clear gap between the ring and the original control symbol.
             int half = Math.max(1, Math.round(side * 0.29f));
             center.setBounds(Math.round(cx) - half, Math.round(cy) - half,
                 Math.round(cx) + half, Math.round(cy) + half);
             center.draw(canvas);
         }
-        @Override public void setAlpha(int alpha) { paint.setAlpha(alpha); center.setAlpha(alpha); invalidateSelf(); }
-        @Override public void setColorFilter(ColorFilter filter) { paint.setColorFilter(filter); center.setColorFilter(filter); invalidateSelf(); }
+        @Override public void setAlpha(int alpha) { paint.setAlpha(alpha); if(center!=null)center.setAlpha(alpha); invalidateSelf(); }
+        @Override public void setColorFilter(ColorFilter filter) { paint.setColorFilter(filter); if(center!=null)center.setColorFilter(filter); invalidateSelf(); }
         @Override public int getOpacity() { return PixelFormat.TRANSLUCENT; }
         @Override public void start() {
             if (rotation != null && rotation.isRunning()) return;

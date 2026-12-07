@@ -21,6 +21,7 @@ import java.util.concurrent.Executors;
 
 /** Title/volume/chapter picker. Russian uses the shared online translator. */
 public final class RanobesBookActivity extends NavigationActivity {
+    private ScreenLoadingIndicator initialLoading;
     private static final int BG=0xfff3e7d5,INK=0xff30221e;
     private final ExecutorService network=Executors.newSingleThreadExecutor();
     private String url="",bookId="",language="en";private int token;
@@ -53,7 +54,7 @@ public final class RanobesBookActivity extends NavigationActivity {
         LinearLayout options=new LinearLayout(this);options.setGravity(Gravity.CENTER_VERTICAL);add(root,options,8);
         languageButton=button("ru".equals(language)?"Русский · онлайн ▾":"Оригинал · английский ▾",this::languageDialog);options.addView(languageButton,new LinearLayout.LayoutParams(-1,dp(47)));
         alsoOriginal=new CheckBox(this);alsoOriginal.setText("Сохранить оригинал отдельно при русском переводе");alsoOriginal.setTextColor(INK);alsoOriginal.setVisibility("ru".equals(language)?android.view.View.VISIBLE:android.view.View.GONE);add(root,alsoOriginal,5);
-        ScrollView scroll=new ScrollView(this);LinearLayout.LayoutParams sp=new LinearLayout.LayoutParams(-1,0,1);sp.topMargin=dp(9);root.addView(scroll,sp);
+        ScrollView scroll=new ScrollView(this);LinearLayout.LayoutParams sp=new LinearLayout.LayoutParams(-1,0,1);sp.topMargin=dp(9);initialLoading=ScreenLoadingIndicator.wrap(root,scroll,sp);
         list=new LinearLayout(this);list.setOrientation(LinearLayout.VERTICAL);scroll.addView(list);
         TextView all=button("Скачать всю доступную книгу",()->confirm(chapters));add(root,all,6);
         fetch();
@@ -63,19 +64,19 @@ public final class RanobesBookActivity extends NavigationActivity {
         new SwipeDialogs.Builder(this).setTitle("Язык скачиваемой книги")
             .setItems(names,(dialog,index)->{language=index==1?"ru":"en";languageButton.setText(index==1?names[1]+" ▾":names[0]+" ▾");alsoOriginal.setVisibility(index==1?android.view.View.VISIBLE:android.view.View.GONE);})
             .setNegativeButton("Отмена",null).show();}
-    private void fetch(){int request=++token;state.setText("Получаем публичное оглавление Ranobes.net…");
+    private void fetch(){int request=++token;if(initialLoading!=null)initialLoading.show(title==null);state.setText("Получаем публичное оглавление Ranobes.net…");
         network.execute(()->{try{RanobesApi api=new RanobesApi();RanobesApi.Title found=api.title(url);
             RanobesApi.TocResult result=api.loadToc(url,loaded->runOnUiThread(()->{
                 if(!isFinishing()&&request==token)state.setText("Ranobes.net · получена страница "+loaded+" оглавления…");
             }));
             RanobesStorage.remember(getApplicationContext(),found);
-            runOnUiThread(()->{if(isFinishing()||request!=token)return;title=found;chapters.clear();chapters.addAll(result.chapters);
+            runOnUiThread(()->{if(isFinishing()||request!=token)return;if(initialLoading!=null)initialLoading.show(false);title=found;chapters.clear();chapters.addAll(result.chapters);
                 tocPages=result.pagesCount;tocTotal=result.totalCount;tocLoadedPages=result.loadedPages;tocPartial=result.partial;
                 tocCurrentPage=Math.min(tocCurrentPage,tocPages);
                 state.setText("Глав получено: "+chapters.size()+(tocTotal>0?" из "+tocTotal:"")+" · страниц: "+tocLoadedPages+" из "+tocPages+
                     (tocPartial?" · часть страниц недоступна; нажмите «Обновить» для повторной попытки.":""));
                 redraw();});
-        }catch(Exception e){runOnUiThread(()->{if(!isFinishing()&&request==token){state.setText("Ranobes: "+e.getMessage());redraw();}});}});
+        }catch(Exception e){runOnUiThread(()->{if(!isFinishing()&&request==token){if(initialLoading!=null)initialLoading.show(false);state.setText("Ranobes: "+e.getMessage());redraw();if(title==null)add(list,button("Повторить",this::fetch),8);}});}});
     }
     private void redraw(){list.removeAllViews();if(title==null)return;
         LinearLayout card=new LinearLayout(this);card.setPadding(dp(11),dp(11),dp(11),dp(11));card.setOrientation(LinearLayout.VERTICAL);card.setBackground(shape());add(list,card,5);

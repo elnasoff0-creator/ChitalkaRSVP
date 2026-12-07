@@ -20,6 +20,7 @@ import java.util.concurrent.Executors;
 
 /** Independent Ranobes HTML source, launched by the shared category button. */
 public final class RanobesSearchActivity extends NavigationActivity {
+    private ScreenLoadingIndicator initialLoading;
     private int bg,ink,muted,paletteSignature;
     private final ExecutorService net=Executors.newSingleThreadExecutor();
     private EditText query;private LinearLayout list;private TextView message;
@@ -44,7 +45,7 @@ public final class RanobesSearchActivity extends NavigationActivity {
         LinearLayout.LayoutParams bp=new LinearLayout.LayoutParams(-1,dp(48));bp.topMargin=dp(9);root.addView(button("Найти книги",()->search(1)),bp);
         message=text("Поиск по названию на Ranobes.net. При ограничениях сайта результат может быть недоступен.",13,false);
         message.setTextColor(muted);LinearLayout.LayoutParams mp=new LinearLayout.LayoutParams(-1,-2);mp.topMargin=dp(12);root.addView(message,mp);
-        ScrollView scroll=new ScrollView(this);LinearLayout.LayoutParams sp=new LinearLayout.LayoutParams(-1,0,1);sp.topMargin=dp(9);root.addView(scroll,sp);
+        ScrollView scroll=new ScrollView(this);LinearLayout.LayoutParams sp=new LinearLayout.LayoutParams(-1,0,1);sp.topMargin=dp(9);initialLoading=ScreenLoadingIndicator.wrap(root,scroll,sp);
         list=new LinearLayout(this);list.setOrientation(LinearLayout.VERTICAL);scroll.addView(list);
         String initial=getIntent().getStringExtra("ranobes_query");if(initial==null)initial=getSharedPreferences("reader",0).getString("ranobes_last_search","");query.setText(initial);
         if(!initial.isEmpty())search(1);
@@ -59,18 +60,17 @@ public final class RanobesSearchActivity extends NavigationActivity {
         if(next>1&&(continuation==null||continuation.isEmpty())){
             message.setText("Ranobes не предоставил ссылку следующей страницы");return;
         }
-        int request=++token;page=next;list.removeAllViews();message.setText("Поиск Ranobes.net…");
+        int request=++token;page=next;list.removeAllViews();message.setText("Поиск Ranobes.net…");if(initialLoading!=null)initialLoading.show(true);
         getSharedPreferences("reader",0).edit().putString("ranobes_last_search",entered).apply();
-        String url=RanobesApi.validBookUrl(entered);if(!url.isEmpty()){open(url);return;}
+        String url=RanobesApi.validBookUrl(entered);if(!url.isEmpty()){if(initialLoading!=null)initialLoading.show(false);open(url);return;}
         // A pasted URL is not a text-search query: the 70-character title limit must never apply to it.
         if(RanobesApi.looksLikeUrl(entered)){
             message.setText("Проверяем ссылку Ranobes.net…");
             net.execute(()->{
                 try{
                     String bookUrl=new RanobesApi().resolveBookLink(entered);
-                    runOnUiThread(()->{if(!isFinishing()&&token==request)open(bookUrl);});
-                }catch(Exception ex){runOnUiThread(()->{if(!isFinishing()&&token==request)
-                    message.setText("Не удалось открыть ссылку: "+ex.getMessage());});}
+                    runOnUiThread(()->{if(!isFinishing()&&token==request){if(initialLoading!=null)initialLoading.show(false);open(bookUrl);}});
+                }catch(Exception ex){runOnUiThread(()->{if(!isFinishing()&&token==request){if(initialLoading!=null)initialLoading.show(false);message.setText("Не удалось открыть ссылку: "+ex.getMessage());}});}
             });
             return;
         }
@@ -82,7 +82,7 @@ public final class RanobesSearchActivity extends NavigationActivity {
                 if(!result.nextUrl.isEmpty())nextPages.put(requestedPage+1,result.nextUrl);
                 else nextPages.remove(requestedPage+1);
                 String count=result.totalCount>=0?Integer.toString(result.totalCount):Integer.toString(found.size());
-                message.setText(found.isEmpty()?"По этому запросу произведения не найдены.":
+                if(initialLoading!=null)initialLoading.show(false);message.setText(found.isEmpty()?"По этому запросу произведения не найдены.":
                     "Найдено: "+count+" · страница "+requestedPage);list.removeAllViews();
                 for(RanobesApi.Title item:found)showTitle(item);
                 LinearLayout pages=new LinearLayout(this);list.addView(pages);
@@ -90,7 +90,7 @@ public final class RanobesSearchActivity extends NavigationActivity {
                 if(!result.nextUrl.isEmpty())pages.addView(button("Далее →",()->search(page+1)),new LinearLayout.LayoutParams(0,dp(49),1));
             });
         }catch(Exception e){runOnUiThread(()->{if(!isFinishing()&&token==request){
-            list.removeAllViews();message.setText("Не удалось выполнить поиск: "+e.getMessage());
+            if(initialLoading!=null)initialLoading.show(false);list.removeAllViews();message.setText("Не удалось выполнить поиск: "+e.getMessage());
         }});}});
     }
     private void showTitle(RanobesApi.Title item){LinearLayout card=new LinearLayout(this);card.setPadding(dp(9),dp(9),dp(9),dp(9));card.setBackground(shape());card.setGravity(Gravity.CENTER_VERTICAL);

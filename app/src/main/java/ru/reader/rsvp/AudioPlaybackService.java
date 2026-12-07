@@ -312,7 +312,7 @@ public class AudioPlaybackService extends Service implements TextToSpeech.OnInit
                     t.getLong("tts_listened_seconds:"+currentBook,0)+1).apply();
             }
             PlaybackSleepCountdown countdown=ttsMode?ttsSleepClock:audiobookSleepClock;
-            if(countdown!=null&&countdown.tick(audible)){pausePlayback();countdown.setMinutes(0);}
+            if(countdown!=null&&countdown.tick(audible)){if(ttsMode)ReaderSleepNotice.publish(AudioPlaybackService.this,currentBook);pausePlayback();countdown.setMinutes(0);}
             // Broadcast current state only on actual playback events; the view may
             // query the countdown while active instead of rebuilding notifications.
         }
@@ -806,7 +806,7 @@ public class AudioPlaybackService extends Service implements TextToSpeech.OnInit
     }
     private void speakChunk(){
         if(ttsMode&&ttsSleepEndWord>=0&&getTtsAnchorWord()>=ttsSleepEndWord){
-            ttsSleepEndWord=-1;
+            ReaderSleepNotice.publish(this,currentBook);ttsSleepEndWord=-1;
             getSharedPreferences("reader",0).edit().putInt(PlaybackSleepCountdown.TTS_CHAPTER_KEY,-1).apply();
             pausePlayback();return;
         }
@@ -932,6 +932,7 @@ public class AudioPlaybackService extends Service implements TextToSpeech.OnInit
     }
     public boolean sleepAtChapterEnd(){return sleepAtChapterEnd;}
     public int sleepChaptersRemaining(){return sleepChaptersRemaining;}
+    void setReaderSleepRemainingMillis(long ms){if(!ttsMode)return;ttsSleepEndWord=-1;getSharedPreferences("reader",0).edit().remove(PlaybackSleepCountdown.TTS_CHAPTER_KEY).apply();if(ttsSleepClock!=null)ttsSleepClock.setRemainingMillis(ms);notifyState();}
     public int ttsSleepEndWord(){return ttsSleepEndWord;}
     /** Absolute source-text range. A voice without reliable callback metadata highlights the chunk. */
     public int[] currentTtsWordRange(){

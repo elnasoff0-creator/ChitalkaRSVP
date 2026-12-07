@@ -551,7 +551,7 @@ public final class EdgeStreamingService extends Service {
         anchorWord=end;
         lastTransitionWaitKey="";
         persist();
-        if(end>=offsets.size()||player.shouldStopAfterWord(end)){
+        if(player.finishSleepAtChapterEnd(end)||end>=offsets.size()){
             player.pause();changed();return;
         }
         {if(ReaderDiagnosticLog.enabled()) ReaderDiagnosticLog.event("PLAYER","NEXT_CLIP_SELECTED word="+end);}
@@ -1448,7 +1448,7 @@ public final class EdgeStreamingService extends Service {
         if(next==anchorWord)return current;
         final int nextAnchor=next;selectedSeekWord=-1;removeSelectedOverrides(c->c.end<=nextAnchor);
         anchorWord=nextAnchor;prefetchForStart=-1;prefetchIssued=0;lastTransitionWaitKey="";
-        if(player!=null&&player.playRequested()&&(next>=offsets.size()||player.shouldStopAfterWord(next))){player.pause();persist();changed();return null;}
+        if(player!=null&&player.playRequested()&&(player.finishSleepAtChapterEnd(next)||next>=offsets.size())){player.pause();persist();changed();return null;}
         persist();changed();return next>=offsets.size()?null:current;
     }
     private void pump(){

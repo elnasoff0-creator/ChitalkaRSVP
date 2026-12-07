@@ -33,7 +33,7 @@ public final class KvuheSeriesActivity extends NavigationActivity {
         TextView title=text(getIntent().getStringExtra("title"),21);title.setTypeface(Typeface.SERIF,Typeface.BOLD);
         title.setPadding(0,dp(17),0,dp(10));root.addView(title);
         state=text("Загружаю книги цикла…",14);state.setTextColor(GRAY);root.addView(state);
-        RecyclerView list=new RecyclerView(this);list.setLayoutManager(new LinearLayoutManager(this));root.addView(list,new LinearLayout.LayoutParams(-1,0,1));
+        RecyclerView list=new RecyclerView(this);list.setLayoutManager(new LinearLayoutManager(this));ScreenLoadingIndicator ring=ScreenLoadingIndicator.wrap(root,list,new LinearLayout.LayoutParams(-1,0,1));ring.show(true);
         adapter=new RecyclerView.Adapter<Row>(){
             @Override public Row onCreateViewHolder(ViewGroup parent,int viewType){
                 LinearLayout card=new LinearLayout(KvuheSeriesActivity.this);card.setOrientation(LinearLayout.HORIZONTAL);card.setPadding(dp(10),dp(10),dp(10),dp(10));card.setBackground(bg(WHITE));
@@ -57,9 +57,9 @@ public final class KvuheSeriesActivity extends NavigationActivity {
         };list.setAdapter(adapter);
         String url=getIntent().getStringExtra("source");
         new Thread(()->{try{KvuheSearchParser.Page p=KvuheSearchParser.fetchSeries(url);
-            runOnUiThread(()->{if(isFinishing())return;books.addAll(p.entries);adapter.notifyDataSetChanged();
+            runOnUiThread(()->{if(isFinishing()||isDestroyed())return;ring.show(false);books.addAll(p.entries);adapter.notifyDataSetChanged();
                 state.setText(books.isEmpty()?"В цикле не удалось найти ссылки на книги":"Аудиокниг в списке: "+books.size());});
-        }catch(Exception e){runOnUiThread(()->{if(!isFinishing())state.setText("Ошибка загрузки цикла: "+e.getMessage());});}},"knigavuhe-series").start();
+        }catch(Exception e){runOnUiThread(()->{if(!isFinishing()&&!isDestroyed()){ring.show(false);state.setText("Ошибка загрузки цикла: "+e.getMessage());}});}},"knigavuhe-series").start();
     }
     private static final class Row extends RecyclerView.ViewHolder{
         final ImageView cover;final TextView name,extra;
