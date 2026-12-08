@@ -35,14 +35,16 @@ final class ReaderImageGallery {
     private Runnable refresh;
     ReaderImageGallery(Activity owner){this.owner=owner;}
     private int dp(int n){return ReaderCollectionUi.dp(owner,n);}
-    void prepare(Uri uri,String revision){
-        String next=uri.toString()+"\n"+revision;if(next.equals(key))return;
+    ReaderBookImages.Result ready(Uri uri,String revision){return (uri.toString()+"\n"+revision).equals(key)?result:null;}
+    void openImage(ReaderBookImages.Image entry){if(result!=null){int at=result.images.indexOf(entry);if(at>=0)showImage(result,at);}}
+    void prepare(Uri uri,String revision,String text,java.util.function.Consumer<ReaderBookImages.Result> ready){
+        String next=uri.toString()+"\n"+revision;if(next.equals(key)){if(result!=null)ready.accept(result);return;}
         clear();key=next;int serial=generation;
         scanner=new Thread(()->{
-            ReaderBookImages.Result loaded=null;try{loaded=ReaderBookImages.scan(owner.getApplicationContext(),uri);}catch(Exception|OutOfMemoryError ignored){}
+            ReaderBookImages.Result loaded=null;try{loaded=ReaderBookImages.scan(owner.getApplicationContext(),uri,text);}catch(Exception|OutOfMemoryError ignored){}
             final ReaderBookImages.Result found=loaded;
             ui.post(()->{if(serial!=generation||owner.isDestroyed()||owner.isFinishing()){if(found!=null)found.close();return;}
-                result=found;failed=found==null;scanner=null;if(refresh!=null)refresh.run();});
+                result=found;failed=found==null;scanner=null;if(refresh!=null)refresh.run();if(found!=null)ready.accept(found);});
         },"reader-image-index");scanner.setPriority(Thread.MIN_PRIORITY);scanner.start();
     }
     int count(){return result!=null?result.images.size():failed?-2:key.isEmpty()?0:-1;}

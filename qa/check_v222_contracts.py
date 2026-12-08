@@ -43,5 +43,5 @@ loader=read('ScreenLoadingIndicator');assert 'LoadingPlayIcon.ring' in loader an
 for cls in ['ReaderActivity','ComicReaderActivity','DownloadActivity','RanobesBookActivity','RanobeLibBookActivity','MangaLibSearchActivity','RanobesSearchActivity','RanobeLibSearchActivity','KvuheSearchActivity','KvuheSeriesActivity','UrlImportActivity']:
  assert 'ScreenLoadingIndicator' in read(cls),cls
 ET.parse(root/'app/src/main/res/drawable/ic_reading_page_turn.xml')
-assert "versionName '1.11.225-beta'" in (root/'app/build.gradle').read_text()
+assert "versionName '1.11.226-beta'" in (root/'app/build.gradle').read_text()
 print('PASS: v222 source contracts, forced feed, page effects, timer integration, loading lifecycle and vector resource')

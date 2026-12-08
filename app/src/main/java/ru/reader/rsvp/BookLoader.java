@@ -44,6 +44,27 @@ public class BookLoader {
         }
     }
 
+    /** Visual-only anchors. Never insert placeholders into the reading text. */
+    static final class ImageRef {
+        final int offset; final String base,raw; final boolean vector;
+        ImageRef(int offset,String base,String raw,boolean vector){this.offset=offset;this.base=base;this.raw=raw;this.vector=vector;}
+        ImageRef at(int position,String directory){return new ImageRef(position,directory,raw,vector);}
+    }
+    private static void traceImage(org.jsoup.nodes.Element e,int offset,List<ImageRef> trace){
+        if(trace==null||trace.size()>=10000)return;
+        String tag=e.normalName(),raw="";boolean vector=false;
+        if(tag.equals("svg")){if(!e.select("image").isEmpty())return;raw=e.clone().attr("xmlns","http://www.w3.org/2000/svg").outerHtml();vector=true;}
+        else if(tag.equals("img")||tag.equals("image")||tag.equals("object")&&e.attr("type").startsWith("image/")){
+            raw=tag.equals("image")?e.attr("href"):tag.equals("object")?e.attr("data"):e.attr("src");
+            if(raw.isEmpty()&&tag.equals("image"))raw=e.attr("xlink:href");
+            if(raw.isEmpty()&&tag.equals("img"))raw=e.attr("data-src");
+        }
+        if(!raw.trim().isEmpty())trace.add(new ImageRef(offset,"",vector?raw:raw.trim(),vector));
+    }
+    private static void appendTrace(List<ImageRef> destination,List<ImageRef> source,int offset,int length,String base){
+        if(destination==null||source==null)return;
+        for(ImageRef ref:source){if(destination.size()>=10000)break;destination.add(ref.at(offset+Math.max(0,Math.min(length,ref.offset)),base));}
+    }
     static byte[] readAll(InputStream in) throws IOException {
         ByteArrayOutputStream out = new ByteArrayOutputStream();
         byte[] buf = new byte[8192];
@@ -93,7 +114,7 @@ public class BookLoader {
         while(n++<count)out.append('\n');
     }
     private static void render(org.jsoup.nodes.Node node,StringBuilder out,Map<String,Integer> anchors,
-            ArrayList<BookChapterIndex.Chapter> headings){
+            ArrayList<BookChapterIndex.Chapter> headings,List<ImageRef> images){
         if(node instanceof org.jsoup.nodes.TextNode){
             String v=((org.jsoup.nodes.TextNode)node).getWholeText();
             for(org.jsoup.nodes.Node parent=node.parent();parent!=null;parent=parent.parent())if(parent instanceof org.jsoup.nodes.Element&&((org.jsoup.nodes.Element)parent).normalName().equals("pre")){out.append(v.replace("\r\n","\n").replace('\r','\n'));return;}
@@ -111,19 +132,22 @@ public class BookLoader {
         boolean heading=tag.matches("h[1-6]"),block=heading||tag.matches("p|div|section|article|main|blockquote|li|ul|ol|dl|dt|dd|pre|figure|figcaption|table|tr|header|footer|aside|address");
         if(block)line(out,2);
         int start=out.length();
+        traceImage(e,start,images);
         if(!e.id().isEmpty())anchors.putIfAbsent(e.id(),start);
         if(tag.equals("a")&&e.hasAttr("name"))anchors.putIfAbsent(e.attr("name"),start);
         if(tag.equals("br")){line(out,1);return;}
         if(heading&&!e.text().trim().isEmpty())headings.add(new BookChapterIndex.Chapter(e.text(),start,0,Integer.parseInt(tag.substring(1))-1));
-        for(org.jsoup.nodes.Node child:e.childNodes())render(child,out,anchors,headings);
+        for(org.jsoup.nodes.Node child:e.childNodes())render(child,out,anchors,headings,images);
         if(tag.equals("td")||tag.equals("th")){if(out.length()>0&&out.charAt(out.length()-1)!=' ')out.append(' ');}
         if(block)line(out,2);
     }
-    private static HtmlReading readHtml(org.jsoup.nodes.Element body){
+    private static HtmlReading readHtml(org.jsoup.nodes.Element body,List<ImageRef> images){
         StringBuilder out=new StringBuilder();Map<String,Integer> anchors=new HashMap<>();
         ArrayList<BookChapterIndex.Chapter> headings=new ArrayList<>();
-        render(body,out,anchors,headings);
+        render(body,out,anchors,headings,images);
+        int leading=0;while(leading<out.length()&&out.charAt(leading)<=' ')leading++;
         String text=out.toString().trim();
+        if(images!=null)for(int i=0;i<images.size();i++){ImageRef ref=images.get(i);images.set(i,ref.at(Math.max(0,Math.min(text.length(),ref.offset-leading)),ref.base));}
         for(Map.Entry<String,Integer> a:anchors.entrySet())a.setValue(nextText(text,a.getValue()));
         return new HtmlReading(text,anchors,headings);
     }
@@ -132,13 +156,14 @@ public class BookLoader {
         while(i<text.length()&&Character.isWhitespace(text.charAt(i)))i++;
         return i;
     }
-    static String htmlToText(String s){return readHtml(readingBody(s)).text;}
-    static Book htmlBook(String markup,String fallback){
+    static String htmlToText(String s){return readHtml(readingBody(s),null).text;}
+    static Book htmlBook(String markup,String fallback){return htmlBook(markup,fallback,null);}
+    static Book htmlBook(String markup,String fallback,List<ImageRef> images){
         org.jsoup.nodes.Document original=Jsoup.parse(markup);
-        if(!original.select("section.ranobe-chapter[data-chapter-title],section.ranobe-chapter[data-chapter-key],section.ranobe-chapter[data-volume][data-number][data-branch]").isEmpty())return ranobeHtml(markup,fallback);
+        if(!original.select("section.ranobe-chapter[data-chapter-title],section.ranobe-chapter[data-chapter-key],section.ranobe-chapter[data-volume][data-number][data-branch]").isEmpty())return ranobeHtml(markup,fallback,images);
         if(!original.select("section[data-chapter]").isEmpty()&&original.title().matches("(?s).*( — оригинал| — русский машинный перевод)$"))
-            return ranobeHtml(markup,fallback);
-        HtmlReading r=readHtml(readingBody(markup));
+            return ranobeHtml(markup,fallback,images);
+        HtmlReading r=readHtml(readingBody(markup),images);
         String label=original.selectFirst("meta[name=prochitalka-web]")!=null&&!original.title().trim().isEmpty()?original.title().trim():fallback;
         org.jsoup.nodes.Element translationMarker=original.selectFirst("meta[name=prochitalka-web][content=translation]");org.jsoup.nodes.Element authorMeta=translationMarker==null?null:original.selectFirst("meta[name=author]");
         return new Book(label,authorMeta==null?"":authorMeta.attr("content"),r.text,BookChapterIndex.build(r.headings,r.text.length()));
@@ -231,7 +256,8 @@ public class BookLoader {
     }
 
     /** Chapter markers emitted by RanobeLibStorage become real ReaderActivity TOC entries. */
-    static Book ranobeHtml(String markup,String fallback){
+    static Book ranobeHtml(String markup,String fallback){return ranobeHtml(markup,fallback,null);}
+    static Book ranobeHtml(String markup,String fallback,List<ImageRef> images){
         org.jsoup.nodes.Document doc=Jsoup.parse(markup);
         String title=doc.title().trim();if(title.isEmpty())title=fallback;
         org.jsoup.nodes.Element authorMeta=doc.selectFirst("meta[name=author]");
@@ -256,7 +282,9 @@ public class BookLoader {
                 org.jsoup.nodes.Element h=section.selectFirst("h1,h2,h3,h4,h5,h6");
                 name=h==null?"Раздел "+(markers.size()+1):h.text();
             }
-            HtmlReading r=readHtml(section);String part=r.text;
+            List<ImageRef> local=images==null?null:new ArrayList<>();
+            HtmlReading r=readHtml(section,local);String part=r.text;
+            appendTrace(images,local,raw.length(),part.length(),"");
             if(part.isEmpty())continue;
             int begin=raw.length();markers.add(new BookChapterIndex.Chapter(name,begin,0,0));
             raw.append(part).append("\n\n");
@@ -273,7 +301,7 @@ public class BookLoader {
         return n.getLocalName()!=null?n.getLocalName():n.getNodeName();
     }
     /** The same recursive text formatting as xmlText(), with structural offsets. */
-    private static void fb2Write(Node node,StringBuilder out,List<ChapterStart> starts,int level){
+    private static void fb2Write(Node node,StringBuilder out,List<ChapterStart> starts,int level,List<ImageRef> images){
         if(node.getNodeType()==Node.TEXT_NODE||node.getNodeType()==Node.CDATA_SECTION_NODE){out.append(node.getNodeValue());return;}
         if(node.getNodeType()!=Node.ELEMENT_NODE)return;
         Element e=(Element)node;
@@ -293,15 +321,20 @@ public class BookLoader {
         }
         boolean separate=name.equals("p")||name.equals("title")||name.equals("subtitle")||name.equals("v")||name.equals("stanza")||name.equals("epigraph")||name.equals("empty-line");
         if(separate)out.append('\n');
+        if(images!=null&&images.size()<10000&&name.equals("image")){
+            String href=e.getAttributeNS("http://www.w3.org/1999/xlink","href");if(href.isEmpty())href=e.getAttribute("href");
+            if(!href.isEmpty())images.add(new ImageRef(out.length(),"",href,false));
+        }
         for(Node child=node.getFirstChild();child!=null;child=child.getNextSibling())
-            fb2Write(child,out,starts,level);
+            fb2Write(child,out,starts,level,images);
         if(separate)out.append('\n');
     }
-    static Book fb2Book(String title,String author,Document doc){
+    static Book fb2Book(String title,String author,Document doc){return fb2Book(title,author,doc,null);}
+    static Book fb2Book(String title,String author,Document doc,List<ImageRef> images){
         StringBuilder raw=new StringBuilder();
         ArrayList<ChapterStart> starts=new ArrayList<>();
         NodeList bodies=doc.getElementsByTagNameNS("*","body");
-        for(int i=0;i<bodies.getLength();i++){if(i>0)raw.append("\n\n");fb2Write(bodies.item(i),raw,starts,0);}
+        for(int i=0;i<bodies.getLength();i++){if(i>0)raw.append("\n\n");fb2Write(bodies.item(i),raw,starts,0,images);}
         String normalized=raw.toString().replaceAll("\\n{3,}","\\n\\n");
         int leading=0;while(leading<normalized.length()&&normalized.charAt(leading)<=' ')leading++;
         String text=normalized.trim();
@@ -316,6 +349,7 @@ public class BookLoader {
             }else{newlines=0;count++;}
             normalizedPrefix[i+1]=count;
         }
+        if(images!=null)for(int i=0;i<images.size();i++){ImageRef ref=images.get(i);images.set(i,ref.at(Math.max(0,Math.min(text.length(),normalizedPrefix[ref.offset]-leading)),ref.base));}
         ArrayList<BookChapterIndex.Chapter> chapters=new ArrayList<>();
         for(ChapterStart start:starts){
             int pos=normalizedPrefix[start.rawOffset]-leading;
@@ -403,6 +437,10 @@ public class BookLoader {
             }
         }
 
+        return epub(files,filename,null);
+    }
+    /** Same text/spine order for gallery anchoring, with a lazy bounded ZIP map. */
+    static Book epub(Map<String,byte[]> files,String filename,List<ImageRef> images)throws Exception{
         String opfPath = null;
         byte[] container = files.get("META-INF/container.xml");
         if (container != null) {
@@ -444,6 +482,9 @@ public class BookLoader {
             String href = idToHref.get(e.getAttribute("idref"));
             if (href == null||"application/x-dtbncx+xml".equals(idToMedia.get(e.getAttribute("idref")))) continue;
             String target = path(opfBase, href.split("#")[0]);
+            String media=idToMedia.get(e.getAttribute("idref"));
+            boolean directImage=media!=null&&media.startsWith("image/");
+            if(images!=null&&directImage&&images.size()<10000)images.add(new ImageRef(text.length(),opfBase,href,false));
             byte[] page = files.get(target);
             if (page != null) {
                 String html=decode(page);
@@ -458,21 +499,21 @@ public class BookLoader {
                     org.jsoup.nodes.Element probe=readable.clone();probe.select("h1,h2,h3,h4,h5,h6,a").remove();
                     if(probe.text().trim().isEmpty())continue;
                 }
-                HtmlReading pageText=readHtml(readable);String plain=pageText.text;
+                List<ImageRef> local=images==null?null:new ArrayList<>();
+                HtmlReading pageText=readHtml(readable,local);String plain=pageText.text;
+                if(!directImage)appendTrace(images,local,text.length(),plain.length(),base(target));
                 if(plain.isEmpty())continue;
                 int offset=text.length();
-                spineStart.put(target,offset);
-                spinePages.put(target,pageText);
                 text.append(plain).append("\n\n");
-                String heading="";
-                org.jsoup.nodes.Element h=readable.selectFirst("h1,h2,h3,h4,h5,h6");
-                if(h!=null)heading=h.text().trim();
-                if(heading.isEmpty())heading="Раздел "+(spineFallback.size()+1);
-                if(!plain.isEmpty())spineFallback.add(new BookChapterIndex.Chapter(heading,offset,0,1));
+                if(images==null){spineStart.put(target,offset);spinePages.put(target,pageText);
+                    String heading="";org.jsoup.nodes.Element h=readable.selectFirst("h1,h2,h3,h4,h5,h6");
+                    if(h!=null)heading=h.text().trim();if(heading.isEmpty())heading="Раздел "+(spineFallback.size()+1);
+                    spineFallback.add(new BookChapterIndex.Chapter(heading,offset,0,1));}
             }
         }
-        if (text.length() == 0) throw new IOException("В EPUB не найден читаемый текст");
+        if (text.length() == 0&&images==null) throw new IOException("В EPUB не найден читаемый текст");
         String complete=text.toString().trim();
+        if(images!=null){for(int i=0;i<images.size();i++){ImageRef ref=images.get(i);images.set(i,ref.at(Math.min(complete.length(),ref.offset),ref.base));}return new Book(title,author,complete);}
         ArrayList<BookChapterIndex.Chapter> chapters=new ArrayList<>();
         for(TocLink link:epubToc(files,idToHref,idToMedia,opfBase)){
             String relative=link.href.split("#",-1)[0];

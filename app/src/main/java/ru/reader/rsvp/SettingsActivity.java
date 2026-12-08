@@ -503,7 +503,7 @@ public class SettingsActivity extends NavigationActivity {
         android.widget.Switch fullscreenToggle=new android.widget.Switch(this);
         fullscreenToggle.setChecked(prefs.getBoolean(ReaderFullscreen.ENABLED,false));
         fullscreenToggle.setOnCheckedChangeListener((button,enabled)->prefs.edit().putBoolean(ReaderFullscreen.ENABLED,enabled).apply());
-        audioCard(R.drawable.ic_reader_fullscreen,"Полноэкранный режим","Вся площадь экрана. Чтение: касание центра или верхней зоны. Курсор и Скорочтение: свайп вниз скрывает панели, вверх показывает.",fullscreenToggle,null);
+        audioCard(R.drawable.ic_reader_fullscreen,"Полноэкранный режим","Вся площадь экрана. Чтение: касание центра или верхней зоны. Курсор и Скорочтение: свайп пальцем снизу вверх скрывает панели, сверху вниз показывает.",fullscreenToggle,null);
         View pageEffect=new ColorPickerUi(this,cardColor()).textSelector("Эффект перелистывания",
             new String[]{"Сдвиг","Раскрытие","Загиб страницы"},
             ReaderPageMath.effect(prefs.getInt(ReaderPageMath.EFFECT,ReaderPageMath.REVEAL)),

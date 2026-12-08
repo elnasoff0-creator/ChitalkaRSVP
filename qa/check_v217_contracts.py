@@ -16,5 +16,5 @@ assert 'ReaderFontLibrary.appearanceKey' in read('ReaderActivity') and 'ReaderFo
 assert main.count('=resumeTitle(')==3 and main.count('resumeProgress(')==4 and 'text(title,15,true)' in main and 'v.setLines(2)' in main and 'TextUtils.TruncateAt.END' in main and 'Поз.' not in main
 assert main.count('.replace("Страница ","Стр. ").replace("Стр ","Стр. ")')==2
 ET.parse(root/'app/src/main/res/drawable/ic_reading_font_weight.xml')
-assert "versionCode 22500; versionName '1.11.225-beta'" in (root/'app/build.gradle').read_text()
+assert "versionCode 22600; versionName '1.11.226-beta'" in (root/'app/build.gradle').read_text()
 print('PASS: 217 regression / 218 default routing, chapter download route, raw/in-memory PCM lifecycle, long URL, typography, MainActivity templates, icon (static contracts; device validation pending)')

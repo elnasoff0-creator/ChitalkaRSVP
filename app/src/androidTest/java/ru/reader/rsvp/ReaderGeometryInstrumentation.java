@@ -20,7 +20,7 @@ public final class ReaderGeometryInstrumentation extends Instrumentation {
         Bundle result=new Bundle();
         try{
             runOnMainSync(()->exercise(getTargetContext()));
-            result.putString("stream","\nPASS: real Android Layout line baselines, offsets, visual gaps, inverse mapping and removal\n");
+            result.putString("stream","\nPASS: real Android Layout line baselines, offsets, visual gaps, inverse mapping, removal and illustration block measurement\n");
             finish(Activity.RESULT_OK,result);
         }catch(Throwable failure){
             result.putString("stream","\nFAIL: "+android.util.Log.getStackTraceString(failure)+"\n");
@@ -37,6 +37,14 @@ public final class ReaderGeometryInstrumentation extends Instrumentation {
         int[] values=new int[layout.getLineCount()*4];for(int i=0;i<layout.getLineCount();i++){values[4*i]=layout.getLineStart(i);values[4*i+1]=layout.getLineEnd(i);values[4*i+2]=layout.getLineBaseline(i);values[4*i+3]=layout.getLineBottom(i);}return values;
     }
     private static void exercise(Context context){
+        try(ReaderInlineImageView.Loader loader=new ReaderInlineImageView.Loader()){
+            ReaderBookImages.Image picture=new ReaderBookImages.Image(new java.io.File(context.getCacheDir(),"geometry-only.png"),"Test",false,300,600);
+            int[] cap={360};ReaderInlineImageView image=new ReaderInlineImageView(context,picture,loader,()->cap[0],()->{});
+            int width=520;int spec=View.MeasureSpec.makeMeasureSpec(width,View.MeasureSpec.EXACTLY);
+            int free=View.MeasureSpec.makeMeasureSpec(0,View.MeasureSpec.UNSPECIFIED);
+            image.measure(spec,free);check(image.getMeasuredHeight()<=cap[0],"image fits normal page");
+            cap[0]=760;image.requestLayout();image.measure(spec,free);check(image.getMeasuredHeight()>360&&image.getMeasuredHeight()<=760,"fullscreen height remeasures image");
+        }
         String body="Arthur did not like sitting astride instructor Athena’s orange dragon, Brooks. The dragon was large with a thick neck and particularly powerful wings.\n\nHe took another look at the mysterious card. The sky was bright and the sea was calm.";
         for(int width:new int[]{360,520,760})for(float size:new float[]{20f,32f,48f})for(int spacing:new int[]{80,100,160}){
             ReaderMarginMarksTextView text=new ReaderMarginMarksTextView(context);

@@ -12,7 +12,7 @@ final class ReaderFullscreen {
     /** dy is the finger displacement, not the RecyclerView scroll offset. */
     static int verticalSwipe(float dx,float dy,int threshold){
         if(Math.abs(dy)<Math.max(1,threshold)||Math.abs(dy)<Math.abs(dx)*1.25f)return NO_SWIPE;
-        return dy<0?SHOW_PANELS:HIDE_PANELS;
+        return dy<0?HIDE_PANELS:SHOW_PANELS;
     }
     static boolean tapZone(int mode,boolean choosingWord,float x,float y,int width,int height,int upperStart,int topLimit){
         if(mode!=0||width<=0||height<=0||x<0||y<0||x>=width||y>=height)return false;

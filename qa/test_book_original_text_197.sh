@@ -40,7 +40,7 @@ JAVA
 package org.jsoup.nodes; public class TextNode extends Node{public String getWholeText(){return "";}}
 JAVA
   cat > "$work/org/jsoup/nodes/Element.java" <<'JAVA'
-package org.jsoup.nodes; public class Element extends Node {public org.jsoup.select.Elements select(String s){return new org.jsoup.select.Elements();}public Element selectFirst(String s){return null;}public String attr(String s){return "";}public boolean hasAttr(String s){return false;}public String normalName(){return "";}public String id(){return "";}public String text(){return "";}public Element parent(){return null;}public Element clone(){return this;}public int childrenSize(){return 0;}public Element child(int n){return null;}}
+package org.jsoup.nodes; public class Element extends Node {public org.jsoup.select.Elements select(String s){return new org.jsoup.select.Elements();}public Element selectFirst(String s){return null;}public String attr(String s){return "";}public boolean hasAttr(String s){return false;}public String normalName(){return "";}public String id(){return "";}public String text(){return "";}public Element parent(){return null;}public Element clone(){return this;}public Element attr(String n,String v){return this;}public String outerHtml(){return "";}public int childrenSize(){return 0;}public Element child(int n){return null;}}
 JAVA
   cat > "$work/org/jsoup/nodes/Document.java" <<'JAVA'
 package org.jsoup.nodes; public class Document extends Element{public Element body(){return null;}public String title(){return "";}}

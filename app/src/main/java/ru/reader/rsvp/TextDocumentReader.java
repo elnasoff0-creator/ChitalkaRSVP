@@ -16,6 +16,7 @@ final class TextDocumentReader {
     static final class Result {
         String title="",author="",text="";
         final ArrayList<BookChapterIndex.Chapter> headings=new ArrayList<>();
+        final Map<Integer,Integer> imageOffsets=new HashMap<>();
     }
     private static void interrupted() throws IOException {if(Thread.currentThread().isInterrupted())throw new InterruptedIOException("Импорт отменён");}
     private static final class Limited extends FilterInputStream {
@@ -55,6 +56,7 @@ final class TextDocumentReader {
     private static final class Content extends DefaultHandler {
         final boolean docx;final Result result;final Map<String,Integer> styles;final StringBuilder out=new StringBuilder();
         int paragraph=-1,heading=-1,depth=0,body=-1,skip=-1,wordText=0,listDepth=0,styleDepth=-1;String styleId="",styleName="";int styleLevel=-1;
+        int imageOrdinal, drawingDepth=-1;
         boolean list=false;String meta="";StringBuilder metadata=new StringBuilder();final boolean metaOnly,styleOnly;boolean hasBody;
         Content(boolean docx,Result r,Map<String,Integer> styles,boolean meta,boolean style){this.docx=docx;result=r;this.styles=styles;metaOnly=meta;styleOnly=style;}
         void append(String s)throws SAXException{if((long)out.length()+s.length()>MAX_TEXT)throw new SAXException("Документ слишком большой");out.append(s);}
@@ -65,10 +67,14 @@ final class TextDocumentReader {
             if(++depth>256)throw new SAXException("Слишком глубокий XML");if(Thread.currentThread().isInterrupted())throw new SAXException("Импорт отменён");
             if(metaOnly){if(DC.equals(ns)&&(local.equals("title")||local.equals("creator"))){meta=local;metadata.setLength(0);}return;}
             if(styleOnly){if(word(ns)&&local.equals("style")){styleDepth=depth;styleId=attr(a,ns,"styleId");styleName="";styleLevel=-1;}else if(styleDepth>0&&word(ns)){if(local.equals("name"))styleName=attr(a,ns,"val");if(local.equals("outlineLvl"))styleLevel=number(attr(a,ns,"val"),-1);}return;}
+            // The same element ordinal used by the resource scanner, including excluded nodes.
+            boolean picture=docx?(local.equals("blip")||local.equals("imagedata")):
+                local.equals("image")&&ns.equals("urn:oasis:names:tc:opendocument:xmlns:drawing:1.0");
+            if(picture){int ordinal=imageOrdinal++;if(body>=0&&(skip<0||drawingDepth==skip)&&result.imageOffsets.size()<10000)result.imageOffsets.put(ordinal,out.length());}
             if(skip>=0)return;
             if(docx&&word(ns)){
                 if(local.equals("body")){body=depth;hasBody=true;return;}if(body<0)return;
-                if(local.equals("del")||local.equals("instrText")||local.equals("drawing")||local.equals("pict")||local.equals("txbxContent")){skip=depth;return;}
+                if(local.equals("del")||local.equals("instrText")||local.equals("drawing")||local.equals("pict")||local.equals("txbxContent")){skip=depth;if(local.equals("drawing")||local.equals("pict"))drawingDepth=depth;return;}
                 if(local.equals("p")){if(paragraph>=0)finish();begin(-1);}else if(local.equals("pStyle")){String id=attr(a,ns,"val");heading=styles.containsKey(id)?styles.get(id):headingLevel(id);}
                 else if(local.equals("outlineLvl"))heading=number(attr(a,ns,"val"),-1);
                 else if(local.equals("numPr")){list=true;}
@@ -93,7 +99,7 @@ final class TextDocumentReader {
             try{
                 if(metaOnly){if(DC.equals(ns)&&local.equals(meta)){if(meta.equals("title"))result.title=metadata.toString().trim();else if(meta.equals("creator"))result.author=metadata.toString().trim();meta="";}return;}
                 if(styleOnly){if(depth==styleDepth){int v=styleLevel>=0?styleLevel:headingLevel(styleName.isEmpty()?styleId:styleName);if(v>=0&&!styleId.isEmpty())styles.put(styleId,v);styleDepth=-1;}return;}
-                if(skip>=0){if(skip==depth)skip=-1;return;}
+                if(skip>=0){if(skip==depth){skip=-1;drawingDepth=-1;}return;}
                 if(docx&&word(ns)){if(local.equals("t"))wordText=Math.max(0,wordText-1);if(local.equals("p"))finish();}
                 if(!docx&&O.equals(ns)){if(local.equals("p")||local.equals("h"))finish();if(local.equals("list-item"))listDepth=Math.max(0,listDepth-1);}
                 if(body==depth)body=-1;
@@ -110,6 +116,9 @@ final class TextDocumentReader {
         for(String feature:new String[]{"http://xml.org/sax/features/external-general-entities","http://xml.org/sax/features/external-parameter-entities","http://apache.org/xml/features/nonvalidating/load-external-dtd"})try{reader.setFeature(feature,false);}catch(SAXException ignored){}
         reader.setProperty("http://xml.org/sax/properties/lexical-handler",new org.xml.sax.ext.DefaultHandler2(){@Override public void startDTD(String n,String p,String s)throws SAXException{throw new SAXException("DTD запрещён");}});
         reader.setEntityResolver((p,s)->{throw new SAXException("Внешние XML-сущности запрещены");});reader.setContentHandler(handler);reader.setErrorHandler(handler);reader.parse(new InputSource(in));
+    }
+    static Result officeImagePositions(byte[] content,boolean docx)throws Exception{
+        Result result=new Result();parse(new ByteArrayInputStream(content),new Content(docx,result,new HashMap<>(),false,false));return result;
     }
     static Result office(InputStream input,String fallback,boolean docx)throws Exception{
         Result result=new Result();Map<String,Integer> styles=new HashMap<>();byte[] content=null,metadata=null,style=null;long total=0;int count=0;

@@ -51,6 +51,7 @@ final class ReaderPageList extends RecyclerView {
     private VelocityTracker velocity;
     boolean previewing(){return previewing;}
     boolean gestureActive(){return captured||gestureSettling;}
+    boolean touchActive(){return tracking||gestureActive();}
     void appearance(int color,int selectedEffect){paperColor=color;effect=ReaderPageMath.effect(selectedEffect);}
     private boolean animatePages(){return animation&&(Build.VERSION.SDK_INT<26||ValueAnimator.areAnimatorsEnabled());}
     private ValueAnimator animator;
@@ -75,7 +76,10 @@ final class ReaderPageList extends RecyclerView {
         int t=pages&&!fullscreen?ReaderPageMath.inset(topInset,getHeight()):0;
         int b=pages&&!fullscreen?ReaderPageMath.inset(bottomInset,getHeight()):0;
         if(getPaddingTop()!=t||getPaddingBottom()!=b)setPadding(0,t,0,b);
+        for(int i=0;i<getChildCount();i++)resizeIllustrations(getChildAt(i));
     }
+    private void resizeIllustrations(View view){if(view instanceof ReaderInlineImageView)view.requestLayout();else if(view instanceof ViewGroup){ViewGroup group=(ViewGroup)view;for(int i=0;i<group.getChildCount();i++)resizeIllustrations(group.getChildAt(i));}}
+    int illustrationHeight(){int height=getHeight();if(height<=0)height=getResources().getDisplayMetrics().heightPixels;return Math.max(1,height-getPaddingTop()-getPaddingBottom());}
     @Override protected void onSizeChanged(int w,int h,int oldw,int oldh){
         super.onSizeChanged(w,h,oldw,oldh);
         if(w!=oldw||h!=oldh){resetPages();updateInsets();}
@@ -96,7 +100,9 @@ final class ReaderPageList extends RecyclerView {
     private interface LineVisitor {void visit(int top,int bottom);}
     private void scanLines(View view,LineVisitor visitor){
         if(view.getVisibility()!=View.VISIBLE)return;
-        if(view instanceof ReaderMarginMarksTextView){
+        if(view instanceof ReaderInlineImageView){
+            Rect bounds=new Rect(0,0,view.getWidth(),view.getHeight());offsetDescendantRectToMyCoords(view,bounds);visitor.visit(bounds.top,bounds.bottom);
+        }else if(view instanceof ReaderMarginMarksTextView){
             ReaderMarginMarksTextView text=(ReaderMarginMarksTextView)view;
             Layout layout=text.getLayout();if(layout==null||text.getWidth()==0)return;
             Rect bounds=new Rect(0,0,text.getWidth(),text.getHeight());offsetDescendantRectToMyCoords(text,bounds);

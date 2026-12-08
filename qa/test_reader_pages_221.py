@@ -7,7 +7,7 @@ root=Path(__file__).resolve().parents[1];j=root/'app/src/main/java/ru/reader/rsv
 files={
 'android/content/Context.java':'package android.content; public class Context {public android.content.res.Resources getResources(){return new android.content.res.Resources();}}',
 'android/content/res/Resources.java':'package android.content.res; public class Resources{public android.util.DisplayMetrics getDisplayMetrics(){return new android.util.DisplayMetrics();}}',
-'android/util/DisplayMetrics.java':'package android.util; public class DisplayMetrics{public float density=1;}',
+'android/util/DisplayMetrics.java':'package android.util; public class DisplayMetrics{public float density=1;public int heightPixels=600;}',
 'android/os/Build.java':'package android.os; public class Build{public static class VERSION{public static final int SDK_INT=35;}}',
 'android/os/Bundle.java':'package android.os; public class Bundle{}',
 'android/graphics/Rect.java':'''package android.graphics;public class Rect{public int left,top,right,bottom;public Rect(int a,int b,int c,int d){left=a;top=b;right=c;bottom=d;}public boolean contains(int x,int y){return x>=left&&x<right&&y>=top&&y<bottom;}}''',
@@ -23,7 +23,7 @@ files={
 'android/graphics/Canvas.java':'''package android.graphics;public class Canvas{public Canvas(){}public Canvas(Bitmap b){}public void drawColor(int c){}public void scale(float x,float y){}public void drawBitmap(Bitmap b,Rect src,RectF dst,Paint p){}public void drawRect(float a,float b,float c,float d,Paint p){}public void drawPath(Path p,Paint paint){}public boolean clipRect(float a,float b,float c,float d){bottom=(int)d;return true;}public int bottom;public float translation;public int save(){return 1;}public boolean clipRect(int a,int b,int c,int d){bottom=d;return true;}public void translate(float x,float y){translation=x;}public void restoreToCount(int n){}}''',
 'android/animation/ValueAnimator.java':'''package android.animation;public class ValueAnimator extends Animator{public static int starts;AnimatorListenerAdapter listener;public void addListener(AnimatorListenerAdapter a){listener=a;}public static boolean enabled=true;float v;Update u;interface Dummy{}public interface Update{void onAnimationUpdate(ValueAnimator a);}public static boolean areAnimatorsEnabled(){return enabled;}public static ValueAnimator ofFloat(float... v){ValueAnimator a=new ValueAnimator();a.v=v[0];return a;}public void setDuration(long n){}public void addUpdateListener(Update u){this.u=u;}public Object getAnimatedValue(){return v;}public void start(){starts++;if(u!=null)u.onAnimationUpdate(this);if(listener!=null)listener.onAnimationEnd(this);}public void cancel(){if(listener!=null)listener.onAnimationEnd(this);}}''',
 'android/text/Layout.java':'''package android.text;public class Layout{public int getLineCount(){return 100;}public int getLineTop(int i){return i*35;}public int getLineBottom(int i){return (i+1)*35;}}''',
-'android/view/View.java':'''package android.view;import android.content.*;public class View{public static final int VISIBLE=0;public int w=400,h=600,x,y;public Object tag;public boolean clickable,longClickable;public boolean isClickable(){return clickable;}public boolean isLongClickable(){return longClickable;}Context c;public View(Context c){this.c=c;}public android.content.res.Resources getResources(){return c.getResources();}public int getWidth(){return w;}public int getHeight(){return h;}public int getVisibility(){return VISIBLE;}public Object getTag(){return tag;}public void invalidate(){}protected void onSizeChanged(int w,int h,int ow,int oh){}protected void onDetachedFromWindow(){}public boolean dispatchTouchEvent(MotionEvent e){return true;}public boolean onKeyDown(int key,KeyEvent e){return false;}public boolean performAccessibilityAction(int a,android.os.Bundle b){return false;}}''',
+'android/view/View.java':'''package android.view;import android.content.*;public class View{public static final int VISIBLE=0;public int w=400,h=600,x,y;public Object tag;public boolean clickable,longClickable;public boolean isClickable(){return clickable;}public boolean isLongClickable(){return longClickable;}Context c;public View(Context c){this.c=c;}public android.content.res.Resources getResources(){return c.getResources();}public int getWidth(){return w;}public int getHeight(){return h;}public int getVisibility(){return VISIBLE;}public Object getTag(){return tag;}public void invalidate(){}public void requestLayout(){}protected void onSizeChanged(int w,int h,int ow,int oh){}protected void onDetachedFromWindow(){}public boolean dispatchTouchEvent(MotionEvent e){return true;}public boolean onKeyDown(int key,KeyEvent e){return false;}public boolean performAccessibilityAction(int a,android.os.Bundle b){return false;}}''',
 'android/view/ViewGroup.java':'''package android.view;import android.content.*;import android.graphics.*;import java.util.*;public class ViewGroup extends View{public List<View> children=new ArrayList<>();public ViewGroup(Context c){super(c);}public int getChildCount(){return children.size();}public View getChildAt(int i){return children.get(i);}public void offsetDescendantRectToMyCoords(View v,Rect r){r.left+=v.x;r.right+=v.x;r.top+=v.y;r.bottom+=v.y;}protected void dispatchDraw(Canvas c){} }''',
 'android/view/ViewConfiguration.java':'package android.view;public class ViewConfiguration{public static ViewConfiguration get(android.content.Context c){return new ViewConfiguration();}public int getScaledTouchSlop(){return 8;}public static int getLongPressTimeout(){return 500;}}',
 'android/view/MotionEvent.java':'''package android.view;public class MotionEvent{public static final int ACTION_DOWN=0,ACTION_UP=1,ACTION_MOVE=2,ACTION_CANCEL=3,ACTION_POINTER_DOWN=5,ACTION_POINTER_UP=6;int action;float x,y;public long elapsed=100;public long getDownTime(){return 0;}public long getEventTime(){return elapsed;}public MotionEvent(int a,float x,float y){action=a;this.x=x;this.y=y;}public static MotionEvent obtain(MotionEvent e){return new MotionEvent(e.action,e.x,e.y);}public void setAction(int a){action=a;}public int getActionMasked(){return action;}public float getX(){return x;}public float getY(){return y;}public float getX(int i){return x;}public float getY(int i){return y;}public int getPointerId(int i){return 0;}public int findPointerIndex(int id){return id==0?0:-1;}public void recycle(){}}''',
@@ -31,6 +31,7 @@ files={
 'android/view/accessibility/AccessibilityNodeInfo.java':'package android.view.accessibility;public class AccessibilityNodeInfo{public static final int ACTION_SCROLL_FORWARD=4096,ACTION_SCROLL_BACKWARD=8192;}',
 'androidx/recyclerview/widget/RecyclerView.java':'''package androidx.recyclerview.widget;import android.view.*;import android.content.*;public class RecyclerView extends ViewGroup{public int offset,limit=3000,pt,pb,cancels,downs,ups;public boolean computing;public RecyclerView(Context c){super(c);}public void setClipToPadding(boolean b){}public int getPaddingTop(){return pt;}public int getPaddingBottom(){return pb;}public void setPadding(int l,int t,int r,int b){int d=t-pt;pt=t;pb=b;for(View v:children)v.y+=d;}public void stopScroll(){}public boolean canScrollVertically(int dir){return dir>0?offset<limit:offset>0;}public boolean isComputingLayout(){return computing;}public void scrollBy(int x,int y){int next=Math.max(0,Math.min(limit,offset+y)),d=next-offset;offset=next;for(View v:children)v.y-=d;onScrolled(x,d);}public void onScrolled(int x,int y){}@Override public boolean dispatchTouchEvent(MotionEvent e){switch(e.getActionMasked()){case 0:downs++;break;case 1:ups++;break;case 3:cancels++;break;}return true;}}''',
 'ru/reader/rsvp/ReaderMarginMarksTextView.java':'''package ru.reader.rsvp;import android.content.*;import android.text.*;class ReaderMarginMarksTextView extends android.view.View{ReaderMarginMarksTextView(Context c){super(c);h=3500;}Layout getLayout(){return new Layout();}int getTotalPaddingTop(){return 0;}int getScrollY(){return 0;}}''',
+'ru/reader/rsvp/ReaderInlineImageView.java':'package ru.reader.rsvp;class ReaderInlineImageView extends android.view.View{ReaderInlineImageView(android.content.Context c){super(c);}public void requestLayout(){}}',
 'ru/reader/rsvp/ReaderInlineFrame.java':'package ru.reader.rsvp;class ReaderInlineFrame{static int shift(ReaderMarginMarksTextView v,int line){return 0;}}',
 'ru/reader/rsvp/PagesTest.java':'''package ru.reader.rsvp;import android.content.*;import android.graphics.*;import android.view.*;import android.animation.*;
 public class PagesTest{
@@ -88,9 +89,9 @@ public class PagesTest{
   list.scrollBy(0,-9999);list.configure(true,true);host.vertical=true;text.clickable=true;
   int chrome=host.chromeCalls,before=host.before,offset=list.offset,upCount=list.ups,cancelCount=list.cancels;
   int anims=ValueAnimator.starts;
-  swipe(list,200,350,200,150);yes(host.chromeCalls==++chrome&&host.shown,"up shows both panels");
-  swipe(list,200,150,200,350);yes(host.chromeCalls==++chrome&&!host.shown,"down hides both panels");
-  swipe(list,200,150,210,350);yes(host.chromeCalls==++chrome&&!host.shown,"same direction does not toggle");
+  swipe(list,200,350,200,150);yes(host.chromeCalls==++chrome&&!host.shown,"bottom-to-top hides both panels");
+  swipe(list,200,150,200,350);yes(host.chromeCalls==++chrome&&host.shown,"top-to-bottom shows both panels");
+  swipe(list,200,150,210,350);yes(host.chromeCalls==++chrome&&host.shown,"same direction does not toggle");
   yes(list.offset==offset&&host.before==before&&list.ups==upCount&&list.cancels==cancelCount+3,"chrome swipes cancel text touch without page turn");
   yes(ValueAnimator.starts==anims&&list.getPaddingTop()==0&&list.getPaddingBottom()==0,"no page animation or reflow");
   // Tap including the former top hot zone reaches the word view.
@@ -98,7 +99,7 @@ public class PagesTest{
   event(list,0,200,300);event(list,1,200,300);yes(list.ups==++upCount&&host.chromeCalls==chrome,"center word tap delegated");
   swipe(list,200,200,200,235);yes(host.chromeCalls==chrome&&list.offset==offset,"small vertical movement ignored");
   swipe(list,200,200,280,280);yes(host.chromeCalls==chrome&&list.offset==offset,"diagonal ignored");
-  event(list,0,200,350);event(list,1,200,150);yes(host.chromeCalls==++chrome&&host.shown&&list.ups==upCount,"fast swipe without MOVE cancels word tap");
+  event(list,0,200,350);event(list,1,200,150);yes(host.chromeCalls==++chrome&&!host.shown&&list.ups==upCount,"fast upward swipe without MOVE cancels word tap and hides panels");
   event(list,0,200,350);event(list,2,200,150);event(list,3,200,150);yes(host.chromeCalls==chrome,"cancel never toggles chrome");
   event(list,0,200,350);event(list,5,200,350);event(list,2,200,150);event(list,1,200,150);yes(host.chromeCalls==chrome,"multiple pointers ignored");
   event(list,0,200,350);host.allow=false;event(list,2,200,150);event(list,1,200,150);yes(host.chromeCalls==chrome,"active selection blocks gesture");host.allow=true;
@@ -116,6 +117,14 @@ public class PagesTest{
   list.configureFullscreen(false);yes(list.getPaddingTop()==88&&list.getPaddingBottom()==96,"normal page insets restored");
   swipe(list,200,350,200,150);yes(host.chromeCalls==chrome,"non-fullscreen pages unchanged");
   list.configure(false,true);yes(list.getPaddingTop()==0&&list.getPaddingBottom()==0&&!list.turn(-1,true),"feed reset");
+  ReaderPageList illustrated=new ReaderPageList(c,new Host());illustrated.configure(true,false);
+  ReaderInlineImageView picture=new ReaderInlineImageView(c);picture.y=400;picture.h=150;picture.clickable=true;illustrated.children.add(picture);
+  yes(illustrated.illustrationHeight()==416,"image height uses available page");
+  yes(illustrated.pageBottom()==400,"image deferred whole rather than clipped");
+  yes(illustrated.turn(1,true)&&picture.y==88,"next page starts at image");
+  yes(illustrated.turn(-1,true)&&picture.y==400,"previous page returns exactly");
+  illustrated.configureFullscreen(true);yes(illustrated.illustrationHeight()==600,"fullscreen image uses full height");
+  illustrated.configure(false,false);yes(illustrated.illustrationHeight()==600,"feed uses viewport limit");
   System.out.println("PASS: "+checks+" measured-page geometry, gesture and animation checks (Android doubles)");
  }
 }'''

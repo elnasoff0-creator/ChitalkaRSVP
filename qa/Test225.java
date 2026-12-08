@@ -14,12 +14,12 @@ public final class Test225 {
         }
         for(int threshold:new int[]{1,48,96,144})for(int x=-240;x<=240;x+=4)for(int y=-240;y<=240;y+=4){
             int a=ReaderFullscreen.verticalSwipe(x,y,threshold);
-            int expected=Math.abs(y)>=threshold&&Math.abs(y)*4>=Math.abs(x)*5?(y<0?ReaderFullscreen.SHOW_PANELS:ReaderFullscreen.HIDE_PANELS):ReaderFullscreen.NO_SWIPE;
+            int expected=Math.abs(y)>=threshold&&Math.abs(y)*4>=Math.abs(x)*5?(y<0?ReaderFullscreen.HIDE_PANELS:ReaderFullscreen.SHOW_PANELS):ReaderFullscreen.NO_SWIPE;
             yes(a==expected,"vertical direction threshold="+threshold+" x="+x+" y="+y);
             yes(a==0||ReaderPageMath.direction(x,y,threshold)==0,"horizontal and vertical are exclusive");
         }
-        yes(ReaderFullscreen.verticalSwipe(0,-48,48)==ReaderFullscreen.SHOW_PANELS,"up shows");
-        yes(ReaderFullscreen.verticalSwipe(0,48,48)==ReaderFullscreen.HIDE_PANELS,"down hides");
+        yes(ReaderFullscreen.verticalSwipe(0,-48,48)==ReaderFullscreen.HIDE_PANELS,"bottom-to-top hides");
+        yes(ReaderFullscreen.verticalSwipe(0,48,48)==ReaderFullscreen.SHOW_PANELS,"top-to-bottom shows");
         yes(ReaderFullscreen.verticalSwipe(0,47,48)==ReaderFullscreen.NO_SWIPE,"short drag");
         yes(ReaderFullscreen.verticalSwipe(48,48,48)==ReaderFullscreen.NO_SWIPE,"ambiguous diagonal");
         System.out.println("PASS: "+checks+" fullscreen swipe policy and exclusive direction assertions");

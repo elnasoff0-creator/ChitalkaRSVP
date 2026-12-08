@@ -96,7 +96,7 @@ public final class TestReaderDiagnosticLog {
    yes(output.contains("index=9999"),"export missing final events");
    yes(output.indexOf("index=9999")<output.indexOf("index=9998"),"export order");
    yes(end.indexOf("index=9999")<end.indexOf("index=9998"),"snapshot order");
-   yes(exported[0].getName().startsWith("PROChitalka-v1.11.225-log-"),"dated export");
+   yes(exported[0].getName().startsWith("PROChitalka-v1.11.226-log-"),"dated export");
    yes(old.isFile(),"rotation did not happen");
    CountDownLatch cleared=new CountDownLatch(1);
    ReaderDiagnosticLog.clear(cleared::countDown);

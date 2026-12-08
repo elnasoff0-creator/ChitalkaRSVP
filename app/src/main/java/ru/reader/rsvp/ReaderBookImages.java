@@ -20,13 +20,27 @@ final class ReaderBookImages {
     static final int MAX_IMAGE=24*1024*1024,MAX_XML=48*1024*1024,MAX_COUNT=2000;
     static final long MAX_TOTAL=192L*1024*1024,MAX_ARCHIVE=512L*1024*1024;
     static final class Image {
-        final File file; final String label; final boolean svg;
-        Image(File file,String label,boolean svg){this.file=file;this.label=label;this.svg=svg;}
+        final File file; final String label,fingerprint; final boolean svg; final int width,height;
+        Image(File file,String label,boolean svg,int width,int height,String fingerprint){this.file=file;this.label=label;this.svg=svg;this.width=width;this.height=height;this.fingerprint=fingerprint;}
+    }
+    static final class Placement {
+        final int offset;final Image image;
+        Placement(int offset,Image image){this.offset=offset;this.image=image;}
     }
     static final class Result implements AutoCloseable {
         final File dir;
         final ArrayList<Image> images=new ArrayList<>();
         final Set<String> seen=new HashSet<>();
+        final Map<String,Image> byKey=new HashMap<>();
+        final ArrayList<Placement> placements=new ArrayList<>();
+        boolean anchored;
+        void place(int offset,String key){Image image=byKey.get(key);if(image!=null&&offset>=0&&placements.size()<10000)placements.add(new Placement(offset,image));}
+        /** A gallery-only resource cannot replace the independent book header. */
+        boolean containsInlineCover(String fingerprint){
+            if(!anchored||fingerprint==null||fingerprint.isEmpty())return false;
+            for(Placement placement:placements)if(fingerprint.equals(placement.image.fingerprint))return true;
+            return false;
+        }
         int skipped; long total;
         Result(File dir){this.dir=dir;}
         public void close(){File[] files=dir.listFiles();if(files!=null)for(File f:files)f.delete();dir.delete();}
@@ -51,7 +65,8 @@ final class ReaderBookImages {
     /** Resolve only internal relative paths, including percent-encoded filenames. */
     static String relative(String base,String raw){return ReaderImagePaths.relative(base,raw);}
     static String filename(Context c,Uri uri){String name=uri.getLastPathSegment();try(Cursor cur=c.getContentResolver().query(uri,new String[]{OpenableColumns.DISPLAY_NAME},null,null,null)){if(cur!=null&&cur.moveToFirst()&&cur.getString(0)!=null)name=cur.getString(0);}catch(Exception ignored){}return name==null?"":name;}
-    static Result scan(Context c,Uri source)throws Exception{
+    static Result scan(Context c,Uri source)throws Exception{return scan(c,source,null);}
+    static Result scan(Context c,Uri source,String expectedText)throws Exception{
         cleanOldCache(c);File dir=File.createTempFile("reader-images-"+android.os.Process.myPid()+"-","",c.getCacheDir());if(!dir.delete()||!dir.mkdir())throw new IOException("Cannot create illustration cache");
         Result result=new Result(dir);boolean success=false;
         try{
@@ -65,17 +80,23 @@ final class ReaderBookImages {
                     if(local==null){temporary=new File(dir,"source.zip");try(InputStream in=open(c,source);OutputStream out=new FileOutputStream(temporary)){copy(in,out,MAX_ARCHIVE);}local=temporary;}
                     try(ZipFile zip=new ZipFile(local)){
                         if(zip.size()>20000)throw new IOException("Too many archive entries");
-                        if(name.endsWith(".epub"))epub(zip,result);else if(name.endsWith(".docx"))docx(zip,result);else odt(zip,result);
+                        if(name.endsWith(".epub")){epub(zip,result);if(expectedText!=null)traceEpub(zip,result,expectedText);}
+                        else if(name.endsWith(".docx"))docx(zip,result,expectedText);else odt(zip,result,expectedText);
                     }
                 }finally{if(temporary!=null)temporary.delete();}
-            }else if(name.endsWith(".fb2")){fb2(BookLoader.xml(read(open(c,source),MAX_XML)),result);}
+            }else if(name.endsWith(".fb2")){
+                Document doc=BookLoader.xml(read(open(c,source),MAX_XML));fb2(doc,result);
+                if(expectedText!=null&&!result.images.isEmpty())try{ArrayList<BookLoader.ImageRef> refs=new ArrayList<>();BookLoader.Book book=BookLoader.fb2Book("","",doc,refs);trace(result,expectedText,book.text,refs,true);}catch(InterruptedIOException interrupted){throw interrupted;}catch(Exception ignored){}
+            }
             else if(name.endsWith(".html")||name.endsWith(".htm")){
-                Element body=BookLoader.readingBody(BookLoader.decode(read(open(c,source),MAX_XML)));
+                String markup=BookLoader.decode(read(open(c,source),MAX_XML));
+                Element body=BookLoader.readingBody(markup);
                 html(body,(raw,label)->{
                     if(raw.startsWith("data:")){data(result,raw,label);return;}
                     String path=relative("",raw);if(path==null){result.skipped++;return;}
                     add(result,path,label,()->openRelative(c,source,path));
                 });
+                if(expectedText!=null&&!result.images.isEmpty())try{ArrayList<BookLoader.ImageRef> refs=new ArrayList<>();BookLoader.Book book=BookLoader.htmlBook(markup,"",refs);trace(result,expectedText,book.text,refs,false);}catch(InterruptedIOException interrupted){throw interrupted;}catch(Exception ignored){}
             }
             interrupted();success=true;return result;
         }finally{if(!success)result.close();}
@@ -87,23 +108,31 @@ final class ReaderBookImages {
         if(result.images.size()>=MAX_COUNT||result.total>=MAX_TOTAL){result.skipped++;return;}
         File file=new File(result.dir,"image-"+result.images.size());boolean keep=false;
         try{
-            long length;try(InputStream in=source.open();OutputStream out=new FileOutputStream(file)){length=copy(in,out,Math.min(MAX_IMAGE,MAX_TOTAL-result.total));}
+            java.security.MessageDigest digest=ReaderCoverIdentity.digest();
+            long length;try(InputStream in=source.open();OutputStream out=new java.security.DigestOutputStream(new FileOutputStream(file),digest)){length=copy(in,out,Math.min(MAX_IMAGE,MAX_TOTAL-result.total));}
             BitmapFactory.Options bounds=new BitmapFactory.Options();bounds.inJustDecodeBounds=true;BitmapFactory.decodeFile(file.getPath(),bounds);
-            boolean svg=false;
+            boolean svg=false;int width=bounds.outWidth,height=bounds.outHeight;
             if(bounds.outWidth<=0||bounds.outHeight<=0){
                 // SVG is rendered as an isolated image, never as an active document.
                 if(length<=2L*1024*1024){
                     byte[] vector=read(new FileInputStream(file),2*1024*1024);
                     String header=new String(vector,0,Math.min(vector.length,4096),java.nio.charset.StandardCharsets.UTF_8);
-                    if(header.contains("<svg")||header.matches("(?s).*<[^<> ]+:svg[\s>].*"))try{Document xml=BookLoader.xml(vector);svg="svg".equalsIgnoreCase(xml.getDocumentElement().getLocalName());}catch(Exception ignored){}
+                    if(header.contains("<svg")||header.matches("(?s).*<[^<> ]+:svg[\s>].*"))try{Document xml=BookLoader.xml(vector);svg="svg".equalsIgnoreCase(xml.getDocumentElement().getLocalName());if(svg){int[] size=svgSize(xml.getDocumentElement());width=size[0];height=size[1];}}catch(Exception ignored){}
                 }
                 if(!svg)throw new IOException("Unsupported or oversized vector image");
             }
-            result.images.add(new Image(file,label==null||label.trim().isEmpty()?"":label.trim(),svg));result.total+=length;keep=true;
+            Image image=new Image(file,label==null||label.trim().isEmpty()?"":label.trim(),svg,width,height,ReaderCoverIdentity.hex(digest.digest()));
+            result.images.add(image);result.byKey.put(key,image);result.total+=length;keep=true;
         }catch(InterruptedIOException interrupted){throw interrupted;}
         catch(Exception failure){result.skipped++;}
         finally{if(!keep)file.delete();}
     }
+    private static int[] svgSize(org.w3c.dom.Element root){
+        try{String w=root.getAttribute("width").trim().replaceFirst("px$",""),h=root.getAttribute("height").trim().replaceFirst("px$","");double x=Double.parseDouble(w),y=Double.parseDouble(h);if(Double.isFinite(x)&&Double.isFinite(y)&&x>0&&y>0)return ratioSize(x,y);}catch(Exception ignored){}
+        try{String[] box=root.getAttribute("viewBox").trim().split("[\\s,]+");if(box.length==4){double x=Double.parseDouble(box[2]),y=Double.parseDouble(box[3]);if(Double.isFinite(x)&&Double.isFinite(y)&&x>0&&y>0)return ratioSize(x,y);}}catch(Exception ignored){}
+        return new int[]{4,3};
+    }
+    private static int[] ratioSize(double w,double h){double scale=10000d/Math.max(w,h);return new int[]{Math.max(1,(int)Math.round(w*scale)),Math.max(1,(int)Math.round(h*scale))};}
     private static void data(Result result,String raw,String label)throws Exception{
         int comma=raw.indexOf(',');if(comma<0||!raw.substring(0,comma).toLowerCase(Locale.ROOT).startsWith("data:image/")||!raw.substring(0,comma).toLowerCase(Locale.ROOT).endsWith(";base64")||raw.length()-comma>MAX_IMAGE*4L/3+1024){result.skipped++;return;}
         String encoded=raw.substring(comma+1);
@@ -149,6 +178,34 @@ final class ReaderBookImages {
             catch(InterruptedIOException interrupted){throw interrupted;}catch(Exception unreadable){result.skipped++;}
         }
     }
+    private static String referenceKey(String base,String raw){
+        if(raw.startsWith("data:")){int comma=raw.indexOf(',');return comma<0?null:"data:"+TranslationProtocol.hash(raw.substring(comma+1));}
+        return relative(base,raw);
+    }
+    private static void trace(Result result,String expected,String actual,List<BookLoader.ImageRef> refs,boolean fb2)throws IOException{
+        interrupted();if(!expected.equals(actual))return;result.anchored=true;
+        for(BookLoader.ImageRef ref:refs){interrupted();String raw=ref.raw;
+            if(ref.vector)raw="data:image/svg+xml;base64,"+Base64.encodeToString(raw.getBytes(java.nio.charset.StandardCharsets.UTF_8),Base64.NO_WRAP);
+            result.place(Math.min(expected.length(),ref.offset),fb2?raw:referenceKey(ref.base,raw));}
+    }
+    private static void traceEpub(ZipFile zip,Result result,String expected)throws IOException{
+        if(result.images.isEmpty())return;
+        // Re-run the exact text renderer on bounded XML entries, never unzip the whole EPUB to memory.
+        Map<String,byte[]> files=new AbstractMap<String,byte[]>(){
+            @Override public Set<Entry<String,byte[]>> entrySet(){throw new UnsupportedOperationException();}
+            @Override public Set<String> keySet(){Set<String> keys=new LinkedHashSet<>();Enumeration<? extends ZipEntry> e=zip.entries();while(e.hasMoreElements()){ZipEntry item=e.nextElement();String name=item.getName();if(!item.isDirectory()&&!name.startsWith("/")&&!name.contains(".."))keys.add(name);}return keys;}
+            @Override public boolean containsKey(Object key){return key instanceof String&&zip.getEntry((String)key)!=null;}
+            @Override public byte[] get(Object key){if(!(key instanceof String)||((String)key).startsWith("/")||((String)key).contains(".."))return null;try{return zipBytes(zip,(String)key,MAX_XML);}catch(IOException e){return null;}}
+        };
+        try{ArrayList<BookLoader.ImageRef> refs=new ArrayList<>();BookLoader.Book book=BookLoader.epub(files,"",refs);trace(result,expected,book.text,refs,false);}
+        catch(InterruptedIOException interrupted){throw interrupted;}catch(Exception ignored){/* Gallery remains usable if positions could not be verified. */}
+    }
+    private static Map<Integer,Integer> officeOffsets(Result result,String expected,byte[] content,boolean docx)throws IOException{
+        if(expected==null)return Collections.emptyMap();
+        try{TextDocumentReader.Result parsed=TextDocumentReader.officeImagePositions(content,docx);if(expected.equals(parsed.text)){result.anchored=true;return parsed.imageOffsets;}}catch(Exception ignored){}
+        interrupted();return Collections.emptyMap();
+    }
+    private static void placeOffice(Result result,Map<Integer,Integer> offsets,int ordinal,String key,String expected){Integer offset=offsets.get(ordinal);if(offset!=null&&expected!=null)result.place(Math.min(offset,expected.length()),key);}
     private static void fb2(Document doc,Result result)throws Exception{
         Map<String,org.w3c.dom.Element> binaries=new HashMap<>();NodeList nodes=doc.getElementsByTagNameNS("*","binary");
         for(int i=0;i<nodes.getLength();i++){org.w3c.dom.Element e=(org.w3c.dom.Element)nodes.item(i);binaries.put(e.getAttribute("id"),e);}
@@ -160,18 +217,20 @@ final class ReaderBookImages {
             }
         }
     }
-    private static void docx(ZipFile zip,Result result)throws Exception{
+    private static void docx(ZipFile zip,Result result,String expected)throws Exception{
         if(zip.getEntry("word/_rels/document.xml.rels")==null)return;
         Document rels=BookLoader.xml(zipBytes(zip,"word/_rels/document.xml.rels",MAX_XML));Map<String,String> targets=new HashMap<>();
         NodeList links=rels.getElementsByTagNameNS("*","Relationship");for(int i=0;i<links.getLength();i++){org.w3c.dom.Element e=(org.w3c.dom.Element)links.item(i);if(!"External".equalsIgnoreCase(e.getAttribute("TargetMode"))&&e.getAttribute("Type").endsWith("/image"))targets.put(e.getAttribute("Id"),e.getAttribute("Target"));}
-        Document doc=BookLoader.xml(zipBytes(zip,"word/document.xml",MAX_XML));NodeList elements=doc.getElementsByTagName("*");
-        for(int i=0;i<elements.getLength();i++){interrupted();org.w3c.dom.Element e=(org.w3c.dom.Element)elements.item(i);String tag=e.getLocalName();if(!"blip".equals(tag)&&!"imagedata".equals(tag))continue;String id=e.getAttributeNS("http://schemas.openxmlformats.org/officeDocument/2006/relationships","blip".equals(tag)?"embed":"id");
-            if(id.isEmpty())id=e.getAttribute("blip".equals(tag)?"r:embed":"r:id");String href=targets.get(id);if(href!=null){if(href.startsWith("/")&&!href.startsWith("//"))fromZip(zip,result,"",href.substring(1),"");else fromZip(zip,result,"word/",href,"");}}
+        byte[] content=zipBytes(zip,"word/document.xml",MAX_XML);Map<Integer,Integer> offsets=officeOffsets(result,expected,content,true);
+        Document doc=BookLoader.xml(content);NodeList elements=doc.getElementsByTagName("*");int ordinal=0;
+        for(int i=0;i<elements.getLength();i++){interrupted();org.w3c.dom.Element e=(org.w3c.dom.Element)elements.item(i);String tag=e.getLocalName();if(!"blip".equals(tag)&&!"imagedata".equals(tag))continue;int occurrence=ordinal++;String id=e.getAttributeNS("http://schemas.openxmlformats.org/officeDocument/2006/relationships","blip".equals(tag)?"embed":"id");
+            if(id.isEmpty())id=e.getAttribute("blip".equals(tag)?"r:embed":"r:id");String href=targets.get(id);if(href!=null){String base="word/";if(href.startsWith("/")&&!href.startsWith("//")){base="";href=href.substring(1);}fromZip(zip,result,base,href,"");placeOffice(result,offsets,occurrence,referenceKey(base,href),expected);}}
     }
-    private static void odt(ZipFile zip,Result result)throws Exception{
-        Document doc=BookLoader.xml(zipBytes(zip,"content.xml",MAX_XML));NodeList images=doc.getElementsByTagNameNS("urn:oasis:names:tc:opendocument:xmlns:drawing:1.0","image");
+    private static void odt(ZipFile zip,Result result,String expected)throws Exception{
+        byte[] content=zipBytes(zip,"content.xml",MAX_XML);Map<Integer,Integer> offsets=officeOffsets(result,expected,content,false);
+        Document doc=BookLoader.xml(content);NodeList images=doc.getElementsByTagNameNS("urn:oasis:names:tc:opendocument:xmlns:drawing:1.0","image");
         for(int i=0;i<images.getLength();i++){interrupted();org.w3c.dom.Element e=(org.w3c.dom.Element)images.item(i);String href=e.getAttributeNS("http://www.w3.org/1999/xlink","href");
-            if(!href.isEmpty())fromZip(zip,result,"",href,"");else{NodeList embedded=e.getElementsByTagNameNS("*","binary-data");if(embedded.getLength()>0){String encoded=embedded.item(0).getTextContent();if(encoded.length()>MAX_IMAGE*2L){result.skipped++;continue;}add(result,"odt:"+TranslationProtocol.hash(encoded),"",()->new ByteArrayInputStream(Base64.decode(encoded,Base64.DEFAULT)));}}
+            if(!href.isEmpty()){fromZip(zip,result,"",href,"");placeOffice(result,offsets,i,referenceKey("",href),expected);}else{NodeList embedded=e.getElementsByTagNameNS("*","binary-data");if(embedded.getLength()>0){String encoded=embedded.item(0).getTextContent();if(encoded.length()>MAX_IMAGE*2L){result.skipped++;continue;}String key="odt:"+TranslationProtocol.hash(encoded);add(result,key,"",()->new ByteArrayInputStream(Base64.decode(encoded,Base64.DEFAULT)));placeOffice(result,offsets,i,key,expected);}}
         }
     }
     private static InputStream openRelative(Context c,Uri source,String path)throws IOException{

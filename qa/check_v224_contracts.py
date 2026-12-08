@@ -3,7 +3,7 @@ import xml.etree.ElementTree as ET
 root=Path(__file__).resolve().parents[1]
 j=root/'app/src/main/java/ru/reader/rsvp'; read=lambda n:(j/(n+'.java')).read_text()
 r=read('ReaderActivity'); p=read('ReaderPageList'); s=read('SettingsActivity'); bars=read('SafeSystemBars'); menu=read('ReaderSheets')
-assert "versionCode 22500; versionName '1.11.225-beta'" in (root/'app/build.gradle').read_text()
+assert "versionCode 22600; versionName '1.11.226-beta'" in (root/'app/build.gradle').read_text()
 assert 'prefs.getBoolean(ReaderFullscreen.ENABLED,false)' in r and 'prefs.getBoolean(ReaderFullscreen.ENABLED,false)' in s
 assert 'prefs.edit().putBoolean(ReaderFullscreen.ENABLED,enabled).apply()' in s
 assert 'prefs.edit().putBoolean(ReaderFullscreen.ENABLED,preferredFullscreen).apply()' in r

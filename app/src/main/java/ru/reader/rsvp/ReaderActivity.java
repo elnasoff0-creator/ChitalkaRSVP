@@ -27,11 +27,16 @@ public class ReaderActivity extends NavigationActivity {
     private View toolbarSpacer;
     private TextView toolbarBookName,toolbarChapterName;
     private final ReaderImageGallery imageGallery=new ReaderImageGallery(this);
+    private final ReaderInlineImageView.Loader illustrationLoader=new ReaderInlineImageView.Loader();
+    private ReaderBookImages.Result inlineImages;
+    private final Map<Integer,List<ReaderBookImages.Image>> imagesBeforeChunk=new HashMap<>(),imagesAfterChunk=new HashMap<>();
     private String lastAppliedFont="";
     private FrameLayout bottomBar;
     private LinearLayout contentsAction;
     private ImageButton contentsIcon;
     private LinearLayout bookHeader;
+    private ImageView bookCover;
+    private String bookCoverFingerprint="";
     private BookChapterIndex chapters=BookChapterIndex.empty();
     private BookChapterIndex actualChapters=BookChapterIndex.empty();
     private UnifiedBookSession bookSession;
@@ -617,7 +622,7 @@ public class ReaderActivity extends NavigationActivity {
         LinearLayout.LayoutParams settingsLp=new LinearLayout.LayoutParams(dp(44),dp(44));settingsLp.leftMargin=dp(5);
         ImageButton overflowMenu=icon(R.drawable.ic_more_vertical,v->{
             if(liveTranslation!=null){liveMenu(v);return;}if(translationOpening)return;
-            if(bookSession!=null&&!docUri.isEmpty())imageGallery.prepare(Uri.parse(docUri),bookSession.revision);
+            if(bookSession!=null&&!docUri.isEmpty())prepareBookImages(bookSession);
             int noteCount=0;for(ReaderAnnotationsStore.Annotation item:annotations)if(item.note!=null&&!item.note.trim().isEmpty())noteCount++;
             int quoteCount=-2;try(ReaderQuotesStore store=new ReaderQuotesStore(this)){quoteCount=store.countForBook(bookAnnotationId());}catch(Exception ignored){}
             ReaderSheets.overflow(this,v,mode==TTS,WebPageImporter.temporary(this,docUri),viewPages&&!(mode==RSVP&&playing),fullscreenPagesActive,noteCount,bookmarkItems.size(),quoteCount,imageGallery::count,action->{
@@ -672,6 +677,7 @@ public class ReaderActivity extends NavigationActivity {
         shellAwaitingBook=false;
         // Book cover and metadata are only displayed at the beginning of the book.
         bookHeader=column();bookHeader.setPadding(dp(7),dp(10),dp(7),dp(8));
+        bookCover=null;bookCoverFingerprint="";
         ImageView cover=new ImageView(this);cover.setScaleType(ImageView.ScaleType.FIT_CENTER);
         LinearLayout.LayoutParams coverLp=new LinearLayout.LayoutParams(-1,
             Math.min(dp(580),Math.round(getResources().getDisplayMetrics().widthPixels*1.44f)));
@@ -682,7 +688,12 @@ public class ReaderActivity extends NavigationActivity {
                 cover.setScaleType(ImageView.ScaleType.FIT_CENTER);bookHeader.setPadding(0,0,0,dp(8));
                 if(ReaderDiagnosticLog.enabled())cover.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,orr,ob)->{if(r-l>0&&b-t>0&&(r-l!=orr-ol||b-t!=ob-ot))
                     {if(ReaderDiagnosticLog.enabled()) ReaderDiagnosticLog.event("WEB_COVER_LAYOUT","width="+(r-l)+" height="+(b-t));}});}
-            bookHeader.addView(cover,coverLp);CoverImageLoader.show(cover,docUri,true);
+            bookHeader.addView(cover,coverLp);bookCover=cover;
+            final String coverUri=docUri;
+            CoverImageLoader.show(cover,docUri,true,fingerprint->{
+                if(bookCover!=cover||!coverUri.equals(docUri)||isDestroyed()||isFinishing())return;
+                bookCoverFingerprint=fingerprint;syncBookHeaderCover();
+            });
         }
         bookTitle=text(title,23);bookTitle.setTypeface(Typeface.DEFAULT,Typeface.BOLD);
         bookTitle.setPadding(dp(webPage?12:5),dp(9),webPage?dp(12):0,0);add(bookHeader,bookTitle);
@@ -1140,7 +1151,81 @@ public class ReaderActivity extends NavigationActivity {
     private List<TranslationChapterCards.Card> translationCards=new ArrayList<>();
     private final Map<Integer,List<TranslationChapterCards.Card>> cardsByChunk=new HashMap<>();
     private final Map<Integer,List<InlineTranslationStore.Item>> inlineByChunk=new HashMap<>();
-    private void indexTranslationCards(){cardsByChunk.clear();inlineByChunk.clear();if(chunks==null)return;for(TranslationChapterCards.Card card:translationCards)cardsByChunk.computeIfAbsent(chunks.chunkForWord(firstWordAtOrAfter(card.anchor)),k->new ArrayList<>()).add(card);for(InlineTranslationStore.Item item:inlineItems)inlineByChunk.computeIfAbsent(chunks.chunkForCharacter(InlineLineGeometry.anchor(item.to,body.length())),k->new ArrayList<>()).add(item);}
+    private void indexTranslationCards(){cardsByChunk.clear();inlineByChunk.clear();indexBookImages();if(chunks==null)return;for(TranslationChapterCards.Card card:translationCards)cardsByChunk.computeIfAbsent(chunks.chunkForWord(firstWordAtOrAfter(card.anchor)),k->new ArrayList<>()).add(card);for(InlineTranslationStore.Item item:inlineItems)inlineByChunk.computeIfAbsent(chunks.chunkForCharacter(InlineLineGeometry.anchor(item.to,body.length())),k->new ArrayList<>()).add(item);}
+
+    /** Index the occurrence, not the unique file. The same picture can appear in several chapters. */
+    private void indexBookImages(){
+        imagesBeforeChunk.clear();imagesAfterChunk.clear();if(inlineImages==null||chunks==null||chunks.size()==0||map.size()==0)return;
+        for(ReaderBookImages.Placement placement:inlineImages.placements){
+            int word=ReaderIllustrationLayout.wordAfter(map.starts,placement.offset);
+            if(word>=map.size())imagesAfterChunk.computeIfAbsent(chunks.size()-1,k->new ArrayList<>()).add(placement.image);
+            else imagesBeforeChunk.computeIfAbsent(chunks.chunkForWord(word),k->new ArrayList<>()).add(placement.image);
+        }
+    }
+    /** The book's actual inline occurrence wins over an identical synthetic header copy. */
+    private void syncBookHeaderCover(){
+        if(bookCover==null||bookCover.getDrawable()==null||bookCoverFingerprint.isEmpty())return;
+        boolean duplicate=inlineImages!=null&&inlineImages.containsInlineCover(bookCoverFingerprint);
+        int visibility=duplicate?View.GONE:View.VISIBLE;
+        if(bookCover.getVisibility()!=visibility){
+            bookCover.setVisibility(visibility);
+            // Remove the reserved height, too. Never discard word positions or original occurrences.
+            if(bookCover.isAttachedToWindow()&&textList!=null&&layoutManager!=null&&layoutManager.findFirstVisibleItemPosition()==0)textList.resetPages();
+        }
+    }
+    private void prepareBookImages(UnifiedBookSession session){
+        imageGallery.prepare(Uri.parse(session.uri),session.revision,session.book.text,result->applyBookImages(session.uri,session.revision,result));
+    }
+    private void applyBookImages(String uri,String revision,ReaderBookImages.Result result){
+        if(isDestroyed()||isFinishing()||bookSession==null||!uri.equals(docUri)||!revision.equals(bookSession.revision)||inlineImages==result||imageGallery.ready(Uri.parse(uri),revision)!=result)return;
+        if(translationOpening||liveTranslation!=null)return; // The original book restores the same index on return.
+        if(result.placements.isEmpty()){
+            inlineImages=result;syncBookHeaderCover();
+            if(ReaderDiagnosticLog.enabled())ReaderDiagnosticLog.event("IMAGES","inline=0 verified="+result.anchored+" gallery="+result.images.size());
+            return;
+        }
+        if(textList==null||layoutManager==null||chunkAdapter==null){inlineImages=result;syncBookHeaderCover();chunks=translationChunks(bookSession,inlineItems,translationCards,result);indexTranslationCards();return;}
+        if(textList.getAdapter()!=chunkAdapter)return;
+        if(textList.isComputingLayout()||textList.touchActive()||userScrolling||selectionDragging||selectionFrom>=0||restoringScroll){
+            handler.postDelayed(()->applyBookImages(uri,revision,result),250);return;
+        }
+        int row=layoutManager.findFirstVisibleItemPosition();View first=row<0?null:layoutManager.findViewByPosition(row);
+        int top=first==null?textList.getPaddingTop():first.getTop();
+        boolean follow=(mode==TTS||mode==CURSOR)&&playing&&!followSuspended;
+        int word=follow?map.clamp(index):visiblePageWord();if(word<0)word=map.clamp(viewportWord>=0?viewportWord:index);
+        int anchorY=readerTop();
+        if(row>0&&!follow){RecyclerView.ViewHolder raw=textList.findViewHolderForAdapterPosition(row);if(raw instanceof ChunkAdapter.Holder){ChunkAdapter.Holder holder=(ChunkAdapter.Holder)raw;
+            TextView value=holder.value;if(value!=null&&value.getLayout()!=null){int line=value.getLayout().getLineForOffset(Math.max(0,Math.min(value.length(),map.starts[map.clamp(word)]-chunks.get(row-1).startChar)));
+                anchorY=holder.itemView.getTop()+holder.inlineFrame.getTop()+value.getTop()+value.getTotalPaddingTop()+value.getLayout().getLineTop(line)+ReaderInlineFrame.shift(value,line);}}}
+        textList.resetPages();if(ttsScrollController!=null)ttsScrollController.cancel("INLINE_IMAGES");
+        final long epoch=++viewportNavigationEpoch;tocPreviewGeneration++;
+        inlineImages=result;syncBookHeaderCover();chunks=translationChunks(bookSession,inlineItems,translationCards,result);indexTranslationCards();lastHighlightedChunk=-1;chunkAdapter.notifyDataSetChanged();
+        if(row<=0&&word==0&&!follow){layoutManager.scrollToPositionWithOffset(0,readerOffset(top));}
+        else if(row>0&&word==0&&!follow){layoutManager.scrollToPositionWithOffset(1,readerOffset(top));}
+        else if(textList.getVisibility()==View.VISIBLE){
+            final int target=word,screenY=anchorY;restoringScroll=true;
+            layoutManager.scrollToPositionWithOffset(chunks.chunkForWord(target)+1,readerOffset(screenY));
+            textList.postOnAnimation(()->restoreIllustrationPosition(target,screenY,epoch,0));
+        }
+        if(ReaderDiagnosticLog.enabled())ReaderDiagnosticLog.event("IMAGES","inline="+result.placements.size()+" gallery="+result.images.size());
+    }
+    private void restoreIllustrationPosition(int word,int y,long epoch,int attempt){
+        if(epoch!=viewportNavigationEpoch||isDestroyed()||isFinishing()||textList==null||textList.getAdapter()!=chunkAdapter||userScrolling)return;
+        if(attempt>=16){restoringScroll=false;return;}
+        int chunk=chunks.chunkForWord(map.clamp(word)),row=chunk+1;RecyclerView.ViewHolder raw=textList.findViewHolderForAdapterPosition(row);
+        if(raw instanceof ChunkAdapter.Holder){ChunkAdapter.Holder holder=(ChunkAdapter.Holder)raw;TextView value=holder.value;
+            if(value!=null&&value.getLayout()!=null){android.text.Layout lines=value.getLayout();int line=lines.getLineForOffset(Math.max(0,Math.min(value.length(),map.starts[map.clamp(word)]-chunks.get(chunk).startChar)));
+                int offset=holder.inlineFrame.getTop()+value.getTop()+value.getTotalPaddingTop()+lines.getLineTop(line)+ReaderInlineFrame.shift(value,line);
+                if(Math.abs(holder.itemView.getTop()+offset-y)<=dp(2)){restoringScroll=false;return;}
+                layoutManager.scrollToPositionWithOffset(row,readerOffset(y-offset));
+            }else layoutManager.scrollToPositionWithOffset(row,readerOffset(y));
+        }else layoutManager.scrollToPositionWithOffset(row,readerOffset(y));
+        textList.postOnAnimation(()->restoreIllustrationPosition(word,y,epoch,attempt+1));
+    }
+    private void addIllustrations(LinearLayout container,List<ReaderBookImages.Image> pictures){
+        if(pictures==null)return;for(ReaderBookImages.Image image:pictures){ReaderInlineImageView view=new ReaderInlineImageView(this,image,illustrationLoader,()->textList==null?getResources().getDisplayMetrics().heightPixels:textList.illustrationHeight(),()->imageGallery.openImage(image));
+            container.addView(view,new LinearLayout.LayoutParams(-1,-2));}
+    }
 
     private String inlineKey="";
     private void cancelInlineTasks(){for(java.util.concurrent.atomic.AtomicBoolean task:inlineTasks.values())task.set(true);inlineTasks.clear();}
@@ -1191,8 +1276,14 @@ public class ReaderActivity extends NavigationActivity {
     }
     private void inlineMenu(View anchor,InlineTranslationStore.Item item){PalettePopupMenu menu=new PalettePopupMenu(this,anchor).downloadIcons();if(!item.value.isEmpty())menu.getMenu().add("Копировать").setOnMenuItemClickListener(i->{android.content.ClipboardManager cb=(android.content.ClipboardManager)getSystemService(CLIPBOARD_SERVICE);if(cb!=null)cb.setPrimaryClip(ClipData.newPlainText("Перевод",item.value));return true;});if(!item.complete&&!inlineTasks.containsKey(item.id))menu.getMenu().add("Продолжить перевод").setOnMenuItemClickListener(i->{startInline(item);return true;});menu.getMenu().add("Удалить").setOnMenuItemClickListener(i->{removeInline(item);return true;});menu.show();}
     private int firstWordAtOrAfter(int at){int pos=java.util.Arrays.binarySearch(map.starts,at);return map.clamp(pos>=0?pos:-pos-1);}
-    private void reindexTranslationRows(){if(bookSession==null||chunkAdapter==null||layoutManager==null)return;if(textList!=null)textList.resetPages();int row=layoutManager.findFirstVisibleItemPosition(),word=row>0&&chunks!=null?chunks.get(row-1).startWord:-1;View first=layoutManager.findViewByPosition(row);int top=first==null?0:first.getTop();chunks=translationChunks(bookSession,inlineItems,translationCards);indexTranslationCards();chunkAdapter.notifyDataSetChanged();if(row>=0)layoutManager.scrollToPositionWithOffset(word<0?0:chunks.chunkForWord(word)+1,readerOffset(top));}
-    private static BookChunkIndex translationChunks(UnifiedBookSession session,List<InlineTranslationStore.Item> items,List<TranslationChapterCards.Card> cards){if(items.isEmpty()&&cards.isEmpty())return session.blocks;TreeSet<Integer> forced=new TreeSet<>();for(TranslationChapterCards.Card card:cards)forced.add(card.anchor);return new BookChunkIndex(session.book.text,session.words,560,forced);}
+    private void reindexTranslationRows(){if(bookSession==null||chunkAdapter==null||layoutManager==null)return;if(textList!=null)textList.resetPages();int row=layoutManager.findFirstVisibleItemPosition(),word=row>0&&chunks!=null?chunks.get(row-1).startWord:-1;View first=layoutManager.findViewByPosition(row);int top=first==null?0:first.getTop();chunks=translationChunks(bookSession,inlineItems,translationCards,inlineImages);indexTranslationCards();chunkAdapter.notifyDataSetChanged();if(row>=0)layoutManager.scrollToPositionWithOffset(word<0?0:chunks.chunkForWord(word)+1,readerOffset(top));}
+    private static BookChunkIndex translationChunks(UnifiedBookSession session,List<InlineTranslationStore.Item> items,List<TranslationChapterCards.Card> cards){return translationChunks(session,items,cards,null);}
+    private static BookChunkIndex translationChunks(UnifiedBookSession session,List<InlineTranslationStore.Item> items,List<TranslationChapterCards.Card> cards,ReaderBookImages.Result images){
+        if(items.isEmpty()&&cards.isEmpty()&&(images==null||images.placements.isEmpty()))return session.blocks;
+        TreeSet<Integer> forced=new TreeSet<>();for(TranslationChapterCards.Card card:cards)forced.add(card.anchor);
+        if(images!=null)for(ReaderBookImages.Placement placement:images.placements){int word=ReaderIllustrationLayout.wordAfter(session.words.starts,placement.offset);if(word>0&&word<session.words.size())forced.add(session.words.starts[word]);}
+        return new BookChunkIndex(session.book.text,session.words,560,forced);
+    }
     private void translateBook(boolean chapterOnly){if(bookSession==null||map.size()==0||!translationAvailable())return;final int at=map.starts[map.clamp(index)];final TranslationSettings settings=TranslationSettings.read(this);
         new SwipeDialogs.Builder(this).setTitle(chapterOnly?"Перевод главы":"Перевод произведения").setMessage("Движок: "+settings.label()+". Новые фрагменты отправляются онлайн; исходник не изменяется. Уже переведённые фрагменты сохраняются при выходе.").setNegativeButton("Отмена",null).setPositiveButton("Перевести",(d,w)->openProgressive(at,!chapterOnly,false)).show();
     }
@@ -1539,7 +1630,7 @@ public class ReaderActivity extends NavigationActivity {
     private class ChunkAdapter extends RecyclerView.Adapter<ChunkAdapter.Holder> {
         class Holder extends RecyclerView.ViewHolder {
             final TextView value;
-            final LinearLayout before;
+            final LinearLayout before,after;
             final ReaderInlineFrame inlineFrame;
             Spannable content;
             int boundChunk=-1;
@@ -1557,8 +1648,8 @@ public class ReaderActivity extends NavigationActivity {
                 for(Object span:entries)content.removeSpan(span);
                 entries.clear();
             }
-            Holder(LinearLayout wrapper,TextView t,LinearLayout before,ReaderInlineFrame inlineFrame){super(wrapper);value=t;this.before=before;this.inlineFrame=inlineFrame;}
-            Holder(FrameLayout frame){super(frame);value=null;before=null;inlineFrame=null;}
+            Holder(LinearLayout wrapper,TextView t,LinearLayout before,ReaderInlineFrame inlineFrame,LinearLayout after){super(wrapper);value=t;this.before=before;this.inlineFrame=inlineFrame;this.after=after;}
+            Holder(FrameLayout frame){super(frame);value=null;before=null;after=null;inlineFrame=null;}
             void highlight(int chunkId){
                 if(content==null||value==null)return;
                 BookChunkIndex.Chunk c=chunks.get(chunkId);
@@ -1637,7 +1728,7 @@ public class ReaderActivity extends NavigationActivity {
                 (decoratingAnnotations?annotationSpans:playbackSpans).add(obj);
             }
         }
-        @Override public void onViewRecycled(Holder holder){holder.stopWordFade();super.onViewRecycled(holder);}
+        @Override public void onViewRecycled(Holder holder){holder.stopWordFade();if(holder.before!=null)holder.before.removeAllViews();if(holder.after!=null)holder.after.removeAllViews();super.onViewRecycled(holder);}
         @Override public int getItemViewType(int position){return position==0?1:0;}
         @Override public Holder onCreateViewHolder(android.view.ViewGroup parent,int type){
             if(type==1){FrameLayout headerSlot=new FrameLayout(ReaderActivity.this);
@@ -1650,7 +1741,8 @@ public class ReaderActivity extends NavigationActivity {
             // stays 49 dp as before, preserving line wrapping regardless of marks.
             item.setPadding(dp(24),dp(7),dp(25),dp(7));
             LinearLayout wrapper=column();wrapper.setLayoutParams(new RecyclerView.LayoutParams(-1,-2));LinearLayout before=column();wrapper.addView(before,new LinearLayout.LayoutParams(-1,-2));ReaderInlineFrame inlineFrame=new ReaderInlineFrame(ReaderActivity.this,item);wrapper.addView(inlineFrame,new LinearLayout.LayoutParams(-1,-2));
-            Holder holder=new Holder(wrapper,item,before,inlineFrame);
+            LinearLayout after=column();wrapper.addView(after,new LinearLayout.LayoutParams(-1,-2));
+            Holder holder=new Holder(wrapper,item,before,inlineFrame,after);
             // Reader-owned gestures: a long press opens the reader selection, not
             // TextView's native ActionMode. The RecyclerView may intercept drags
             // so ordinary vertical scrolling remains unaffected.
@@ -1728,7 +1820,8 @@ public class ReaderActivity extends NavigationActivity {
                 holder.renderedAnnotations=-1L;holder.renderedWord=-1;holder.renderedMode=-1;
                 holder.boundChunk=chunkIndex;
             }
-            holder.before.removeAllViews();
+            holder.before.removeAllViews();holder.after.removeAllViews();
+            addIllustrations(holder.before,imagesBeforeChunk.get(chunkIndex));addIllustrations(holder.after,imagesAfterChunk.get(chunkIndex));
             for(TranslationChapterCards.Card card:cardsByChunk.getOrDefault(chunkIndex,java.util.Collections.emptyList()))holder.before.addView(chapterTranslationCard(card));
             ArrayList<ReaderInlineFrame.Insert> inserts=new ArrayList<>();
             for(InlineTranslationStore.Item item:inlineByChunk.getOrDefault(chunkIndex,java.util.Collections.emptyList()))inserts.add(new ReaderInlineFrame.Insert(item.id,InlineLineGeometry.anchor(item.to,body.length())-c.startChar,inlineCard(item)));
@@ -1925,7 +2018,7 @@ public class ReaderActivity extends NavigationActivity {
         if(!viewPages||mode==TTS||mode==RSVP&&playing||translationOpening||textList==null)return;
         preferredFullscreen=!preferredFullscreen;prefs.edit().putBoolean(ReaderFullscreen.ENABLED,preferredFullscreen).apply();
         syncPageFullscreen(true);applyFullscreenUi();
-        if(preferredFullscreen)Toast.makeText(this,mode==NORMAL?(selecting?"Коснитесь верхней центральной области для вызова панелей":"Коснитесь центра или верхней части экрана для вызова панелей"):"Свайп вниз скрывает панели, свайп вверх показывает",Toast.LENGTH_SHORT).show();
+        if(preferredFullscreen)Toast.makeText(this,mode==NORMAL?(selecting?"Коснитесь верхней центральной области для вызова панелей":"Коснитесь центра или верхней части экрана для вызова панелей"):"Свайп пальцем снизу вверх скрывает панели, сверху вниз показывает",Toast.LENGTH_SHORT).show();
     }
     /** Called only for a real geometry transition; temporary chrome never reaches this method. */
     private void syncPageFullscreen(boolean preserveAnchor){
@@ -2564,6 +2657,7 @@ public class ReaderActivity extends NavigationActivity {
         int offset=Math.max(0,Math.min(value.length(),map.starts[target]-chunks.get(chunk).startChar));
         int line=lines.getLineForOffset(offset);
         int lineY=((ChunkAdapter.Holder)holder).inlineFrame.getTop()+value.getTop()+value.getTotalPaddingTop()+lines.getLineTop(line)+ReaderInlineFrame.shift(value,line);
+        if(target==chunks.get(chunk).startWord&&imagesBeforeChunk.containsKey(chunk))lineY=0;
         int top=holder.itemView.getTop()+lineY;
         int delta=top-readerTop();
         if(Math.abs(delta)>dp(2)){
@@ -2880,7 +2974,10 @@ public class ReaderActivity extends NavigationActivity {
                 if(isDestroyed()||isFinishing()||loadSerial!=bookLoadSerial)return;
                 long uiBegin=ReaderDiagnosticLog.diagnosticTime();
                 boolean returningFromLive=translationOpening;translationOpening=false;stop();title=loadedTitle;author=loadedAuthor==null?"":loadedAuthor;body=loadedText;
-                map=prepared;words=prepared.words;chunks=indexed;inlineKey=preparedInlineKey;inlineItems=preparedInline;translationCards=preparedCards;indexTranslationCards();
+                ReaderBookImages.Result readyImages=imageGallery.ready(uri,session.revision);
+                if(readyImages==null){imageGallery.clear();illustrationLoader.clear();}
+                inlineImages=readyImages;
+                map=prepared;words=prepared.words;chunks=readyImages==null?indexed:translationChunks(session,preparedInline,preparedCards,readyImages);inlineKey=preparedInlineKey;inlineItems=preparedInline;translationCards=preparedCards;indexTranslationCards();
                 annotations=preparedAnnotations;selectionFrom=-1;selectionTo=-1;
                 selectedCharFrom=selectedCharTo=-1;
                 speechPosition.reset();observedStreamSelectionSerial=-1L;
@@ -2890,7 +2987,7 @@ public class ReaderActivity extends NavigationActivity {
                 bookSession=session;docUri=uri.toString();lastLoggedHighlight=-1;
                 // Index illustrations independently after the first frame; no text/cache migration.
                 final int imageSerial=loadSerial;
-                handler.postDelayed(()->{if(!isFinishing()&&!isDestroyed()&&imageSerial==bookLoadSerial)imageGallery.prepare(uri,session.revision);},350);
+                handler.postDelayed(()->{if(!isFinishing()&&!isDestroyed()&&imageSerial==bookLoadSerial)prepareBookImages(session);},350);
                 bookmarkItems=preparedBookmarks;
                 prefs.edit().putString("book_title:"+docUri,title)
                     .putString("book_author:"+docUri,author)
@@ -3633,7 +3730,7 @@ public class ReaderActivity extends NavigationActivity {
         chteicoCompleteIfReachedEnd();save();stop();applySystemBars(fullscreenPagesActive);super.onPause();
     }
     @Override protected void onDestroy(){
-        imageGallery.clear();
+        imageGallery.clear();illustrationLoader.close();
         handler.removeCallbacks(readerSleepTick);if(textList!=null)textList.resetPages();
         if(liveTranslation!=null){liveTranslation.persistPosition();liveTranslation.stop();liveTranslation=null;}
         if(localStateReceiverRegistered){try{this.unregisterReceiver(localStateReceiver);}catch(Exception ignored){}localStateReceiverRegistered=false;}

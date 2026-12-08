@@ -5,7 +5,7 @@ j=root/'app/src/main/java/ru/reader/rsvp'
 read=lambda name:(j/(name+'.java')).read_text()
 r=read('ReaderActivity');menu=read('ReaderSheets');sheet=read('UiNavigationSheet');ui=read('ReaderCollectionUi');marks=read('BookmarksActivity');quotes=read('QuotesActivity');store=read('ReaderBookmarks');annotations=read('ReaderAnnotationsStore');image=read('ReaderBookImages');gallery=read('ReaderImageGallery')
 checks=[
- "versionCode 22500; versionName '1.11.225-beta'" in (root/'app/build.gradle').read_text(),
+ "versionCode 22600; versionName '1.11.226-beta'" in (root/'app/build.gradle').read_text(),
  'toolbarBookName.setOnClickListener(v->showToc())' in r,
  'IMAGES("Изображения",R.drawable.ic_drawer_comic)' in menu,
  all('case '+action+':counts[i]=' in menu for action in ['NOTES','BOOKMARKS','QUOTES','IMAGES']),
@@ -30,7 +30,7 @@ checks=[
  'Отменить' in marks and '7000' in marks,
  'action.accept(holder,dx<0)' in ui and 'ACTION_CANCEL' in ui and 'ACTION_POINTER_DOWN' in ui,
  'setItemAnimator(null)' in marks and 'setItemAnimator(null)' in quotes,
- 'ReaderBookImages.scan(owner.getApplicationContext(),uri)' in gallery,
+ 'ReaderBookImages.scan(owner.getApplicationContext(),uri,text)' in gallery,
  'scanner.setPriority(Thread.MIN_PRIORITY)' in gallery and 'serial!=generation' in gallery,
  'imageGallery.clear()' in r and 'imageSerial==bookLoadSerial' in r,
  'entry.svg' in gallery and 'setBlockNetworkLoads(true)' in gallery and 'setJavaScriptEnabled(false)' in gallery,

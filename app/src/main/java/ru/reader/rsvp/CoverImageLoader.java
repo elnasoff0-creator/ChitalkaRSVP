@@ -21,8 +21,12 @@ import java.util.concurrent.Executors;
 /** Shared asynchronous cover loader for website audiobook covers and local EPUB/FB2. */
 final class CoverImageLoader {
     private static final ExecutorService EXEC=Executors.newFixedThreadPool(3);
-    private static final LruCache<String,Bitmap> MEMORY=new LruCache<String,Bitmap>(18*1024){
-        @Override protected int sizeOf(String k,Bitmap b){return Math.max(1,b.getByteCount()/1024);}
+    private static final class Artwork {
+        final Bitmap bitmap; final String fingerprint;
+        Artwork(Bitmap bitmap,String fingerprint){this.bitmap=bitmap;this.fingerprint=fingerprint;}
+    }
+    private static final LruCache<String,Artwork> MEMORY=new LruCache<String,Artwork>(18*1024){
+        @Override protected int sizeOf(String k,Artwork b){return Math.max(1,b.bitmap.getByteCount()/1024);}
     };
     private CoverImageLoader(){}
     static void invalidateLocal(String uri){
@@ -41,19 +45,25 @@ final class CoverImageLoader {
         byte[] sum=MessageDigest.getInstance("SHA-256").digest(value.getBytes(java.nio.charset.StandardCharsets.UTF_8));
         StringBuilder b=new StringBuilder();for(int i=0;i<12;i++)b.append(String.format(Locale.ROOT,"%02x",sum[i]&255));return b.toString();
     }catch(Exception ignored){return Integer.toHexString(value.hashCode());}}
-    static void show(ImageView target,String url,boolean textBook){
+    private static void display(ImageView target,Artwork artwork,java.util.function.Consumer<String> ready){
+        target.setImageBitmap(artwork.bitmap);target.setVisibility(android.view.View.VISIBLE);
+        if(ready!=null)ready.accept(artwork.fingerprint);
+    }
+    static void show(ImageView target,String url,boolean textBook){show(target,url,textBook,null);}
+    /** Optional callback delivers the original bytes' identity only after a successful decode. */
+    static void show(ImageView target,String url,boolean textBook,java.util.function.Consumer<String> ready){
         if(url==null||url.isEmpty()){
             target.setTag(null);target.setImageDrawable(null);
             target.setVisibility(android.view.View.INVISIBLE);return;
         }
         String identity=(textBook?"book:":"web:")+(textBook?TranslationLinks.canonical(target.getContext(),url):url);
         // RecyclerView may rebind the same image every refresh; keep it without flicker.
-        if(identity.equals(target.getTag())&&target.getDrawable()!=null)return;
+        if(ready==null&&identity.equals(target.getTag())&&target.getDrawable()!=null)return;
         target.setTag(null);target.setImageDrawable(null);
         target.setVisibility(android.view.View.INVISIBLE);
         target.setTag(identity);
-        Bitmap cached=MEMORY.get(identity);
-        if(cached!=null){target.setImageBitmap(cached);target.setVisibility(android.view.View.VISIBLE);return;}
+        Artwork cached=MEMORY.get(identity);
+        if(cached!=null){display(target,cached,ready);return;}
         Context app=target.getContext().getApplicationContext();
         EXEC.execute(()->{
             try{
@@ -121,8 +131,9 @@ final class CoverImageLoader {
                     if(bytes!=null&&!url.startsWith("file:")&&bytes.length>50&&bytes.length<4*1024*1024){try(FileOutputStream out=new FileOutputStream(file)){out.write(bytes);}catch(Exception ignored){}}
                 }
                 if(bytes==null)return;Bitmap image=scaled(bytes);if(image==null)return;
-                MEMORY.put(identity,image);
-                target.post(()->{if(identity.equals(target.getTag())){target.setImageBitmap(image);target.setVisibility(android.view.View.VISIBLE);}});
+                Artwork artwork=new Artwork(image,ReaderCoverIdentity.of(bytes));
+                MEMORY.put(identity,artwork);
+                target.post(()->{if(identity.equals(target.getTag()))display(target,artwork,ready);});
             }catch(Exception ignored){}
         });
     }
