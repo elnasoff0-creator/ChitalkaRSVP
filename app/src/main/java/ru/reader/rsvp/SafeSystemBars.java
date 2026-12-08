@@ -39,6 +39,39 @@ public final class SafeSystemBars {
         controller.setAppearanceLightNavigationBars(darkIcons);
     }
 
+    private static final class InsetsState {
+        final int left,top,right,bottom;
+        boolean reader,immersive;
+        InsetsState(View view){left=view.getPaddingLeft();top=view.getPaddingTop();right=view.getPaddingRight();bottom=view.getPaddingBottom();}
+        void apply(View view,WindowInsetsCompat insets){
+            int mask=immersive?WindowInsetsCompat.Type.displayCutout():WindowInsetsCompat.Type.systemBars()|WindowInsetsCompat.Type.displayCutout();
+            androidx.core.graphics.Insets safe=reader?insets.getInsetsIgnoringVisibility(mask):insets.getInsets(mask);
+            int l=left+safe.left,t=top+safe.top,r=right+safe.right,b=bottom+safe.bottom;
+            if(view.getPaddingLeft()!=l||view.getPaddingTop()!=t||view.getPaddingRight()!=r||view.getPaddingBottom()!=b)view.setPadding(l,t,r,b);
+        }
+    }
+    /** Reader geometry uses cutout-only insets in immersive mode, even while the
+     * OS temporarily reveals its bars. Background screens can show bars without reflow. */
+    static void readerFullscreen(Activity activity,boolean immersive,boolean foreground){
+        View content=activity.findViewById(android.R.id.content);
+        if(content==null)return;
+        if(!(content.getTag(R.id.safe_system_bars_state) instanceof InsetsState))install(activity);
+        Object stored=content.getTag(R.id.safe_system_bars_state);
+        if(stored instanceof InsetsState){
+            InsetsState state=(InsetsState)stored;state.reader=true;state.immersive=immersive;
+            WindowInsetsCompat insets=ViewCompat.getRootWindowInsets(content);
+            if(insets!=null)state.apply(content,insets);
+            ViewCompat.requestApplyInsets(content);
+        }
+        WindowInsetsControllerCompat controller=WindowCompat.getInsetsController(activity.getWindow(),activity.getWindow().getDecorView());
+        if(immersive&&foreground){
+            controller.setSystemBarsBehavior(WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
+            controller.hide(WindowInsetsCompat.Type.systemBars());
+        }else{
+            controller.setSystemBarsBehavior(WindowInsetsControllerCompat.BEHAVIOR_DEFAULT);
+            controller.show(WindowInsetsCompat.Type.systemBars());
+        }
+    }
     /** Called once, after an Activity has attached its content view. */
     public static void install(Activity activity) {
         Window window = activity.getWindow();
@@ -53,13 +86,10 @@ public final class SafeSystemBars {
             return;
         }
         content.setTag(R.id.safe_system_bars_installed, Boolean.TRUE);
-        final int left = content.getPaddingLeft(), top = content.getPaddingTop();
-        final int right = content.getPaddingRight(), bottom = content.getPaddingBottom();
+        final InsetsState state=new InsetsState(content);
+        content.setTag(R.id.safe_system_bars_state,state);
         ViewCompat.setOnApplyWindowInsetsListener(content, (view, insets) -> {
-            androidx.core.graphics.Insets safe = insets.getInsets(
-                WindowInsetsCompat.Type.systemBars() | WindowInsetsCompat.Type.displayCutout());
-            view.setPadding(left + safe.left, top + safe.top,
-                right + safe.right, bottom + safe.bottom);
+            state.apply(view,insets);
             return insets;
         });
         matchBackground(activity, activity.getSharedPreferences("reader", 0)

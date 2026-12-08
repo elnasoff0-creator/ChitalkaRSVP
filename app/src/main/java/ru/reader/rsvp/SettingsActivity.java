@@ -499,6 +499,11 @@ public class SettingsActivity extends NavigationActivity {
     void drawRsvpSettings(){
         drawTypographySettings();
         drawAnnotationSettings();
+        header("Постраничное чтение");
+        android.widget.Switch fullscreenToggle=new android.widget.Switch(this);
+        fullscreenToggle.setChecked(prefs.getBoolean(ReaderFullscreen.ENABLED,false));
+        fullscreenToggle.setOnCheckedChangeListener((button,enabled)->prefs.edit().putBoolean(ReaderFullscreen.ENABLED,enabled).apply());
+        audioCard(R.drawable.ic_reader_fullscreen,"Полноэкранный режим","Вся площадь экрана. Вызов панелей касанием центра или верхней центральной области",fullscreenToggle,null);
         View pageEffect=new ColorPickerUi(this,cardColor()).textSelector("Эффект перелистывания",
             new String[]{"Сдвиг","Раскрытие","Загиб страницы"},
             ReaderPageMath.effect(prefs.getInt(ReaderPageMath.EFFECT,ReaderPageMath.REVEAL)),

@@ -32,12 +32,13 @@ final class ReaderPageList extends RecyclerView {
         boolean mayTurn();
         void beforeManualTurn();
         void afterManualTurn(boolean moved);
+        default boolean onPageTap(float x,float y){return false;}
     }
     static final Object INLINE_GESTURE=new Object();
     private final Host host;
     private final int slop,topInset,bottomInset;
     private final ArrayDeque<Integer> history=new ArrayDeque<>();
-    private boolean pages,animation=true,tracking,captured,inlineGesture,invalidPointer,turning;
+    private boolean pages,fullscreen,animation=true,tracking,captured,inlineGesture,invalidPointer,turning,interactiveDown,tapMoved;
     private int pointer=-1,movement;
     private float downX,downY;
     private int effect=ReaderPageMath.REVEAL, paperColor=0xfff3e7d5, dragDirection;
@@ -64,9 +65,13 @@ final class ReaderPageList extends RecyclerView {
         else if(!animate)cancelAnimation();
         invalidate();
     }
+    void configureFullscreen(boolean enabled){
+        if(fullscreen==enabled)return;
+        fullscreen=enabled;stopScroll();resetPages();updateInsets();invalidate();
+    }
     private void updateInsets(){
-        int t=pages?ReaderPageMath.inset(topInset,getHeight()):0;
-        int b=pages?ReaderPageMath.inset(bottomInset,getHeight()):0;
+        int t=pages&&!fullscreen?ReaderPageMath.inset(topInset,getHeight()):0;
+        int b=pages&&!fullscreen?ReaderPageMath.inset(bottomInset,getHeight()):0;
         if(getPaddingTop()!=t||getPaddingBottom()!=b)setPadding(0,t,0,b);
     }
     @Override protected void onSizeChanged(int w,int h,int oldw,int oldh){
@@ -224,12 +229,26 @@ final class ReaderPageList extends RecyclerView {
         return false;
     }
     private boolean markedAt(float x,float y){for(int i=0;i<getChildCount();i++)if(markedAt(getChildAt(i),x,y))return true;return false;}
+    /** Blank space/cover/live text may not have a TextView tap handler. Never steal
+     * clicks from an interactive descendant, including inline translation cards. */
+    private boolean interactiveAt(View view,float x,float y){
+        if(view.getVisibility()!=View.VISIBLE)return false;
+        Rect bounds=new Rect(0,0,view.getWidth(),view.getHeight());offsetDescendantRectToMyCoords(view,bounds);
+        if(!bounds.contains((int)x,(int)y))return false;
+        if(view.isClickable()||view.isLongClickable()||view.getTag()==INLINE_GESTURE)return true;
+        if(view instanceof ViewGroup){ViewGroup group=(ViewGroup)view;
+            for(int i=0;i<group.getChildCount();i++)if(interactiveAt(group.getChildAt(i),x,y))return true;
+        }
+        return false;
+    }
+    private boolean interactiveAt(float x,float y){for(int i=0;i<getChildCount();i++)if(interactiveAt(getChildAt(i),x,y))return true;return false;}
     @Override public boolean dispatchTouchEvent(MotionEvent event){
         if(!pages)return super.dispatchTouchEvent(event);
         final int action=event.getActionMasked();
         if(action==MotionEvent.ACTION_DOWN){
             cancelAnimation();recycleVelocity();tracking=host.mayTurn();captured=false;invalidPointer=false;
             pointer=event.getPointerId(0);downX=event.getX();downY=event.getY();inlineGesture=markedAt(downX,downY);
+            interactiveDown=fullscreen&&interactiveAt(downX,downY);tapMoved=false;
             if(tracking){velocity=VelocityTracker.obtain();velocity.addMovement(event);}
             if(tracking&&(downY<getPaddingTop()||downY>=pageBottom())){captured=true;return true;}
             boolean handled=super.dispatchTouchEvent(event);return handled||tracking;
@@ -237,13 +256,14 @@ final class ReaderPageList extends RecyclerView {
         if(!tracking)return super.dispatchTouchEvent(event);
         if(velocity!=null)velocity.addMovement(event);
         if(action==MotionEvent.ACTION_POINTER_DOWN||action==MotionEvent.ACTION_POINTER_UP){
-            invalidPointer=true;
+            invalidPointer=true;tapMoved=true;
             if(!captured){MotionEvent cancel=MotionEvent.obtain(event);cancel.setAction(MotionEvent.ACTION_CANCEL);try{super.dispatchTouchEvent(cancel);}finally{cancel.recycle();}captured=true;}
         }
         if(action==MotionEvent.ACTION_MOVE&&!captured){
             if(!host.mayTurn()){tracking=false;recycleVelocity();return super.dispatchTouchEvent(event);}
             int at=event.findPointerIndex(pointer);if(at<0)invalidPointer=true;
             else{float dx=event.getX(at)-downX,dy=event.getY(at)-downY;
+                if(Math.abs(dx)>slop||Math.abs(dy)>slop)tapMoved=true;
                 boolean inline=inlineGesture&&dx>0&&Math.abs(dx)>Math.abs(dy);
                 if(!inline&&(Math.abs(dx)>slop||Math.abs(dy)>slop)){
                     MotionEvent cancel=MotionEvent.obtain(event);cancel.setAction(MotionEvent.ACTION_CANCEL);try{super.dispatchTouchEvent(cancel);}finally{cancel.recycle();}captured=true;
@@ -266,8 +286,11 @@ final class ReaderPageList extends RecyclerView {
                 else if(commit)commitTurn(direction,true);else cancelAnimation();
             }return true;
         }
+        boolean blankTap=fullscreen&&action==MotionEvent.ACTION_UP&&!invalidPointer&&!tapMoved&&!interactiveDown&&!inlineGesture&&host.mayTurn()
+            &&ReaderFullscreen.shortTap(event.getEventTime()-event.getDownTime(),event.getX()-downX,event.getY()-downY,slop,ViewConfiguration.getLongPressTimeout());
         if(action==MotionEvent.ACTION_UP||action==MotionEvent.ACTION_CANCEL){tracking=false;recycleVelocity();}
-        return super.dispatchTouchEvent(event);
+        boolean handled=super.dispatchTouchEvent(event);
+        return (blankTap&&host.onPageTap(event.getX(),event.getY()))||handled;
     }
     @Override public boolean onKeyDown(int key,KeyEvent e){
         if(pages&&host.mayTurn()){

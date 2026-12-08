@@ -10,20 +10,21 @@ final class ReaderSheets {
         BOOKMARKS("Все закладки",R.drawable.ic_bookmark), QUOTES("Все цитаты",R.drawable.ic_reader_quote),
         VOICE("Голос озвучки",R.drawable.ic_tts_engine), TRANSLATE("Перевод",R.drawable.ic_translate),
         DOWNLOAD("Загрузка озвучки",R.drawable.ic_downloads), DICTIONARY("Словарь TTS",R.drawable.ic_edge_dictionary),
-        SAVE("Сохранить локально",R.drawable.ic_save_local);
+        SAVE("Сохранить локально",R.drawable.ic_save_local),
+        FULLSCREEN("Полноэкранный режим",R.drawable.ic_reader_fullscreen);
         final String label;final int icon;Action(String label,int icon){this.label=label;this.icon=icon;}
     }
     interface ActionChoice {void select(Action action);}
     private ReaderSheets(){}
     static void modes(Activity owner,int mode,UiNavigationSheet.IndexChoice selected){UiNavigationSheet.showModes(owner,mode,selected);}
-    static Action[] actions(boolean tts,boolean temporary){
+    static Action[] actions(boolean tts,boolean temporary,boolean pages){
         java.util.ArrayList<Action> items=new java.util.ArrayList<>();
-        for(Action a:Action.values()){if(a==Action.VOICE&&!tts||a==Action.SAVE&&!temporary)continue;items.add(a);}
+        for(Action a:Action.values()){if(a==Action.VOICE&&!tts||a==Action.SAVE&&!temporary||a==Action.FULLSCREEN&&(!pages||tts))continue;items.add(a);}
         return items.toArray(new Action[0]);
     }
-    static void overflow(Activity owner,View anchor,boolean tts,boolean temporary,ActionChoice selected){
-        Action[] items=actions(tts,temporary);String[] labels=new String[items.length];int[] icons=new int[items.length];
-        for(int i=0;i<items.length;i++){labels[i]=items[i].label;icons[i]=items[i].icon;}
+    static void overflow(Activity owner,View anchor,boolean tts,boolean temporary,boolean pages,boolean fullscreen,ActionChoice selected){
+        Action[] items=actions(tts,temporary,pages);String[] labels=new String[items.length];int[] icons=new int[items.length];
+        for(int i=0;i<items.length;i++){boolean exit=items[i]==Action.FULLSCREEN&&fullscreen;labels[i]=exit?"Выйти из полноэкранного режима":items[i].label;icons[i]=exit?R.drawable.ic_reader_fullscreen_exit:items[i].icon;}
         UiNavigationSheet.showActions(owner,anchor,"Дополнительно",labels,icons,i->selected.select(items[i]));
     }
 }

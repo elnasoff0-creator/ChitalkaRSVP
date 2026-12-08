@@ -74,6 +74,7 @@ public class ReaderActivity extends NavigationActivity {
     private ReaderPageList textList;
     private ImageButton toolbarViewAction;
     private boolean viewPages,preferredPages,pageAnimation=true;
+    private boolean preferredFullscreen,fullscreenPagesActive,fullscreenPanelsShown;
     private int pageEffect=ReaderPageMath.REVEAL;
     private LinearLayoutManager layoutManager;
     private ChunkAdapter chunkAdapter;
@@ -240,7 +241,7 @@ public class ReaderActivity extends NavigationActivity {
     private int pausePunctuationPercent=60,pauseLongPercent=50,pauseSentencePercent=120,pauseParagraphPercent=150;
     private boolean focusPoint=true,focusLinesEnabled=true,playing=false,selecting=false,selectedWordActive=false;
     private boolean userScrolling=false,restoringScroll=false;
-    // Overlay controls replace the legacy immersive fullscreen preference entirely.
+    // The full-screen page preference is independent of temporary control visibility.
     private boolean normalChromeVisible=false;
     private final Runnable ttsUiTick=new Runnable(){@Override public void run(){
         long scheduledAt=ttsTickDueAt;
@@ -385,6 +386,7 @@ public class ReaderActivity extends NavigationActivity {
         if(!docUri.isEmpty())load(Uri.parse(docUri),getIntent().getBooleanExtra("reset",false));
     }
     private void readPreferences(){
+        preferredFullscreen=prefs.getBoolean(ReaderFullscreen.ENABLED,false);
         hidePlayOnScroll=prefs.getBoolean(ReaderScrollControls.HIDE_PLAY,false);
         hideSleepOnScroll=prefs.getBoolean(ReaderScrollControls.HIDE_SLEEP,false);
         preferredPages=prefs.getBoolean(ReaderPageMath.MODE,false);pageAnimation=prefs.getBoolean(ReaderPageMath.ANIMATE,true);pageEffect=ReaderPageMath.effect(prefs.getInt(ReaderPageMath.EFFECT,ReaderPageMath.REVEAL));
@@ -492,6 +494,7 @@ public class ReaderActivity extends NavigationActivity {
         accentAtDraw=UiColorScheme.accent(this);panelAtDraw=panelColor();
         lastAppliedFont=ReaderFontLibrary.appearanceKey(this,prefs);
         stop();
+        fullscreenPagesActive=false;fullscreenPanelsShown=false;
         sceneRoot=new FrameLayout(this);
         root=column();root.setPadding(0,0,0,0);root.setBackgroundColor(bg);
         sceneRoot.addView(root,new FrameLayout.LayoutParams(-1,-1));
@@ -500,7 +503,7 @@ public class ReaderActivity extends NavigationActivity {
         View androidContent=findViewById(android.R.id.content);
         if(androidContent!=null)androidContent.setPadding(0,0,0,0);
         SafeSystemBars.install(this);
-        SafeSystemBars.matchBackground(this,bg);
+        applySystemBars(false);
         toolbarStack=column();
         int opaque=bg|0xff000000;
         android.graphics.drawable.GradientDrawable toolbarFade=new android.graphics.drawable.GradientDrawable(
@@ -612,8 +615,9 @@ public class ReaderActivity extends NavigationActivity {
         LinearLayout.LayoutParams settingsLp=new LinearLayout.LayoutParams(dp(44),dp(44));settingsLp.leftMargin=dp(5);
         ImageButton overflowMenu=icon(R.drawable.ic_more_vertical,v->{
             if(liveTranslation!=null){liveMenu(v);return;}if(translationOpening)return;
-            ReaderSheets.overflow(this,v,mode==TTS,WebPageImporter.temporary(this,docUri),action->{
+            ReaderSheets.overflow(this,v,mode==TTS,WebPageImporter.temporary(this,docUri),viewPages&&!(mode==RSVP&&playing),fullscreenPagesActive,action->{
                 switch(action){
+                    case FULLSCREEN:togglePageFullscreen();break;
                     case SEARCH:showBookSearch();break;
                     case NOTES:showNotes();break;
                     case BOOKMARKS:showBookmarks();break;
@@ -720,6 +724,7 @@ public class ReaderActivity extends NavigationActivity {
             public boolean mayTurn(){return mode!=TTS&&!translationOpening&&!selectionDragging&&selectionFrom<0&&!(mode==RSVP&&playing);}
             public void beforeManualTurn(){beginPageBrowse();}
             public void afterManualTurn(boolean moved){finishPageBrowse(moved);}
+            public boolean onPageTap(float x,float y){return toggleFullscreenAt(x,y);}
         });textList.setLayoutManager(layoutManager);applyEffectivePages();
         textList.setItemAnimator(null);textList.setHasFixedSize(false);
         textList.setBackgroundColor(Color.TRANSPARENT);
@@ -819,7 +824,7 @@ public class ReaderActivity extends NavigationActivity {
                     selectionMenuAfterScroll=true;dismissSelectionMenu();
                 }
                 if(userScrolling&&dy!=0)chteicoTouch();
-                if(ReaderScrollControls.manualMovement(userScrolling,restoringScroll,dy,dp(1))){
+                if(!fullscreenPagesActive&&ReaderScrollControls.manualMovement(userScrolling,restoringScroll,dy,dp(1))){
                     setToolbarExpanded(dy<0);
                     if(contentsAction!=null)contentsAction.setVisibility(dy<0?View.VISIBLE:View.INVISIBLE);
                     if(toolbarWpm!=null)toolbarWpm.setVisibility(dy<0&&mode!=NORMAL?View.VISIBLE:View.INVISIBLE);
@@ -1220,6 +1225,7 @@ public class ReaderActivity extends NavigationActivity {
         if(live.ready()){labels.add("Открыть готовую главу");actions.add(()->live.openReady(live.readingMode));icons.add(R.drawable.ic_book);}
         if(live.failed()){labels.add("Продолжить перевод");actions.add(live::start);icons.add(R.drawable.ic_translate);}
         labels.add("Настройки переводчика");actions.add(()->startActivity(new Intent(this,TranslationSettingsActivity.class)));icons.add(R.drawable.ic_settings);
+        if(viewPages){labels.add(fullscreenPagesActive?"Выйти из полноэкранного режима":"Полноэкранный режим");actions.add(this::togglePageFullscreen);icons.add(fullscreenPagesActive?R.drawable.ic_reader_fullscreen_exit:R.drawable.ic_reader_fullscreen);}
         labels.add("Настройки чтения");actions.add(this::settings);icons.add(R.drawable.ic_book);
         int[] symbols=new int[icons.size()];for(int i=0;i<symbols.length;i++)symbols[i]=icons.get(i);
         if(anchor==null)UiNavigationSheet.showActionSheet(this,"Перевод · "+live.settings.label(),labels.toArray(new String[0]),symbols,w->actions.get(w).run());
@@ -1228,12 +1234,12 @@ public class ReaderActivity extends NavigationActivity {
     void leaveLiveTranslation(ReaderLiveTranslation live,int at){if(!isLiveTranslation(live))return;
         live.persistPosition();live.stop();liveTranslation=null;
         index=map.atCharacter(at);viewportWord=-1;followSuspended=false;mode=live.readingMode;userScrolling=false;
-        getIntent().putExtra("word_index",index);translationOpening=true;load(Uri.parse(docUri),false);
+        getIntent().putExtra("word_index",index);translationOpening=true;applyFullscreenUi();load(Uri.parse(docUri),false);
         // Same Activity; refresh linked chapter cards from the immutable source.
     }
     void finishLiveTranslation(ReaderLiveTranslation live,TranslatedBookSession.Result result,int requestedMode){
         if(!isLiveTranslation(live))return;
-        live.persistPosition();live.stop();liveTranslation=null;translationOpening=true;
+        live.persistPosition();live.stop();liveTranslation=null;translationOpening=true;applyFullscreenUi();
         mode=requestedMode;index=result.word;viewportWord=-1;followSuspended=false;userScrolling=false;
         getIntent().putExtra("book_uri",result.uri).putExtra("word_index",result.word);
         TranslationLinks.remember(this,live.source,result.uri);
@@ -1480,7 +1486,7 @@ public class ReaderActivity extends NavigationActivity {
         if(y+dp(150)>screenHeight-dp(16))y=(int)(location[1]+localY)-dp(153);
         window.showAtLocation(sceneRoot,Gravity.NO_GRAVITY,x,Math.max(dp(25),y));
     }
-    private boolean handleTextTap(ChunkAdapter.Holder holder,float tapX,float tapY){
+    private boolean handleTextTap(ChunkAdapter.Holder holder,float tapX,float tapY,boolean shortTap){
         if(selectionFrom>=0){clearSelection();return true;}
         if(tapX<=dp(26)){
             java.util.ArrayList<ReaderAnnotationsStore.Annotation> onLine=notesAtLine(holder,tapY);
@@ -1497,14 +1503,21 @@ public class ReaderActivity extends NavigationActivity {
             if(!marks.isEmpty()){showBookmarkChoices(marks);return true;}
         }
         boolean selectingWord=(mode==CURSOR)||(mode==NORMAL&&selecting)||(mode==RSVP&&!playing)||(mode==TTS);
-        int tapped=wordAt(holder,tapX,tapY);if(tapped<0)return true;
-        if(mode==NORMAL&&!selecting){
+        int tapped=wordAt(holder,tapX,tapY);
+        boolean fullscreenTap=false;
+        if(shortTap&&fullscreenPagesActive&&textList!=null){
+            Rect bounds=new Rect(0,0,holder.value.getWidth(),holder.value.getHeight());
+            textList.offsetDescendantRectToMyCoords(holder.value,bounds);
+            fullscreenTap=fullscreenTapZone(bounds.left+tapX,bounds.top+tapY);
+        }
+        if(tapped>=0&&(mode==NORMAL&&!selecting||fullscreenTap)){
             java.util.ArrayList<ReaderAnnotationsStore.Annotation> onWord=new java.util.ArrayList<>();
             for(ReaderAnnotationsStore.Annotation note:annotations)
                 if(!note.note.isEmpty()&&note.contains(tapped))onWord.add(note);
             if(!onWord.isEmpty()){showNoteChoices(onWord,holder.value,tapY);return true;}
         }
-        if(!selectingWord)return true;
+        if(fullscreenTap){setFullscreenPanels(!fullscreenPanelsShown,true);return true;}
+        if(tapped<0||!selectingWord)return true;
         int old=index;selectedWordActive=true;
         abandonViewportPreview();
         if(mode==TTS)selectTtsWord(tapped);else index=tapped;
@@ -1674,7 +1687,7 @@ public class ReaderActivity extends NavigationActivity {
                         cancelLongPress(view);
                         boolean tap=event.getPointerCount()==1&&!userScrolling&&
                             touch.up(event.getPointerId(0),holder.getBindingAdapterPosition());
-                        if(tap)handleTextTap(holder,event.getX(),event.getY());
+                        if(tap)handleTextTap(holder,event.getX(),event.getY(),event.getEventTime()-event.getDownTime()<ViewConfiguration.getLongPressTimeout());
                         return true;
                     }
                     if(action==MotionEvent.ACTION_CANCEL||action==MotionEvent.ACTION_POINTER_DOWN
@@ -1767,6 +1780,7 @@ public class ReaderActivity extends NavigationActivity {
         setScrollControlsHidden(false);
         if(textList==null)return;
         textList.configure(pages,pageAnimation);
+        syncPageFullscreen(false);applyFullscreenUi();
         if(liveTranslation!=null){if(row>=0)layoutManager.scrollToPositionWithOffset(row,relative);return;}
         if(!ordinary)return;
         if(mode==NORMAL){
@@ -1845,11 +1859,11 @@ public class ReaderActivity extends NavigationActivity {
     private void applyScrollControlsVisibility(){
         if(controls!=null){
             boolean available=mode!=NORMAL&&liveTranslation==null;
-            int visibility=!available?View.GONE:ReaderScrollControls.visible(hidePlayOnScroll,scrollControlsHidden)?View.VISIBLE:View.INVISIBLE;
+            int visibility=!available?View.GONE:(fullscreenPagesActive||ReaderScrollControls.visible(hidePlayOnScroll,scrollControlsHidden))?View.VISIBLE:View.INVISIBLE;
             if(controls.getVisibility()!=visibility)controls.setVisibility(visibility);
         }
         if(toolbarSleepAction!=null){
-            int visibility=ReaderScrollControls.visible(hideSleepOnScroll,scrollControlsHidden)?View.VISIBLE:View.INVISIBLE;
+            int visibility=(fullscreenPagesActive||ReaderScrollControls.visible(hideSleepOnScroll,scrollControlsHidden))?View.VISIBLE:View.INVISIBLE;
             if(toolbarSleepAction.getVisibility()!=visibility)toolbarSleepAction.setVisibility(visibility);
         }
     }
@@ -1885,13 +1899,99 @@ public class ReaderActivity extends NavigationActivity {
         if(mode==RSVP)updateWord();
         refreshHighlight(index);updateProgress();applyFullscreenUi();
     }
+    private boolean fullscreenTapZone(float x,float y){
+        if(!fullscreenPagesActive||textList==null||translationOpening||selectionDragging||selectionFrom>=0)return false;
+        // With the top overlay open, its own buttons retain their touch targets.
+        // The upper toggle zone moves immediately below that overlay, not the page.
+        int upperStart=fullscreenPanelsShown&&toolbarStack!=null?toolbarStack.getHeight():0;
+        return ReaderFullscreen.tapZone(mode,selecting,x,y,textList.getWidth(),textList.getHeight(),upperStart,dp(64));
+    }
+    private boolean toggleFullscreenAt(float x,float y){
+        if(!fullscreenTapZone(x,y))return false;
+        setFullscreenPanels(!fullscreenPanelsShown,true);return true;
+    }
+    private void togglePageFullscreen(){
+        if(!viewPages||mode==TTS||mode==RSVP&&playing||translationOpening||textList==null)return;
+        preferredFullscreen=!preferredFullscreen;prefs.edit().putBoolean(ReaderFullscreen.ENABLED,preferredFullscreen).apply();
+        syncPageFullscreen(true);applyFullscreenUi();
+        if(preferredFullscreen)Toast.makeText(this,mode==NORMAL&&!selecting?"Коснитесь центра или верхней части экрана для вызова панелей":"Коснитесь верхней центральной области для вызова панелей",Toast.LENGTH_SHORT).show();
+    }
+    /** Called only for a real geometry transition; temporary chrome never reaches this method. */
+    private void syncPageFullscreen(boolean preserveAnchor){
+        if(textList==null||readingFrame==null||root==null||bottomBar==null||words.length==0)return;
+        boolean target=!translationOpening&&ReaderFullscreen.active(preferredFullscreen,viewPages,mode,playing);
+        if(target==fullscreenPagesActive)return;
+        int row=-1,relative=0,anchor=-1;
+        final int oldWidth=textList.getWidth();
+        if(preserveAnchor&&layoutManager!=null&&textList.getVisibility()==View.VISIBLE&&!restoringScroll){
+            row=layoutManager.findFirstVisibleItemPosition();
+            View first=row<0?null:layoutManager.findViewByPosition(row);
+            if(first!=null)relative=first.getTop()-textList.getPaddingTop();
+            if(liveTranslation==null&&row>0)anchor=mode==CURSOR&&playing&&!followSuspended?index:visiblePageWord();
+        }
+        if(anchor>=0&&mode==NORMAL){viewportWord=anchor;followSuspended=true;
+            if(!docUri.isEmpty())prefs.edit().putInt(ReaderPageMath.POSITION+docUri,anchor).apply();}
+        fullscreenPagesActive=target;
+        textList.configureFullscreen(target);
+        // Both normal and fullscreen pages have a fixed viewport while transient controls appear.
+        applySystemBars(target);
+        toolbarExpanded=true;scrollControlsHidden=false;
+        if(contentsAction!=null)contentsAction.setVisibility(View.VISIBLE);
+        ReaderToolbarController.reset(toolbarStack);
+        setFullscreenPanels(!target,false);
+        if(row>=0&&layoutManager!=null){
+            if(ttsScrollController!=null)ttsScrollController.cancel("FULLSCREEN_REFLOW");
+            tocPreviewGeneration++;final long epoch=++viewportNavigationEpoch;
+            layoutManager.scrollToPositionWithOffset(row,relative);
+            if(anchor>=0){
+                // A vertical-only reflow keeps the exact row offset, including a partially
+                // visible cover, paragraph or inline translation. If the safe width changes
+                // (e.g. side navigation in landscape), restore the actual text word instead.
+                final int word=anchor;final ReaderPageList list=textList;restoringScroll=true;
+                final ViewTreeObserver observer=list.getViewTreeObserver();
+                observer.addOnPreDrawListener(new ViewTreeObserver.OnPreDrawListener(){
+                    @Override public boolean onPreDraw(){
+                        ViewTreeObserver current=list.getViewTreeObserver();
+                        if(current.isAlive())current.removeOnPreDrawListener(this);
+                        if(list!=textList||epoch!=viewportNavigationEpoch||isDestroyed()||isFinishing())return true;
+                        if(list.getWidth()!=oldWidth||mode==CURSOR&&playing&&!followSuspended)
+                            positionReaderAtWord(mode==CURSOR&&playing&&!followSuspended?index:word,epoch,0,false,false);
+                        else restoringScroll=false;
+                        return true;
+                    }
+                });
+            }
+        }
+        updateProgress();
+    }
+    private void setFullscreenPanels(boolean shown,boolean animated){
+        if(!fullscreenPagesActive)shown=true;
+        if(animated&&fullscreenPanelsShown==shown)return;
+        fullscreenPanelsShown=shown;
+        applyScrollControlsVisibility();
+        setFullscreenOverlay(toolbarStack,shown,animated);
+        setFullscreenOverlay(bottomBar,shown,animated);
+    }
+    private void setFullscreenOverlay(View panel,boolean shown,boolean animated){
+        if(panel==null)return;
+        panel.animate().cancel();panel.setTranslationY(0f);
+        if(!animated||Build.VERSION.SDK_INT>=26&&!android.animation.ValueAnimator.areAnimatorsEnabled()){
+            panel.setAlpha(shown?1f:0f);panel.setVisibility(shown?View.VISIBLE:View.INVISIBLE);return;
+        }
+        if(shown&&panel.getVisibility()!=View.VISIBLE)panel.setAlpha(0f);
+        panel.setVisibility(View.VISIBLE);
+        panel.animate().alpha(shown?1f:0f).setDuration(180).withEndAction(()->{
+            if(fullscreenPagesActive&&!fullscreenPanelsShown)panel.setVisibility(View.INVISIBLE);
+        }).start();
+    }
     /** The reader content never changes size when floating controls are shown/hidden. */
     private void applyFullscreenUi(){
         if(root==null||words.length==0||readingFrame==null)return;
-        if(toolbarStack!=null)toolbarStack.setVisibility(toolbarExpanded?View.VISIBLE:View.INVISIBLE);
+        syncPageFullscreen(false);
+        if(!fullscreenPagesActive&&toolbarStack!=null)toolbarStack.setVisibility(toolbarExpanded?View.VISIBLE:View.INVISIBLE);
         if(modeRow!=null)modeRow.setVisibility(View.GONE);
         applyScrollControlsVisibility();
-        if(bottomBar!=null)bottomBar.setVisibility(View.VISIBLE);
+        if(!fullscreenPagesActive&&bottomBar!=null)bottomBar.setVisibility(View.VISIBLE);
         if(toolbarWpm!=null)toolbarWpm.setVisibility(mode==NORMAL?View.GONE:View.VISIBLE);
         if(floatingPlayButton!=null)floatingPlayButton.setVisibility(View.GONE);
         if(mode==RSVP&&playing&&textList!=null)textList.setVisibility(View.GONE);
@@ -1907,9 +2007,9 @@ public class ReaderActivity extends NavigationActivity {
         root.setPadding(0,0,0,0);
         readingFrame.setPadding(0,0,0,0);
         readingFrame.setBackgroundColor(bg);
-        applySystemBars(false);
+        SafeSystemBars.matchBackground(this,bg);
     }
-    // The overlay layout no longer uses legacy fullscreen positioning, but
+    // Fullscreen pages leave the existing playback handlers intact;
     // the RSVP, cursor and TTS playback controls must retain their handlers.
     private void removeCountdownRing(){
         if(countdownRing==null)return;
@@ -2062,12 +2162,12 @@ public class ReaderActivity extends NavigationActivity {
         }
     }
     private void applySystemBars(boolean immersive){
-        // WindowInsets keep content below the status bar; transparent system bars
-        // continue the book background without ever hiding system navigation.
         SafeSystemBars.matchBackground(this,bg);
+        SafeSystemBars.readerFullscreen(this,immersive,!readerWasPaused&&!isFinishing()&&!isDestroyed());
     }
     @Override public void onWindowFocusChanged(boolean hasFocus){
         super.onWindowFocusChanged(hasFocus);
+        if(hasFocus&&fullscreenPagesActive&&!readerWasPaused)applySystemBars(true);
     }
     private void changeSpeed(int delta){wpm=Math.max(100,Math.min(1000,wpm+delta));if(speedView!=null)speedView.setText(String.valueOf(wpm));saveLight(true);
         if(playing&&!waitingForStart){handler.removeCallbacks(ticker);scheduleReadingTick(true);}}
@@ -2499,6 +2599,7 @@ public class ReaderActivity extends NavigationActivity {
         });
     }
     private void setToolbarExpanded(boolean show){
+        if(fullscreenPagesActive){setFullscreenPanels(show,true);return;}
         setScrollControlsHidden(!show);
         if(toolbarExpanded==show)return;
         toolbarExpanded=show;
@@ -2532,6 +2633,7 @@ public class ReaderActivity extends NavigationActivity {
         pendingTtsWord=-1;speechPosition.reset();
         mode=next;applyEffectivePages();selecting=false;selectedWordActive=false;normalChromeVisible=false;toolbarExpanded=true;scrollControlsHidden=false;
         ReaderToolbarController.reset(toolbarStack);
+        if(fullscreenPagesActive)setFullscreenPanels(fullscreenPanelsShown,false);
         updateModeUI();refreshHighlight(old);
         if(previousMode==TTS||next==TTS){followSuspended=false;viewportWord=-1;}
         if(!followSuspended)returnToActiveWord();
@@ -2708,7 +2810,7 @@ public class ReaderActivity extends NavigationActivity {
     private Thread bookLoadThread;
     private int bookLoadSerial;
     private void load(Uri uri,boolean reset){
-        if(liveTranslation!=null){ReaderLiveTranslation live=liveTranslation;live.persistPosition();live.stop();liveTranslation=null;mode=live.readingMode;translationOpening=true;}
+        if(liveTranslation!=null){ReaderLiveTranslation live=liveTranslation;live.persistPosition();live.stop();liveTranslation=null;mode=live.readingMode;translationOpening=true;applyFullscreenUi();}
         cancelInlineTasks();
         if(bookLoadThread!=null)bookLoadThread.interrupt();
         if(speechWarmup!=null)speechWarmup.interrupt();
@@ -3438,8 +3540,8 @@ public class ReaderActivity extends NavigationActivity {
         });
     }
     @Override protected void onResume(){super.onResume();
-        if(liveTranslation!=null){readerWasPaused=false;readPreferences();mode=NORMAL;applyEffectivePages();startReaderSleepUi();applyReaderAppearance();applyScrollControlsVisibility();liveTranslation.resumeView();return;}
-        if(translationOpening){readerWasPaused=false;startReaderSleepUi();return;}
+        if(liveTranslation!=null){readerWasPaused=false;readPreferences();mode=NORMAL;applyEffectivePages();startReaderSleepUi();applyReaderAppearance();syncPageFullscreen(true);applyFullscreenUi();applySystemBars(fullscreenPagesActive);applyScrollControlsVisibility();liveTranslation.resumeView();return;}
+        if(translationOpening){readerWasPaused=false;startReaderSleepUi();applySystemBars(false);return;}
         final boolean resumedFromPause=readerWasPaused;
         final boolean resumeSpeechMode=mode==TTS;
         readerWasPaused=false;startReaderSleepUi();
@@ -3478,6 +3580,7 @@ public class ReaderActivity extends NavigationActivity {
             ||oldWordColor!=ttsWordHighlightColor||oldWordOpacity!=ttsWordHighlightOpacity||oldWordEnabled!=ttsWordHighlightEnabled||oldFocus!=focusColor||oldLineColor!=lineColor
             ||oldLinePos!=linePosition||oldPoint!=focusPoint||oldLines!=focusLinesEnabled))applyReaderAppearance();
         else if(words.length>0){updateVisibleAnnotations();updateCursorScrollAction();}
+        syncPageFullscreen(true);applyFullscreenUi();applySystemBars(fullscreenPagesActive);
         applyScrollControlsVisibility();
         }
         // Arm after any preference-driven redraw has established the new epoch.
@@ -3492,10 +3595,14 @@ public class ReaderActivity extends NavigationActivity {
         }
     }
     @Override protected void onPause(){
+        // Save the visible page, not an earlier playback cursor, before layout changes.
+        if(fullscreenPagesActive&&mode==NORMAL&&liveTranslation==null&&!translationOpening&&!restoringScroll&&textList!=null&&textList.getVisibility()==View.VISIBLE){
+            rememberVisibleViewport();if(viewportWord>=0&&!docUri.isEmpty()){followSuspended=true;prefs.edit().putInt(ReaderPageMath.POSITION+docUri,viewportWord).apply();}
+        }
         handler.removeCallbacks(readerSleepTick);if(readerSleepClock!=null&&mode!=TTS){if(readerSleepClock.tick(false))ReaderSleepNotice.publish(this,docUri);readerSleepClock.freeze();}if(textList!=null)textList.resetPages();
         if(liveTranslation!=null||translationOpening){readerWasPaused=true;if(liveTranslation!=null)liveTranslation.persistPosition();
             if(localStateReceiverRegistered){try{this.unregisterReceiver(localStateReceiver);}catch(Exception ignored){}localStateReceiverRegistered=false;}
-            super.onPause();return;}
+            applySystemBars(fullscreenPagesActive);super.onPause();return;}
         readerWasPaused=true;
         resumeTtsFollowEpoch=-1L;
         flushChteicoWords();
@@ -3509,7 +3616,7 @@ public class ReaderActivity extends NavigationActivity {
         if(localStateReceiverRegistered){try{this.unregisterReceiver(localStateReceiver);}catch(Exception ignored){}
             localStateReceiverRegistered=false;}
         chteicoResumed=false;handler.removeCallbacks(chteicoReadTick);
-        chteicoCompleteIfReachedEnd();save();stop();super.onPause();
+        chteicoCompleteIfReachedEnd();save();stop();applySystemBars(fullscreenPagesActive);super.onPause();
     }
     @Override protected void onDestroy(){
         handler.removeCallbacks(readerSleepTick);if(textList!=null)textList.resetPages();
@@ -3541,6 +3648,7 @@ public class ReaderActivity extends NavigationActivity {
     }
     @Override public void onBackPressed(){
         if(UniversalDrawer.closeIfOpen(this))return;
+        if(fullscreenPagesActive&&!fullscreenPanelsShown&&selectionFrom<0){setFullscreenPanels(true,true);return;}
         if(liveTranslation!=null){liveTranslation.back();return;}if(translationOpening)return;
         if(webSaving)return;
         if(!webPromoted&&WebPageImporter.temporary(this,docUri)){

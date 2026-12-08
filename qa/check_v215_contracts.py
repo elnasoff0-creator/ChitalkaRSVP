@@ -11,5 +11,5 @@ assert 'setTextIsSelectable(true)' not in r and 'new InlineTranslationGesture' i
 assert 'menu.getMenu().add("Удалить")' in r and 'menu.getMenu().add("Копировать")' in r
 assert 'collapsing=null' in inline and 'preserveInlineViewport' in r
 assert 'AppToolbar.add' in settings and 'ReaderButtonColors' in settings and 'UiColorScheme.selectionOutline' in settings and 'SelectionMark.attach' in settings and 'SwipeDialogs.Builder' in settings
-assert 'versionCode 22300' in (root/'app/build.gradle').read_text()
+assert 'versionCode 22400' in (root/'app/build.gradle').read_text()
 print('PASS: v215 in-reader translation, source-offset rows, native line reservations, gesture/menu isolation, lifecycle and themed settings wiring (static)')
