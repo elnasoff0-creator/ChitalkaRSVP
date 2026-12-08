@@ -34,6 +34,44 @@ final class ReaderBookImages {
         final Map<String,Image> byKey=new HashMap<>();
         final ArrayList<Placement> placements=new ArrayList<>();
         boolean anchored;
+        String coverResource="",coverPageResource="";
+        String coverDecisionKey,coverDecision,sourceStamp="";
+        /** Only the first occurrence at the start of the book is a header candidate. */
+        Placement initialCover(String fingerprint){
+            if(!anchored||placements.isEmpty())return null;
+            Placement first=placements.get(0);
+            if(first.offset!=0)return null;
+            Image declared=byKey.get(coverResource);
+            if(byKey.get(coverPageResource)==first.image&&!coverPageResource.isEmpty())return first;
+            if(declared!=null&&(declared==first.image||declared.fingerprint.equals(first.image.fingerprint)))return first;
+            return fingerprint!=null&&!fingerprint.isEmpty()&&fingerprint.equals(first.image.fingerprint)?first:null;
+        }
+        Placement resolveInitialCover(Context context,String uri,String revision,String fingerprint){
+            if(!anchored&&(!images.isEmpty()||skipped>0))return null;
+            String key=ReaderCoverIdentity.of(uri.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            String signature=ReaderCoverIdentity.of((revision+"\n"+sourceStamp+"\n"+fingerprint).getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            String pref="reader_cover_resolution_v1:"+key;
+            if(!signature.equals(coverDecisionKey)){
+                coverDecisionKey=signature;
+                coverDecision=context.getSharedPreferences("reader",0).getString(pref,"");
+            }
+            String prefix=signature+":";
+            if(coverDecision.startsWith(prefix)){
+                String value=coverDecision.substring(prefix.length());
+                if(value.equals("none"))return null;
+                if(!placements.isEmpty()){
+                    Placement first=placements.get(0);
+                    if(first.offset==0&&value.equals(first.image.fingerprint))return first;
+                }
+            }
+            Placement selected=initialCover(fingerprint);
+            // A failed/partial scan is not a permanent negative result.
+            if(selected!=null||skipped==0){
+                coverDecision=prefix+(selected==null?"none":selected.image.fingerprint);
+                context.getSharedPreferences("reader",0).edit().putString(pref,coverDecision).apply();
+            }
+            return selected;
+        }
         void place(int offset,String key){Image image=byKey.get(key);if(image!=null&&offset>=0&&placements.size()<10000)placements.add(new Placement(offset,image));}
         /** A gallery-only resource cannot replace the independent book header. */
         boolean containsInlineCover(String fingerprint){
@@ -69,6 +107,11 @@ final class ReaderBookImages {
     static Result scan(Context c,Uri source,String expectedText)throws Exception{
         cleanOldCache(c);File dir=File.createTempFile("reader-images-"+android.os.Process.myPid()+"-","",c.getCacheDir());if(!dir.delete()||!dir.mkdir())throw new IOException("Cannot create illustration cache");
         Result result=new Result(dir);boolean success=false;
+        // Supplement the text-cache revision with a modification stamp for same-size replacements.
+        if("file".equals(source.getScheme()))result.sourceStamp=Long.toString(new File(source.getPath()).lastModified());
+        else if("content".equals(source.getScheme()))try(Cursor cur=c.getContentResolver().query(source,new String[]{"last_modified"},null,null,null)){
+            if(cur!=null&&cur.moveToFirst()&&cur.getString(0)!=null)result.sourceStamp=cur.getString(0);
+        }catch(Exception ignored){}
         try{
             String name=filename(c,source).toLowerCase(Locale.ROOT);
             String registered=c.getSharedPreferences("reader",0).getString("text_document_format:"+source,"");
@@ -168,12 +211,19 @@ final class ReaderBookImages {
         Document packageDoc=BookLoader.xml(zipBytes(zip,opf,MAX_XML));Map<String,String> hrefs=new HashMap<>(),types=new HashMap<>();
         NodeList items=packageDoc.getElementsByTagNameNS("*","item");for(int i=0;i<items.getLength();i++){org.w3c.dom.Element item=(org.w3c.dom.Element)items.item(i);hrefs.put(item.getAttribute("id"),item.getAttribute("href"));types.put(item.getAttribute("id"),item.getAttribute("media-type"));}
         NodeList spine=packageDoc.getElementsByTagNameNS("*","itemref");String base=BookLoader.base(opf);
+        String coverId="";NodeList metas=packageDoc.getElementsByTagNameNS("*","meta");
+        for(int i=0;i<metas.getLength();i++){org.w3c.dom.Element m=(org.w3c.dom.Element)metas.item(i);if("cover".equalsIgnoreCase(m.getAttribute("name")))coverId=m.getAttribute("content");}
+        for(int i=0;i<items.getLength();i++){org.w3c.dom.Element item=(org.w3c.dom.Element)items.item(i);if(Arrays.asList(item.getAttribute("properties").split("\\s+")).contains("cover-image")||(!coverId.isEmpty()&&coverId.equals(item.getAttribute("id")))){String resolved=relative(base,item.getAttribute("href"));if(resolved!=null)result.coverResource=resolved;break;}}
         for(int i=0;i<spine.getLength();i++){
             interrupted();String id=((org.w3c.dom.Element)spine.item(i)).getAttribute("idref"),href=hrefs.get(id);if(href==null)continue;
             String path=relative(base,href);if(path==null||zip.getEntry(path)==null){result.skipped++;continue;}
             String type=types.get(id);if(type!=null&&type.startsWith("image/")){fromZip(zip,result,base,href,"");continue;}
             if(type!=null&&type.contains("ncx"))continue;
             try{Element body=BookLoader.readingBody(BookLoader.decode(zipBytes(zip,path,MAX_XML)));
+                if(i==0&&Arrays.asList(body.attr("epub:type").split("\\s+")).contains("cover")&&body.text().trim().isEmpty()){
+                    ArrayList<String> refs=new ArrayList<>();html(body,(raw,label)->refs.add(raw));
+                    if(refs.size()==1){String resource=referenceKey(BookLoader.base(path),refs.get(0));if(resource!=null)result.coverPageResource=resource;}
+                }
                 html(body,(raw,label)->fromZip(zip,result,BookLoader.base(path),raw,label));}
             catch(InterruptedIOException interrupted){throw interrupted;}catch(Exception unreadable){result.skipped++;}
         }
@@ -208,6 +258,7 @@ final class ReaderBookImages {
     private static void placeOffice(Result result,Map<Integer,Integer> offsets,int ordinal,String key,String expected){Integer offset=offsets.get(ordinal);if(offset!=null&&expected!=null)result.place(Math.min(offset,expected.length()),key);}
     private static void fb2(Document doc,Result result)throws Exception{
         Map<String,org.w3c.dom.Element> binaries=new HashMap<>();NodeList nodes=doc.getElementsByTagNameNS("*","binary");
+        NodeList coverPages=doc.getElementsByTagNameNS("*","coverpage");if(coverPages.getLength()>0){NodeList covers=((org.w3c.dom.Element)coverPages.item(0)).getElementsByTagNameNS("*","image");if(covers.getLength()>0){org.w3c.dom.Element cover=(org.w3c.dom.Element)covers.item(0);result.coverResource=cover.getAttributeNS("http://www.w3.org/1999/xlink","href");if(result.coverResource.isEmpty())result.coverResource=cover.getAttribute("href");}}
         for(int i=0;i<nodes.getLength();i++){org.w3c.dom.Element e=(org.w3c.dom.Element)nodes.item(i);binaries.put(e.getAttribute("id"),e);}
         NodeList bodies=doc.getElementsByTagNameNS("*","body");for(int b=0;b<bodies.getLength();b++){
             NodeList images=((org.w3c.dom.Element)bodies.item(b)).getElementsByTagNameNS("*","image");

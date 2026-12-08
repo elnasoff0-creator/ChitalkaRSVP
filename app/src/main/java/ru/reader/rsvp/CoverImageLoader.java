@@ -21,6 +21,7 @@ import java.util.concurrent.Executors;
 /** Shared asynchronous cover loader for website audiobook covers and local EPUB/FB2. */
 final class CoverImageLoader {
     private static final ExecutorService EXEC=Executors.newFixedThreadPool(3);
+    private static final android.os.Handler UI=new android.os.Handler(android.os.Looper.getMainLooper());
     private static final class Artwork {
         final Bitmap bitmap; final String fingerprint;
         Artwork(Bitmap bitmap,String fingerprint){this.bitmap=bitmap;this.fingerprint=fingerprint;}
@@ -32,7 +33,7 @@ final class CoverImageLoader {
     static void invalidateLocal(String uri){
         if(uri!=null&&!uri.isEmpty())MEMORY.remove("web:"+uri);
     }
-    static void invalidateBook(Context c,String uri){MEMORY.remove("book:"+uri);new File(new File(c.getCacheDir(),"download_covers"),key("book:"+uri)+".img").delete();}
+    static void invalidateBook(Context c,String uri){String identity="book:"+TranslationLinks.canonical(c,uri);MEMORY.remove(identity);new File(new File(c.getCacheDir(),"download_covers"),key(identity)+".img").delete();}
     private static Bitmap scaled(byte[] data){
         BitmapFactory.Options check=new BitmapFactory.Options();check.inJustDecodeBounds=true;
         BitmapFactory.decodeByteArray(data,0,data.length,check);
@@ -53,6 +54,7 @@ final class CoverImageLoader {
     /** Optional callback delivers the original bytes' identity only after a successful decode. */
     static void show(ImageView target,String url,boolean textBook,java.util.function.Consumer<String> ready){
         if(url==null||url.isEmpty()){
+            if(ready!=null)ready.accept("");
             target.setTag(null);target.setImageDrawable(null);
             target.setVisibility(android.view.View.INVISIBLE);return;
         }
@@ -128,13 +130,36 @@ final class CoverImageLoader {
                         }
                     }
                     // Local cover.jpg remains the source of truth: don't duplicate it into transient cache.
-                    if(bytes!=null&&!url.startsWith("file:")&&bytes.length>50&&bytes.length<4*1024*1024){try(FileOutputStream out=new FileOutputStream(file)){out.write(bytes);}catch(Exception ignored){}}
+                    if(bytes!=null&&!url.startsWith("file:")&&(!textBook||!CoverLoader.target(app,url).isFile())&&bytes.length>50&&bytes.length<4*1024*1024){try(FileOutputStream out=new FileOutputStream(file)){out.write(bytes);}catch(Exception ignored){}}
                 }
-                if(bytes==null)return;Bitmap image=scaled(bytes);if(image==null)return;
+                if(bytes==null){failure(target,identity,ready);return;}Bitmap image=scaled(bytes);if(image==null){if(file.isFile())file.delete();failure(target,identity,ready);return;}
                 Artwork artwork=new Artwork(image,ReaderCoverIdentity.of(bytes));
                 MEMORY.put(identity,artwork);
-                target.post(()->{if(identity.equals(target.getTag()))display(target,artwork,ready);});
-            }catch(Exception ignored){}
+                UI.post(()->{if(identity.equals(target.getTag()))display(target,artwork,ready);});
+            }catch(Exception|OutOfMemoryError ignored){failure(target,identity,ready);}
         });
+    }
+    private static void failure(ImageView target,String identity,java.util.function.Consumer<String> ready){
+        if(ready!=null)UI.post(()->{if(identity.equals(target.getTag()))ready.accept("");});
+    }
+    static void useReaderFallback(ImageView target,String uri,File source,java.util.function.Consumer<String> ready){
+        Context app=target.getContext().getApplicationContext();String identity="book:"+TranslationLinks.canonical(app,uri);
+        EXEC.execute(()->{try{
+            Artwork existing=MEMORY.get(identity);
+            if(existing!=null){UI.post(()->{if(identity.equals(target.getTag()))display(target,existing,ready);});return;}
+            if(source.length()<=0||source.length()>15*1024*1024){failure(target,identity,ready);return;}
+            byte[] bytes;try(InputStream in=new FileInputStream(source)){bytes=BookLoader.readAll(in);}
+            Bitmap bitmap=scaled(bytes);if(bitmap==null){failure(target,identity,ready);return;}
+            // Store the original bytes in the existing cover cache, not a second reader-only cache.
+            File file=CoverLoader.target(app,uri);
+            BitmapFactory.Options bounds=new BitmapFactory.Options();bounds.inJustDecodeBounds=true;
+            if(file.isFile())BitmapFactory.decodeFile(file.getPath(),bounds);
+            if(!file.isFile()||bounds.outWidth<=0||bounds.outHeight<=0){
+                File temp=File.createTempFile("cover-",".pending",file.getParentFile());
+                try{try(FileOutputStream out=new FileOutputStream(temp)){out.write(bytes);}temp.renameTo(file);}finally{temp.delete();}
+            }
+            Artwork artwork=new Artwork(bitmap,ReaderCoverIdentity.of(bytes));MEMORY.put(identity,artwork);
+            UI.post(()->{if(identity.equals(target.getTag()))display(target,artwork,ready);});
+        }catch(Exception|OutOfMemoryError ignored){failure(target,identity,ready);}});
     }
 }

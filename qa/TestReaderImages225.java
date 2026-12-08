@@ -47,9 +47,19 @@ public class TestReaderImages225 {
         try(ReaderBookImages.Result r=ReaderBookImages.scan(c,Uri.fromFile(fb),text)){
             eq(r.anchored,true);eq(r.containsInlineCover(actualCover),true);eq(r.containsInlineCover(null),false);eq(r.containsInlineCover(""),false);eq(r.containsInlineCover("different-custom-cover"),false);
             eq(r.placements.size(),3);eq(r.images.size(),2);eq(r.placements.get(0).image.fingerprint,coverHash);eq(r.placements.get(1).image.fingerprint,otherHash);eq(r.placements.get(2).image.fingerprint,coverHash);
+            eq(r.initialCover(actualCover)==r.placements.get(0),true);
+            eq(r.resolveInitialCover(c,"test:cover","r1",actualCover)==r.placements.get(0),true);
+            eq(r.resolveInitialCover(c,"test:cover","r1",actualCover)==r.placements.get(0),true);
+            eq(r.resolveInitialCover(c,"test:negative","r1","other")==null,true);
+            eq(r.resolveInitialCover(c,"test:negative","r1","other")==null,true);
+            eq(r.resolveInitialCover(c,"test:negative","r2",actualCover)==r.placements.get(0),true);
+        }
+        try(ReaderBookImages.Result r=ReaderBookImages.scan(c,Uri.fromFile(fb),text)){
+            eq(r.resolveInitialCover(c,"test:cover","r1",actualCover)==r.placements.get(0),true);
+            eq(r.coverDecision!=null&&r.coverDecision.endsWith(coverHash),true);
         }
         try(ReaderBookImages.Result r=ReaderBookImages.scan(c,Uri.fromFile(fb),text+" altered")){
-            eq(r.containsInlineCover(actualCover),false);eq(r.images.size(),2);eq(r.placements.size(),0);
+            eq(r.containsInlineCover(actualCover),false);eq(r.images.size(),2);eq(r.placements.size(),0);eq(r.resolveInitialCover(c,"test:cover","r1",actualCover)==null,true);
         }
         String metadataOnly=start+"<p>Alpha</p><image l:href='#pic'/><p>Beta</p>"+end;
         Files.write(fb.toPath(),bytes(metadataOnly));
@@ -142,6 +152,16 @@ public class TestReaderImages225 {
                 BookLoader.Book epubText=BookLoader.epub(Files.readAllBytes(anchoredEpub.toPath()),"");eq(epubText.text,"Alpha\n\nBeta");verified(context,anchoredEpub,epubText.text,0,1,1,2);
             }
             coverCases(context,home,args.length==0);
+            String sample=System.getenv("SAMPLE_EPUB");
+            if(sample!=null&&!sample.isEmpty()){
+                File sampleBook=new File(sample);byte[] bookBytes=Files.readAllBytes(sampleBook.toPath());
+                try(java.util.zip.ZipFile archive=new java.util.zip.ZipFile(sampleBook)){
+                    byte[] metadataCover=CoverLoader.epub(bookBytes);
+                    try(java.io.InputStream in=archive.getInputStream(archive.getEntry("OEBPS/cover.jpg"))){eq(java.util.Arrays.equals(metadataCover,in.readAllBytes()),true);}
+                    if(args.length==0){String sampleText=BookLoader.epub(bookBytes,"").text;try(ReaderBookImages.Result r=ReaderBookImages.scan(context,Uri.fromFile(sampleBook),sampleText)){eq(r.anchored,true);eq(r.initialCover(ReaderCoverIdentity.of(metadataCover))==r.placements.get(0),true);}}
+                }
+                System.out.println("PASS: user sample EPUB cover resource extraction (full text trace only with jsoup)");
+            }
             eq(cache.list().length,0);
             System.out.println("PASS: "+checks+" image-index assertions ("+(args.length==0?"real jsoup + XML/ZIP fixtures":"XML/ZIP fixtures; HTML/EPUB not run without jsoup")+", Android bitmap bounds simulated with ImageIO)");
         }finally{try(java.util.stream.Stream<Path> paths=Files.walk(root)){paths.sorted(Comparator.reverseOrder()).forEach(p->{try{Files.delete(p);}catch(IOException ignored){}});}}

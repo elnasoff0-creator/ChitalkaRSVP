@@ -53,9 +53,10 @@ jobs:
           done
           echo 'All four release signing secrets are configured.'
 
-      - name: Verify Web Transfer, Wi-Fi download history and regressions v1.11.227
+      - name: Verify Web Transfer, Wi-Fi download history and regressions v1.11.228
         run: |
           bash qa/check_java_syntax.sh
+          python3 qa/check_v228_contracts.py
           bash qa/test_227.sh
           python3 qa/test_reader_cache_227.py
           python3 qa/typecheck_reader_migration_197.py

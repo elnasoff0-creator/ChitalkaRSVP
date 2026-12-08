@@ -1,6 +1,6 @@
 from pathlib import Path
 r=Path(__file__).resolve().parents[1];j=r/'app/src/main/java/ru/reader/rsvp';read=lambda name:(j/(name+'.java')).read_text()
-assert 'versionCode 22700' in (r/'app/build.gradle').read_text()
+assert 'versionCode 22800' in (r/'app/build.gradle').read_text()
 assert 'new File(c.getCacheDir(),"web_pages")' in read('WebPageImporter')
 assert 'WebPageImporter.temporary(this,docUri))return;' in read('ReaderActivity')
 assert 'Сохранить локально' in read('ReaderSheets') and 'Сохранить локально' in read('MainActivity')

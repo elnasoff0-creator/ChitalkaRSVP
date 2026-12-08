@@ -2,7 +2,7 @@ from pathlib import Path
 root=Path(__file__).resolve().parents[1];j=root/'app/src/main/java/ru/reader/rsvp'
 read=lambda n:(j/(n+'.java')).read_text()
 r=read('ReaderActivity');s=read('SettingsActivity');p=read('ReaderPageList');l=read('ReaderLiveTranslation')
-assert 'versionCode 22700; versionName \'1.11.227-beta\'' in (root/'app/build.gradle').read_text()
+assert 'versionCode 22800; versionName \'1.11.228-beta\'' in (root/'app/build.gradle').read_text()
 toolbar_actions = [
     'toolbar.addView(icon(R.drawable.ic_menu_lines,v->UniversalDrawer.show(this))',
     'toolbar.addView(toolbarModeAction,1,toolbarModeLp)',
@@ -26,4 +26,4 @@ for block in ['changeReaderView(boolean pages)','beginPageBrowse()','finishPageB
  part=r.split('private void '+block,1)[1].split('    private void ',1)[0]
  assert 'selectTtsWord(' not in part and 'ttsPlayer.seek' not in part and 'ttsStreamer.seek' not in part
 assert 'top-list.getPaddingTop()' in l and 'list instanceof ReaderPageList' in l
-print('PASS: toolbar order, shared animation preference, measured geometry, no speech seek on page turn, live translation and version 22700')
+print('PASS: toolbar order, shared animation preference, measured geometry, no speech seek on page turn, live translation and version 22800')

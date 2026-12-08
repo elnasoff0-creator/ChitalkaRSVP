@@ -3,7 +3,7 @@ import xml.etree.ElementTree as ET
 root=Path(__file__).resolve().parents[1]
 j=root/'app/src/main/java/ru/reader/rsvp'; read=lambda n:(j/(n+'.java')).read_text()
 r=read('ReaderActivity'); p=read('ReaderPageList'); s=read('SettingsActivity'); bars=read('SafeSystemBars'); menu=read('ReaderSheets')
-assert "versionCode 22700; versionName '1.11.227-beta'" in (root/'app/build.gradle').read_text()
+assert "versionCode 22800; versionName '1.11.228-beta'" in (root/'app/build.gradle').read_text()
 assert 'prefs.getBoolean(ReaderFullscreen.ENABLED,false)' in r and 'prefs.getBoolean(ReaderFullscreen.ENABLED,false)' in s
 assert 'prefs.edit().putBoolean(ReaderFullscreen.ENABLED,enabled).apply()' in s
 assert 'prefs.edit().putBoolean(ReaderFullscreen.ENABLED,preferredFullscreen).apply()' in r
@@ -30,8 +30,8 @@ texttap=r.split('private boolean handleTextTap(',1)[1].split('private class Chun
 assert texttap.index('if(selectionFrom>=0)')<texttap.index('if(fullscreenTap)') and texttap.index('showNoteChoices')<texttap.index('if(fullscreenTap)')
 assert 'interactiveDown=fullscreen&&interactiveAt' in p and 'ReaderFullscreen.shortTap(' in p and 'host.onPageTap' in p
 assert 'if(!fullscreenPagesActive&&ReaderScrollControls.manualMovement(' in r
-assert 'fullscreenPagesActive||ReaderScrollControls.visible(hidePlayOnScroll,scrollControlsHidden)' in r
-assert 'fullscreenPagesActive||ReaderScrollControls.visible(hideSleepOnScroll,scrollControlsHidden)' in r
+assert 'fullscreenPagesActive||mode==RSVP&&playing||ReaderScrollControls.visible(hidePlayOnScroll,scrollControlsHidden)' in r
+assert 'fullscreenPagesActive||mode==RSVP&&playing||ReaderScrollControls.visible(hideSleepOnScroll,scrollControlsHidden)' in r
 assert 'syncPageFullscreen(true);applyFullscreenUi();applySystemBars(fullscreenPagesActive)' in r
 assert 'if(viewPages){labels.add(fullscreenPagesActive?' in r
 assert 'if(fullscreenPagesActive&&!fullscreenPanelsShown&&selectionFrom<0)' in r

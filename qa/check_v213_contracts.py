@@ -3,7 +3,7 @@ import xml.etree.ElementTree as ET
 root=Path(__file__).resolve().parents[1]
 p=root/'app/src/main/java/ru/reader/rsvp'
 read=lambda name:(p/name).read_text()
-gradle=(root/'app/build.gradle').read_text();assert 'versionCode 22700' in gradle and "versionName '1.11.227-beta'" in gradle and 'minSdk 24' in gradle and 'mlkit' not in gradle.lower()
+gradle=(root/'app/build.gradle').read_text();assert 'versionCode 22800' in gradle and "versionName '1.11.228-beta'" in gradle and 'minSdk 24' in gradle and 'mlkit' not in gradle.lower()
 manifest=(root/'app/src/main/AndroidManifest.xml').read_text();assert '.TranslationSettingsActivity' in manifest and '.SelectionMenuEditorActivity' in manifest
 for name in p.glob('*.java'):assert 'com.google.mlkit' not in name.read_text(),name
 assert 'SelectionMenuStore.load(this)' in read('ReaderActivity.java') and 'if(visible==0)return;' in read('ReaderActivity.java')

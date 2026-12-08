@@ -8,10 +8,10 @@ fi
 work=$(mktemp -d); trap 'rm -rf "$work"' EXIT
 mkdir -p "$work/android/content" "$work/android/database" "$work/android/net" "$work/android/provider" "$work/android/graphics" "$work/android/util" "$work/android/os"
 cat > "$work/android/content/Context.java" <<'JAVA'
-package android.content; public class Context {public final java.io.File cache;public Context(java.io.File cache){this.cache=cache;}public java.io.File getCacheDir(){return cache;}public java.io.File getFilesDir(){return cache;}public ContentResolver getContentResolver(){return new ContentResolver();}public SharedPreferences getSharedPreferences(String k,int m){return new SharedPreferences();}}
+package android.content; public class Context {public final java.io.File cache;public Context(java.io.File cache){this.cache=cache;}public java.io.File getCacheDir(){return cache;}public java.io.File getFilesDir(){return cache;}public ContentResolver getContentResolver(){return new ContentResolver();}private final SharedPreferences preferences=new SharedPreferences();public SharedPreferences getSharedPreferences(String k,int m){return preferences;}}
 JAVA
 cat > "$work/android/content/SharedPreferences.java" <<'JAVA'
-package android.content; public class SharedPreferences{public String getString(String k,String d){return d;}public boolean getBoolean(String k,boolean d){return d;}public Editor edit(){return new Editor();}public static class Editor{public Editor putString(String k,String v){return this;}public void apply(){}}}
+package android.content; public class SharedPreferences{private final java.util.Map<String,String> values=new java.util.HashMap<>();public String getString(String k,String d){return values.getOrDefault(k,d);}public boolean getBoolean(String k,boolean d){return d;}public Editor edit(){return new Editor();}public class Editor{public Editor putString(String k,String v){values.put(k,v);return this;}public void apply(){}}}
 JAVA
 cat > "$work/android/content/ContentResolver.java" <<'JAVA'
 package android.content; public class ContentResolver {public android.database.Cursor query(android.net.Uri u,String[] p,String s,String[] a,String o){return null;}public java.io.InputStream openInputStream(android.net.Uri u)throws java.io.IOException{return new java.io.FileInputStream(u.getPath());}}

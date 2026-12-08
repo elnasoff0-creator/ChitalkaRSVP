@@ -37,6 +37,9 @@ public class ReaderActivity extends NavigationActivity {
     private LinearLayout bookHeader;
     private ImageView bookCover;
     private String bookCoverFingerprint="";
+    private boolean coverLoadFinished,coverFallbackPending;
+    private ReaderBookImages.Placement headerCoverPlacement;
+    private boolean rsvpChromeShown=true;
     private BookChapterIndex chapters=BookChapterIndex.empty();
     private BookChapterIndex actualChapters=BookChapterIndex.empty();
     private UnifiedBookSession bookSession;
@@ -677,7 +680,7 @@ public class ReaderActivity extends NavigationActivity {
         shellAwaitingBook=false;
         // Book cover and metadata are only displayed at the beginning of the book.
         bookHeader=column();bookHeader.setPadding(dp(7),dp(10),dp(7),dp(8));
-        bookCover=null;bookCoverFingerprint="";
+        bookCover=null;bookCoverFingerprint="";coverLoadFinished=false;coverFallbackPending=false;headerCoverPlacement=null;
         ImageView cover=new ImageView(this);cover.setScaleType(ImageView.ScaleType.FIT_CENTER);
         LinearLayout.LayoutParams coverLp=new LinearLayout.LayoutParams(-1,
             Math.min(dp(580),Math.round(getResources().getDisplayMetrics().widthPixels*1.44f)));
@@ -692,9 +695,14 @@ public class ReaderActivity extends NavigationActivity {
             final String coverUri=docUri;
             CoverImageLoader.show(cover,docUri,true,fingerprint->{
                 if(bookCover!=cover||!coverUri.equals(docUri)||isDestroyed()||isFinishing())return;
-                bookCoverFingerprint=fingerprint;syncBookHeaderCover();
+                bookCoverFingerprint=fingerprint;coverLoadFinished=true;
+                if(fingerprint.isEmpty())cover.setVisibility(View.GONE);
+                ReaderBookImages.Result pending=bookSession==null?null:imageGallery.ready(Uri.parse(docUri),bookSession.revision);
+                if(pending!=null&&pending!=inlineImages)applyBookImages(docUri,bookSession.revision,pending);
+                else if(pending!=null){syncBookHeaderCover();indexBookImages();if(chunkAdapter!=null)chunkAdapter.notifyDataSetChanged();}
             });
         }
+        if(bookCover==null)coverLoadFinished=true;
         bookTitle=text(title,23);bookTitle.setTypeface(Typeface.DEFAULT,Typeface.BOLD);
         bookTitle.setPadding(dp(webPage?12:5),dp(9),webPage?dp(12):0,0);add(bookHeader,bookTitle);
         String description=author+(author.isEmpty()?"":" · ")+words.length+" слов";
@@ -728,13 +736,19 @@ public class ReaderActivity extends NavigationActivity {
         focusLines=new FocusLinesView(this);focusLines.setClickable(false);
         rsvpPane.addView(focusLines,new FrameLayout.LayoutParams(-1,-1));
         LinearLayout.LayoutParams rsvpLp=new LinearLayout.LayoutParams(-1,dp(192));rsvpLp.bottomMargin=dp(8);readingFrame.addView(rsvpPane,rsvpLp);
-        wordView.setOnTouchListener((v,e)->{
-            if(mode!=RSVP||!playing)return false;
-            if(e.getAction()==MotionEvent.ACTION_DOWN){stop();swipeStartY=e.getY();swipeStartIndex=index;return true;}
-            if(e.getAction()==MotionEvent.ACTION_MOVE){int old=index;index=map.clamp(swipeStartIndex+Math.round((swipeStartY-e.getY())/dp(25)));
-                if(old!=index){updateWord();refreshHighlight(old);}return true;}
-            if(e.getAction()==MotionEvent.ACTION_UP||e.getAction()==MotionEvent.ACTION_CANCEL){saveLight(true);return true;}
-            return true;
+        rsvpPane.setOnTouchListener(new View.OnTouchListener(){
+            float x,y;boolean single;
+            public boolean onTouch(View v,MotionEvent e){
+                if(mode!=RSVP||!playing)return false;
+                switch(e.getActionMasked()){
+                    case MotionEvent.ACTION_DOWN:x=e.getX();y=e.getY();single=true;break;
+                    case MotionEvent.ACTION_POINTER_DOWN:case MotionEvent.ACTION_CANCEL:single=false;break;
+                    case MotionEvent.ACTION_UP:
+                        if(single){int swipe=ReaderFullscreen.verticalSwipe(e.getX()-x,e.getY()-y,Math.max(dp(48),ViewConfiguration.get(ReaderActivity.this).getScaledTouchSlop()));
+                            if(swipe!=ReaderFullscreen.NO_SWIPE)setRsvpPanels(swipe==ReaderFullscreen.SHOW_PANELS,true);}
+                        single=false;break;
+                }return true;
+            }
         });
         layoutManager=new LinearLayoutManager(this);
         textList=new ReaderPageList(this,new ReaderPageList.Host(){
@@ -796,6 +810,7 @@ public class ReaderActivity extends NavigationActivity {
         textList.addOnScrollListener(new RecyclerView.OnScrollListener(){
             @Override public void onScrollStateChanged(RecyclerView rv,int state){
                 if(textList!=null&&textList.previewing())return;
+                if(mode==RSVP&&playing)return;
                 if(liveTranslation!=null||translationOpening){
                     if(state==RecyclerView.SCROLL_STATE_DRAGGING)userScrolling=true;
                     if(state==RecyclerView.SCROLL_STATE_IDLE){userScrolling=false;if(liveTranslation!=null){liveTranslation.persistPosition();liveChrome(liveTranslation);}}
@@ -834,6 +849,7 @@ public class ReaderActivity extends NavigationActivity {
             }
             @Override public void onScrolled(RecyclerView rv,int dx,int dy){
                 if(textList!=null&&textList.previewing())return;
+                if(mode==RSVP&&playing)return;
                 if(liveTranslation!=null||translationOpening){
                     if(liveTranslation!=null&&ReaderScrollControls.manualMovement(userScrolling,restoringScroll,dy,dp(1)))setScrollControlsHidden(dy>0);
                     return;
@@ -883,6 +899,7 @@ public class ReaderActivity extends NavigationActivity {
         playIcon=new ImageView(this);playIcon.setScaleType(ImageView.ScaleType.CENTER_INSIDE);playIcon.setColorFilter(contrast(accent()));
         rsvpPlayFrame.addView(playIcon,new FrameLayout.LayoutParams(dp(24),dp(24),Gravity.CENTER));
         rsvpPlayFrame.setOnClickListener(v->togglePlayback());
+        rsvpPlayFrame.setOnLongClickListener(v->{jumpToPlaybackPosition();return true;});
         controls.addView(rsvpPlayFrame,new LinearLayout.LayoutParams(dp(44),dp(44)));
         floatingPlayButton=null;floatingPlayIcon=null;
         // A shared floating WPM button on the right; Play/Pause stays geometrically centered.
@@ -1157,20 +1174,32 @@ public class ReaderActivity extends NavigationActivity {
     private void indexBookImages(){
         imagesBeforeChunk.clear();imagesAfterChunk.clear();if(inlineImages==null||chunks==null||chunks.size()==0||map.size()==0)return;
         for(ReaderBookImages.Placement placement:inlineImages.placements){
+            if(placement==headerCoverPlacement)continue;
             int word=ReaderIllustrationLayout.wordAfter(map.starts,placement.offset);
             if(word>=map.size())imagesAfterChunk.computeIfAbsent(chunks.size()-1,k->new ArrayList<>()).add(placement.image);
             else imagesBeforeChunk.computeIfAbsent(chunks.chunkForWord(word),k->new ArrayList<>()).add(placement.image);
         }
     }
-    /** The book's actual inline occurrence wins over an identical synthetic header copy. */
+    /** Keep metadata below the cached cover. Only suppress a confirmed leading duplicate. */
     private void syncBookHeaderCover(){
-        if(bookCover==null||bookCover.getDrawable()==null||bookCoverFingerprint.isEmpty())return;
-        boolean duplicate=inlineImages!=null&&inlineImages.containsInlineCover(bookCoverFingerprint);
-        int visibility=duplicate?View.GONE:View.VISIBLE;
-        if(bookCover.getVisibility()!=visibility){
-            bookCover.setVisibility(visibility);
-            // Remove the reserved height, too. Never discard word positions or original occurrences.
-            if(bookCover.isAttachedToWindow()&&textList!=null&&layoutManager!=null&&layoutManager.findFirstVisibleItemPosition()==0)textList.resetPages();
+        headerCoverPlacement=null;
+        if(bookCover==null||inlineImages==null||!coverLoadFinished||bookSession==null)return;
+        ReaderBookImages.Placement candidate=inlineImages.resolveInitialCover(this,docUri,bookSession.revision,bookCoverFingerprint);
+        if(candidate==null)return;
+        if(bookCover.getDrawable()!=null||coverFallbackPending){headerCoverPlacement=candidate;return;}
+        // Never replace a successful cached or user-selected cover. A missing cover is resolved once.
+        if(!candidate.image.svg&&!coverFallbackPending){
+            coverFallbackPending=true;headerCoverPlacement=candidate;bookCover.setVisibility(View.INVISIBLE);
+            final ImageView target=bookCover;final ReaderBookImages.Result source=inlineImages;
+            final String uri=docUri,revision=bookSession.revision;
+            CoverImageLoader.useReaderFallback(target,uri,candidate.image.file,fingerprint->{
+                if(bookCover!=target||inlineImages!=source||bookSession==null||!uri.equals(docUri)||!revision.equals(bookSession.revision)||isFinishing()||isDestroyed())return;
+                coverFallbackPending=false;
+                if(fingerprint.isEmpty()){target.setVisibility(View.GONE);headerCoverPlacement=null;indexBookImages();if(chunkAdapter!=null)chunkAdapter.notifyDataSetChanged();return;}
+                bookCoverFingerprint=fingerprint;
+                headerCoverPlacement=source.resolveInitialCover(this,uri,revision,fingerprint);indexBookImages();
+                if(chunkAdapter!=null)chunkAdapter.notifyDataSetChanged();
+            });
         }
     }
     private void prepareBookImages(UnifiedBookSession session){
@@ -1179,6 +1208,7 @@ public class ReaderActivity extends NavigationActivity {
     private void applyBookImages(String uri,String revision,ReaderBookImages.Result result){
         if(isDestroyed()||isFinishing()||bookSession==null||!uri.equals(docUri)||!revision.equals(bookSession.revision)||inlineImages==result||imageGallery.ready(Uri.parse(uri),revision)!=result)return;
         if(translationOpening||liveTranslation!=null)return; // The original book restores the same index on return.
+        if(bookCover!=null&&!coverLoadFinished)return; // Wait for the cached header before inserting illustrations.
         if(result.placements.isEmpty()){
             inlineImages=result;syncBookHeaderCover();
             if(ReaderDiagnosticLog.enabled())ReaderDiagnosticLog.event("IMAGES","inline=0 verified="+result.anchored+" gallery="+result.images.size());
@@ -1964,11 +1994,11 @@ public class ReaderActivity extends NavigationActivity {
     private void applyScrollControlsVisibility(){
         if(controls!=null){
             boolean available=mode!=NORMAL&&liveTranslation==null;
-            int visibility=!available?View.GONE:(fullscreenPagesActive||ReaderScrollControls.visible(hidePlayOnScroll,scrollControlsHidden))?View.VISIBLE:View.INVISIBLE;
+            int visibility=!available?View.GONE:(fullscreenPagesActive||mode==RSVP&&playing||ReaderScrollControls.visible(hidePlayOnScroll,scrollControlsHidden))?View.VISIBLE:View.INVISIBLE;
             if(controls.getVisibility()!=visibility)controls.setVisibility(visibility);
         }
         if(toolbarSleepAction!=null){
-            int visibility=(fullscreenPagesActive||ReaderScrollControls.visible(hideSleepOnScroll,scrollControlsHidden))?View.VISIBLE:View.INVISIBLE;
+            int visibility=(fullscreenPagesActive||mode==RSVP&&playing||ReaderScrollControls.visible(hideSleepOnScroll,scrollControlsHidden))?View.VISIBLE:View.INVISIBLE;
             if(toolbarSleepAction.getVisibility()!=visibility)toolbarSleepAction.setVisibility(visibility);
         }
     }
@@ -2080,6 +2110,12 @@ public class ReaderActivity extends NavigationActivity {
         setFullscreenOverlay(toolbarStack,shown,animated);
         setFullscreenOverlay(bottomBar,shown,animated);
     }
+    private void setRsvpPanels(boolean shown,boolean animated){
+        if(mode!=RSVP||!playing)return;
+        if(animated&&rsvpChromeShown==shown)return;
+        rsvpChromeShown=shown;
+        applyScrollControlsVisibility();setFullscreenOverlay(toolbarStack,shown,animated);setFullscreenOverlay(bottomBar,shown,animated);
+    }
     private void setFullscreenOverlay(View panel,boolean shown,boolean animated){
         if(panel==null)return;
         panel.animate().cancel();panel.setTranslationY(0f);
@@ -2089,17 +2125,18 @@ public class ReaderActivity extends NavigationActivity {
         if(shown&&panel.getVisibility()!=View.VISIBLE)panel.setAlpha(0f);
         panel.setVisibility(View.VISIBLE);
         panel.animate().alpha(shown?1f:0f).setDuration(180).withEndAction(()->{
-            if(fullscreenPagesActive&&!fullscreenPanelsShown)panel.setVisibility(View.INVISIBLE);
+            if((fullscreenPagesActive&&!fullscreenPanelsShown)||(mode==RSVP&&playing&&!rsvpChromeShown))panel.setVisibility(View.INVISIBLE);
         }).start();
     }
     /** The reader content never changes size when floating controls are shown/hidden. */
     private void applyFullscreenUi(){
         if(root==null||words.length==0||readingFrame==null)return;
         syncPageFullscreen(false);
-        if(!fullscreenPagesActive&&toolbarStack!=null)toolbarStack.setVisibility(toolbarExpanded?View.VISIBLE:View.INVISIBLE);
+        if(mode==RSVP&&playing){setRsvpPanels(rsvpChromeShown,false);}
+        else if(!fullscreenPagesActive&&toolbarStack!=null){toolbarStack.animate().cancel();toolbarStack.setAlpha(1f);toolbarStack.setVisibility(toolbarExpanded?View.VISIBLE:View.INVISIBLE);}
         if(modeRow!=null)modeRow.setVisibility(View.GONE);
         applyScrollControlsVisibility();
-        if(!fullscreenPagesActive&&bottomBar!=null)bottomBar.setVisibility(View.VISIBLE);
+        if(!fullscreenPagesActive&&!(mode==RSVP&&playing)&&bottomBar!=null){bottomBar.animate().cancel();bottomBar.setAlpha(1f);bottomBar.setVisibility(View.VISIBLE);}
         if(toolbarWpm!=null)toolbarWpm.setVisibility(mode==NORMAL?View.GONE:View.VISIBLE);
         if(floatingPlayButton!=null)floatingPlayButton.setVisibility(View.GONE);
         if(mode==RSVP&&playing&&textList!=null)textList.setVisibility(View.GONE);
@@ -2203,6 +2240,16 @@ public class ReaderActivity extends NavigationActivity {
         LoadingPlayIcon.show(playIcon,waiting,active?R.drawable.ic_pause:R.drawable.ic_play);
         LoadingPlayIcon.show(floatingPlayIcon,waiting,active?R.drawable.ic_pause:R.drawable.ic_play);
     }
+    private void jumpToPlaybackPosition(){
+        if(mode==NORMAL||words.length==0||liveTranslation!=null||translationOpening)return;
+        if(mode==RSVP&&playing){abandonViewportPreview();return;} // the current word is already displayed
+        abandonViewportPreview();
+        if(ttsFloatingCaption!=null)ttsFloatingCaption.setVisibility(View.GONE);
+        if(textList==null||textList.getVisibility()!=View.VISIBLE)return;
+        textList.stopScroll();if(ttsScrollController!=null)ttsScrollController.cancel("LONG_PRESS_RETURN");
+        if(isActiveWordVisible())return;
+        restoringScroll=true;positionReaderAtWord(index,viewportNavigationEpoch,0,false,false);
+    }
     private void togglePlayback(){
         if(liveTranslation!=null){liveTranslation.openReady(TTS);return;}if(translationOpening)return;
         chteicoTouch();
@@ -2213,6 +2260,7 @@ public class ReaderActivity extends NavigationActivity {
         playing=true;waitingForStart=false;
         handler.removeCallbacks(ticker);handler.removeCallbacks(beginDelayedReading);
         if(mode==RSVP){
+            rsvpChromeShown=true;
             setRsvpContextVisible(false);
             if(rsvpPane!=null)rsvpPane.setVisibility(View.VISIBLE);
         }
@@ -2229,7 +2277,7 @@ public class ReaderActivity extends NavigationActivity {
     }
     private void stop(){
         boolean pausedRsvpPage=viewPages&&mode==RSVP&&playing&&!readerWasPaused&&!followSuspended;
-        playing=false;waitingForStart=false;cursorTickDue=0L;
+        playing=false;rsvpChromeShown=true;waitingForStart=false;cursorTickDue=0L;
         if(readerSleepClock!=null&&mode!=TTS&&mode!=NORMAL&&readerSleepClock.tick(false))ReaderSleepNotice.publish(this,docUri);
         if(mode==CURSOR){
             if(ttsScrollController!=null)ttsScrollController.cancel("PLAYBACK_STOPPED");
@@ -2626,7 +2674,8 @@ public class ReaderActivity extends NavigationActivity {
         if(textList==null||layoutManager==null||chunks==null||words.length==0)return;
         // RSVP hides the text viewport during playback: show it for TOC browsing,
         // but NEVER change the saved playing word until an explicit tap.
-        if((mode==RSVP||(mode==CURSOR&&cursorFollows()))&&playing)stop();
+        if(mode==RSVP&&playing){Toast.makeText(this,"Сначала поставьте скорочтение на паузу",Toast.LENGTH_SHORT).show();return;}
+        if(mode==CURSOR&&cursorFollows()&&playing)stop();
         int target=map.clamp(word),chunk=chunks.chunkForWord(target);
         final long generation=++tocPreviewGeneration;
         if(textList!=null)textList.resetPages();
@@ -2980,8 +3029,8 @@ public class ReaderActivity extends NavigationActivity {
                 boolean returningFromLive=translationOpening;translationOpening=false;stop();title=loadedTitle;author=loadedAuthor==null?"":loadedAuthor;body=loadedText;
                 ReaderBookImages.Result readyImages=imageGallery.ready(uri,session.revision);
                 if(readyImages==null){imageGallery.clear();illustrationLoader.clear();}
-                inlineImages=readyImages;
-                map=prepared;words=prepared.words;chunks=readyImages==null?indexed:translationChunks(session,preparedInline,preparedCards,readyImages);inlineKey=preparedInlineKey;inlineItems=preparedInline;translationCards=preparedCards;indexTranslationCards();
+                inlineImages=null;headerCoverPlacement=null;
+                map=prepared;words=prepared.words;chunks=indexed;inlineKey=preparedInlineKey;inlineItems=preparedInline;translationCards=preparedCards;indexTranslationCards();
                 annotations=preparedAnnotations;selectionFrom=-1;selectionTo=-1;
                 selectedCharFrom=selectedCharTo=-1;
                 speechPosition.reset();observedStreamSelectionSerial=-1L;
@@ -3764,6 +3813,7 @@ public class ReaderActivity extends NavigationActivity {
     }
     @Override public void onBackPressed(){
         if(UniversalDrawer.closeIfOpen(this))return;
+        if(mode==RSVP&&playing&&!rsvpChromeShown){setRsvpPanels(true,true);return;}
         if(fullscreenPagesActive&&!fullscreenPanelsShown&&selectionFrom<0){setFullscreenPanels(true,true);return;}
         if(liveTranslation!=null){liveTranslation.back();return;}if(translationOpening)return;
         if(webSaving)return;

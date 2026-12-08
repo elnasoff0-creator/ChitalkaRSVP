@@ -3,7 +3,7 @@ root=Path(__file__).resolve().parents[1]
 j=root/'app/src/main/java/ru/reader/rsvp'
 r=(j/'ReaderActivity.java').read_text(); p=(j/'ReaderPageList.java').read_text(); g=(j/'ReaderImageGallery.java').read_text(); b=(j/'ReaderBookImages.java').read_text(); v=(j/'ReaderInlineImageView.java').read_text(); loader=(j/'BookLoader.java').read_text(); office=(j/'TextDocumentReader.java').read_text(); cover=(j/'CoverImageLoader.java').read_text(); identity=(j/'ReaderCoverIdentity.java').read_text()
 checks=[
- 'versionCode 22700; versionName \'1.11.227-beta\'' in (root/'app/build.gradle').read_text(),
+ 'versionCode 22800; versionName \'1.11.228-beta\'' in (root/'app/build.gradle').read_text(),
  'com.caverock:androidsvg-aar:1.4' in (root/'app/build.gradle').read_text(),
  'new ImageRef' in loader and 'normalized.offset(ref.offset)' in loader,
  'appendTrace(images,local,text.length(),plain.length(),base(target))' in loader,
@@ -36,9 +36,9 @@ checks=[
  'ReaderCoverIdentity.of(bytes)' in cover and 'new Artwork(image,' in cover,
  'if(cached!=null){display(target,cached,ready);return;}' in cover and 'ready.accept(artwork.fingerprint)' in cover,
  'if(bookCover!=cover||!coverUri.equals(docUri)||isDestroyed()||isFinishing())return;' in r,
- 'bookCover=null;bookCoverFingerprint="";' in r and 'bookCoverFingerprint=fingerprint;syncBookHeaderCover();' in r,
- 'inlineImages.containsInlineCover(bookCoverFingerprint)' in r and 'int visibility=duplicate?View.GONE:View.VISIBLE;' in r,
- 'bookCover.setVisibility(visibility)' in r and 'inlineImages=result;syncBookHeaderCover();' in r,
+ 'bookCover=null;bookCoverFingerprint="";' in r and 'bookCoverFingerprint=fingerprint;coverLoadFinished=true;' in r,
+ 'inlineImages.resolveInitialCover(this,docUri,bookSession.revision,bookCoverFingerprint)' in r and 'if(placement==headerCoverPlacement)continue;' in r,
+ 'if(bookCover.getDrawable()!=null||coverFallbackPending){headerCoverPlacement=candidate;return;}' in r and 'inlineImages=result;syncBookHeaderCover();' in r,
  'for(ReaderBookImages.Placement placement:inlineImages.placements)' in r and 'getItemCount(){return source.images.size();}' in g,
  'REQUIRE_JSOUP=1 bash qa/test_reader_images_225.sh'  in (root/'.github/workflows/release.yml').read_text(),
 ]

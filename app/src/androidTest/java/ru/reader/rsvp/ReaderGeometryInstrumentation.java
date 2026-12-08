@@ -38,7 +38,7 @@ public final class ReaderGeometryInstrumentation extends Instrumentation {
     }
     private static void exercise(Context context){
         try(ReaderInlineImageView.Loader loader=new ReaderInlineImageView.Loader()){
-            ReaderBookImages.Image picture=new ReaderBookImages.Image(new java.io.File(context.getCacheDir(),"geometry-only.png"),"Test",false,300,600);
+            ReaderBookImages.Image picture=new ReaderBookImages.Image(new java.io.File(context.getCacheDir(),"geometry-only.png"),"Test",false,300,600,"");
             int[] cap={360};ReaderInlineImageView image=new ReaderInlineImageView(context,picture,loader,()->cap[0],()->{});
             int width=520;int spec=View.MeasureSpec.makeMeasureSpec(width,View.MeasureSpec.EXACTLY);
             int free=View.MeasureSpec.makeMeasureSpec(0,View.MeasureSpec.UNSPECIFIED);

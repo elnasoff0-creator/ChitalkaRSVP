@@ -59,6 +59,12 @@ final class ReaderPageList extends RecyclerView {
         super(context);this.host=host;slop=ViewConfiguration.get(context).getScaledTouchSlop();
         topInset=dp(88);bottomInset=dp(96);
         setClipToPadding(true);
+        addItemDecoration(new RecyclerView.ItemDecoration(){
+            @Override public void getItemOffsets(Rect out,View view,RecyclerView parent,RecyclerView.State state){
+                int p=parent.getChildAdapterPosition(view);
+                out.set(0,0,0,pages&&p>=0&&p==state.getItemCount()-1?Math.max(0,illustrationHeight()-1):0);
+            }
+        });
     }
     private int dp(int n){return Math.round(n*getResources().getDisplayMetrics().density);}
     boolean pages(){return pages;}
@@ -76,6 +82,7 @@ final class ReaderPageList extends RecyclerView {
         int t=pages&&!fullscreen?ReaderPageMath.inset(topInset,getHeight()):0;
         int b=pages&&!fullscreen?ReaderPageMath.inset(bottomInset,getHeight()):0;
         if(getPaddingTop()!=t||getPaddingBottom()!=b)setPadding(0,t,0,b);
+        invalidateItemDecorations();
         for(int i=0;i<getChildCount();i++)resizeIllustrations(getChildAt(i));
     }
     private void resizeIllustrations(View view){if(view instanceof ReaderInlineImageView)view.requestLayout();else if(view instanceof ViewGroup){ViewGroup group=(ViewGroup)view;for(int i=0;i<group.getChildCount();i++)resizeIllustrations(group.getChildAt(i));}}
@@ -95,6 +102,17 @@ final class ReaderPageList extends RecyclerView {
         if(turning)movement+=dy;
         else if(dy!=0)history.clear();
         if(pages)invalidate();
+    }
+    private boolean hasUnreadPageContent(){
+        if(getAdapter()==null||getAdapter().getItemCount()==0)return false;
+        RecyclerView.ViewHolder last=findViewHolderForAdapterPosition(getAdapter().getItemCount()-1);
+        if(last==null)return true;
+        if(last.itemView.getBottom()<=bottom())return false;
+        // ItemDecoration gives layout room, but is not book content. Ignore the
+        // trailing text padding too when the final measured line is already visible.
+        final int[] end={Integer.MIN_VALUE};
+        scanLines(last.itemView,(a,b)->end[0]=Math.max(end[0],b));
+        return end[0]==Integer.MIN_VALUE||end[0]>bottom();
     }
     private int bottom(){return Math.max(getPaddingTop()+1,getHeight()-getPaddingBottom());}
     private interface LineVisitor {void visit(int top,int bottom);}
@@ -118,7 +136,7 @@ final class ReaderPageList extends RecyclerView {
     private void scanLines(LineVisitor visitor){for(int i=0;i<getChildCount();i++)scanLines(getChildAt(i),visitor);}
     int pageBottom(){
         final int top=getPaddingTop(),bottom=bottom();
-        if(!pages||!canScrollVertically(1))return bottom;
+        if(!pages||!hasUnreadPageContent()||!canScrollVertically(1))return bottom;
         final int[] cut={bottom};
         scanLines((a,b)->cut[0]=ReaderPageMath.cut(top,bottom,cut[0],a,b));
         return cut[0];
@@ -135,7 +153,7 @@ final class ReaderPageList extends RecyclerView {
         try{scrollBy(0,direction*step);if(direction<0&&!hadHistory&&movement<0)alignPreviousTop();}
         finally{turning=false;}
     }
-    private boolean canTurn(int direction,boolean manual){return pages&&direction!=0&&getWidth()>0&&getHeight()>getPaddingTop()+getPaddingBottom()&&!isComputingLayout()&&canScrollVertically(direction)&&(!manual||host.mayTurn());}
+    private boolean canTurn(int direction,boolean manual){return pages&&direction!=0&&getWidth()>0&&getHeight()>getPaddingTop()+getPaddingBottom()&&!isComputingLayout()&&canScrollVertically(direction)&&(direction<0||hasUnreadPageContent())&&(!manual||host.mayTurn());}
     private boolean commitTurn(int direction,boolean manual){
         if(!canTurn(direction,manual))return false;
         stopScroll();if(manual)host.beforeManualTurn();

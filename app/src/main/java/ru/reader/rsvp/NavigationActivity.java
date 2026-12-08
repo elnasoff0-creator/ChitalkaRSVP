@@ -7,7 +7,9 @@ import android.view.MotionEvent;
 public class NavigationActivity extends Activity {
     private float drawerStartX,drawerStartY,drawerDistance;
     private boolean edgeCandidate,edgeDragging;
+    private final LongPressFillDrawable.Observer holdFill=new LongPressFillDrawable.Observer();
     @Override public boolean dispatchTouchEvent(MotionEvent event){
+        holdFill.event(getWindow().getDecorView(),event);
         switch(event.getActionMasked()){
             case MotionEvent.ACTION_DOWN:
                 drawerStartX=event.getX();drawerStartY=event.getY();drawerDistance=0;
@@ -48,7 +50,9 @@ public class NavigationActivity extends Activity {
         return super.dispatchTouchEvent(event);
     }
     private int dp(int n){return (int)(getResources().getDisplayMetrics().density*n+.5f);}
-    @Override protected void onDestroy(){UniversalDrawer.discard(this);super.onDestroy();}
+    @Override public void onWindowFocusChanged(boolean hasFocus){super.onWindowFocusChanged(hasFocus);if(!hasFocus)holdFill.clear();}
+    @Override protected void onPause(){holdFill.clear();super.onPause();}
+    @Override protected void onDestroy(){holdFill.clear();UniversalDrawer.discard(this);super.onDestroy();}
     @Override public void onBackPressed(){
         if(UniversalDrawer.closeIfOpen(this))return;
         super.onBackPressed();

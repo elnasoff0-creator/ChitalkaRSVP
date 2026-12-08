@@ -6,7 +6,7 @@ import android.view.View;
 /** Stable action identities; visibility and presentation order do not affect routing. */
 final class ReaderSheets {
     enum Action {
-        SEARCH("Поиск по книге",R.drawable.ic_search), NOTES("Все заметки",R.drawable.ic_reader_selection_note),
+        SEARCH("Поиск",R.drawable.ic_search), NOTES("Все заметки",R.drawable.ic_reader_selection_note),
         BOOKMARKS("Все закладки",R.drawable.ic_bookmark), QUOTES("Все цитаты",R.drawable.ic_reader_quote), IMAGES("Изображения",R.drawable.ic_drawer_comic),
         VOICE("Голос озвучки",R.drawable.ic_tts_engine), TRANSLATE("Перевод",R.drawable.ic_translate),
         DOWNLOAD("Загрузка озвучки",R.drawable.ic_downloads), DICTIONARY("Словарь TTS",R.drawable.ic_edge_dictionary),
