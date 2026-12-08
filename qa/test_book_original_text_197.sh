@@ -52,5 +52,5 @@ JAVA
   jar="$work"
 fi
 src=app/src/main/java/ru/reader/rsvp
-javac -encoding UTF-8 -cp "$jar" -d "$work/classes" $(find "$work" -name '*.java') "$src/BookLoader.java" "$src/BookChapterIndex.java" "$src/TextDocumentReader.java" qa/TestBookOriginalText197.java
+javac -encoding UTF-8 -cp "$jar" -d "$work/classes" $(find "$work" -name '*.java') "$src/BookLoader.java" "$src/ReaderTextNormalization.java" "$src/BookChapterIndex.java" "$src/TextDocumentReader.java" qa/TestBookOriginalText197.java
 java -cp "$work/classes:$jar" ru.reader.rsvp.TestBookOriginalText197 "${mode[@]}"

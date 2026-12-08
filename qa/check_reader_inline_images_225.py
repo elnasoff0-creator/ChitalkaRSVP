@@ -3,9 +3,9 @@ root=Path(__file__).resolve().parents[1]
 j=root/'app/src/main/java/ru/reader/rsvp'
 r=(j/'ReaderActivity.java').read_text(); p=(j/'ReaderPageList.java').read_text(); g=(j/'ReaderImageGallery.java').read_text(); b=(j/'ReaderBookImages.java').read_text(); v=(j/'ReaderInlineImageView.java').read_text(); loader=(j/'BookLoader.java').read_text(); office=(j/'TextDocumentReader.java').read_text(); cover=(j/'CoverImageLoader.java').read_text(); identity=(j/'ReaderCoverIdentity.java').read_text()
 checks=[
- 'versionCode 22600; versionName \'1.11.226-beta\'' in (root/'app/build.gradle').read_text(),
+ 'versionCode 22700; versionName \'1.11.227-beta\'' in (root/'app/build.gradle').read_text(),
  'com.caverock:androidsvg-aar:1.4' in (root/'app/build.gradle').read_text(),
- 'new ImageRef' in loader and 'normalizedPrefix[ref.offset]-leading' in loader,
+ 'new ImageRef' in loader and 'normalized.offset(ref.offset)' in loader,
  'appendTrace(images,local,text.length(),plain.length(),base(target))' in loader,
  'appendTrace(images,local,raw.length(),part.length(),"")' in loader,
  'officeImagePositions' in office and 'imageOrdinal++' in office,
@@ -14,7 +14,7 @@ checks=[
  'BookLoader.epub(files,"",refs)' in b and 'MAX_XML' in b,
  'ReaderBookImages.scan(owner.getApplicationContext(),uri,text)' in g,
  'session.book.text,result->applyBookImages' in r and 'imageGallery.ready(Uri.parse(uri),revision)!=result' in r,
- 'forced.add(session.words.starts[word])' in r and 'session.words,560,forced' in r,
+ 'forced.add(session.words.starts[word])' in r and 'session.words,560,forced,imageChars' in r,
  'imagesBeforeChunk.computeIfAbsent' in r and 'imagesAfterChunk.computeIfAbsent' in r,
  'addIllustrations(holder.before,imagesBeforeChunk.get(chunkIndex))' in r,
  'addIllustrations(holder.after,imagesAfterChunk.get(chunkIndex))' in r,

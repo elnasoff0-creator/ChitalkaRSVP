@@ -22,6 +22,36 @@ final class TranslationLinks {
     private static final java.util.LinkedHashMap<String,Cached> CACHE=new java.util.LinkedHashMap<>(16,.75f,true);
     private static final class Cached{final long size,time;final Entry entry;Cached(File f,Entry e){size=f.length();time=f.lastModified();entry=e;}}
     static Entry entry(Context c,String uri){if(uri==null||!uri.startsWith("file:"))return null;try{File map=TranslatedBookSession.meta(c,uri);if(map==null||!new File(map.getParentFile(),"book.html").isFile())return null;synchronized(CACHE){Cached old=CACHE.get(uri);if(old!=null&&old.size==map.length()&&old.time==map.lastModified())return old.entry;}Entry e=new Entry(uri,TranslatedBookSession.read(map));if(map.length()<2*1024*1024)synchronized(CACHE){CACHE.put(uri,new Cached(map,e));while(CACHE.size()>12)CACHE.remove(CACHE.keySet().iterator().next());}return e;}catch(Exception e){return null;}}
+    static void reanchorRbi6(Context c,String uri,String oldHash,String newHash,ReaderTextReanchor map)throws Exception{
+        if(!map.exact()||oldHash.equals(newHash))return;
+        // Mini-cards live in a text-hash-scoped preference. Keep the old copy as backup.
+        SharedPreferences inline=c.getSharedPreferences("inline_translations_v214",0);
+        String oldKey=InlineTranslationStore.key(uri,oldHash),newKey=InlineTranslationStore.key(uri,newHash);
+        if(inline.contains(oldKey)&&!inline.contains(newKey)){
+            JSONArray rows=new JSONArray(inline.getString(oldKey,"[]")),updated=new JSONArray();
+            for(int i=0;i<rows.length();i++){
+                JSONObject row=rows.getJSONObject(i);int from=map.character(row.getInt("from")),to=map.character(row.getInt("to"));
+                if(to>from)updated.put(row.put("from",from).put("to",to).put("anchor",to));
+            }
+            if(!inline.edit().putString(newKey,updated.toString()).commit())throw new java.io.IOException("Could not migrate inline translations");
+        }
+        // Stored companion translations are not retranslated. Re-anchor source ranges only.
+        for(Entry entry:list(c,uri,oldHash)){
+            JSONObject meta=new JSONObject(entry.meta.toString());JSONArray old=meta.getJSONArray("ranges"),ranges=new JSONArray();
+            for(int i=0;i<old.length();i++){JSONArray r=old.getJSONArray(i);ranges.put(new JSONArray().put(map.character(r.getInt(0))).put(map.character(r.getInt(1))).put(r.getInt(2)).put(r.getInt(3)));}
+            if(ranges.length()==0||ranges.getJSONArray(ranges.length()-1).getInt(1)<=ranges.getJSONArray(0).getInt(0))continue;
+            JSONArray labels=meta.optJSONArray("labels");if(labels!=null)for(int i=0;i<labels.length();i++){JSONArray label=labels.optJSONArray(i);if(label!=null&&label.length()>0)label.put(0,map.character(label.getInt(0)));}
+            meta.put("ranges",ranges).put("start",map.character(meta.optInt("start",entry.from))).put("end",map.character(meta.optInt("end",entry.to))).put("sourceHash",newHash);
+            File file=TranslatedBookSession.meta(c,entry.uri);if(file!=null)TranslatedBookSession.write(file,meta.toString());
+            synchronized(CACHE){CACHE.remove(entry.uri);}
+        }
+        SharedPreferences jobs=c.getSharedPreferences("translation_jobs_v214",0);
+        String marker="rbi6:"+uri+":"+oldHash;
+        if(jobs.contains(uri)&&!jobs.getBoolean(marker,false)){
+            JSONObject job=new JSONObject(jobs.getString(uri,"{}"));job.put("character",map.character(job.optInt("character",0)));
+            if(!jobs.edit().putString(uri,job.toString()).putBoolean(marker,true).commit())throw new java.io.IOException("Could not migrate pending translation");
+        }
+    }
     static String canonical(Context c,String uri){Entry e=entry(c,uri);return e==null?uri:e.source;}
     static boolean sourceAvailable(Context c,String source){try{Uri u=Uri.parse(source);if("file".equals(u.getScheme()))return u.getPath()!=null&&new File(u.getPath()).isFile();if("content".equals(u.getScheme())){try(android.os.ParcelFileDescriptor fd=c.getContentResolver().openFileDescriptor(u,"r")){return fd!=null;}}}catch(Exception ignored){}return false;}
     static List<Entry> list(Context c,String source,String hash){ArrayList<Entry> result=new ArrayList<>();File[] dirs=TranslatedBookSession.root(c).listFiles();if(dirs!=null)for(File dir:dirs){if(Thread.currentThread().isInterrupted())break;Entry e=entry(c,Uri.fromFile(new File(dir,"book.html")).toString());if(e!=null&&e.source.equals(source)&&e.hash.equals(hash))result.add(e);}return result;}

@@ -11,8 +11,8 @@ import java.security.MessageDigest;
 
 /** Versioned compact index: stores book text ONCE and word offsets, not repeated word strings. */
 public final class ReaderBookCache {
-    private static final int MAGIC=0x52424935; // RBI5: navigation-free original reading text.
-    private static final int LEGACY_MAGIC=0x52424934;
+    private static final int MAGIC=0x52424936; // RBI6: corrected FB2 whitespace and structural offsets.
+    private static final int LEGACY_MAGIC=0x52424935, OLDER_MAGIC=0x52424934;
     private static final int MAX_WORDS=2_500_000;
     public static final class CachedBook {
         public final String title,author,text;
@@ -69,7 +69,7 @@ public final class ReaderBookCache {
         return new String(bytes,StandardCharsets.UTF_8);
     }
     public static CachedBook load(Context context,Uri uri){return read(context,uri,MAGIC);}
-    static CachedBook loadLegacy(Context context,Uri uri){return read(context,uri,LEGACY_MAGIC);}
+    static CachedBook loadLegacy(Context context,Uri uri){CachedBook previous=read(context,uri,LEGACY_MAGIC);return previous!=null?previous:read(context,uri,OLDER_MAGIC);}
     private static CachedBook read(Context context,Uri uri,int expectedMagic){
         File f=file(context,uri);
         if(!f.exists())return null;
@@ -117,10 +117,8 @@ public final class ReaderBookCache {
                 writeString(out,c.title);out.writeInt(c.startChar);out.writeInt(c.level);
             }
         }catch(Exception e){temp.delete();{if(ReaderDiagnosticLog.enabled()) ReaderDiagnosticLog.event("CACHE","INDEX_WRITE_ERROR type="+e.getClass().getSimpleName());}return;}
-        if(!temp.renameTo(destination)){
-            destination.delete();
-            if(!temp.renameTo(destination))temp.delete();
-        }
+        // Android/Linux rename replaces atomically. Never delete the only old index on failure.
+        if(!temp.renameTo(destination)){temp.delete();return;}
         {if(ReaderDiagnosticLog.enabled()) ReaderDiagnosticLog.event("CACHE","INDEX_WRITE bytes="+destination.length());}
     }
 }

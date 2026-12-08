@@ -89,7 +89,7 @@ final class UnifiedBookSession {
         if(s!=null&&(!"file".equalsIgnoreCase(source.getScheme())&&!isDocument(context,source)||s.revision.equals(ReaderBookCache.revision(context,source))))return s;
         // New downloads/imports explicitly invalidate this session after publishing.
         String fingerprint=ReaderBookCache.revision(context,source);
-        // RBI5 carries parsed text, word offsets, a structural TOC and revision.
+        // RBI6 carries normalized text, word offsets, a structural TOC and revision.
         // EPUB/FB2 need not be reopened after restart when the source is unchanged.
         ReaderBookCache.CachedBook cached=ReaderBookCache.load(context,source);
         BookLoader.Book book;
@@ -100,13 +100,21 @@ final class UnifiedBookSession {
             map=cached.map;
         }else{
             ReaderBookCache.CachedBook previous=ReaderBookCache.loadLegacy(context,source);
-            book=BookLoader.load(context,source);
+            try{book=BookLoader.load(context,source,previous==null?null:previous.text);}
+            catch(Exception unavailable){
+                // A missing SAF grant must not destroy a readable old cache. Retry on a later open.
+                if(previous==null||Thread.currentThread().isInterrupted())throw unavailable;
+                if(ReaderDiagnosticLog.enabled())ReaderDiagnosticLog.event("CACHE","RBI6_SOURCE_UNAVAILABLE; retained validated legacy index");
+                BookLoader.Book fallback=new BookLoader.Book(previous.title,previous.author,previous.text,previous.chapters);
+                return new UnifiedBookSession(uri,fingerprint,fallback,previous.map);
+            }
             if(book.text==null||book.text.trim().isEmpty())
                 throw new IllegalArgumentException("Нет текста книги");
             map=ReadingWordMap.parse(book.text);
             if(map.size()==0)throw new IllegalArgumentException("В книге нет слов");
-            if(ReaderTextMigration.migrate(context,uri,previous,book,map))
-                openingMigration=new ReaderTextReanchor(previous.map,map,previous.chapters,book.chapters);
+            openingMigration=ReaderTextMigration.migrate(context,uri,previous,book,map);
+            if(openingMigration!=null&&ReaderDiagnosticLog.enabled())ReaderDiagnosticLog.event("CACHE","RBI6_MIGRATED old_words="+previous.map.size()+" new_words="+map.size()+" exact="+openingMigration.exact());
+            book.legacyOffsets=null; // release the migration-only character map from the live Book.
             ReaderBookCache.store(context,source,book.title,book.author,book.text,map,book.chapters);
             fingerprint=ReaderBookCache.revision(context,source);
         }

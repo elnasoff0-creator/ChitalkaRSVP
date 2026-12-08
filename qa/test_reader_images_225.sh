@@ -73,5 +73,5 @@ JAVA
   jar="$work"
 fi
 src=app/src/main/java/ru/reader/rsvp
-javac -encoding UTF-8 -cp "$jar" -d "$work/classes" $(find "$work" -name '*.java') "$src/BookLoader.java" "$src/BookChapterIndex.java" "$src/TextDocumentReader.java" "$src/ReaderBookImages.java" "$src/ReaderCoverIdentity.java" "$src/CoverLoader.java" "$src/ReaderImagePaths.java" "$src/TranslationProtocol.java" "$src/ReadingWordMap.java" "$src/BookChunkIndex.java" "$src/ReaderIllustrationLayout.java" qa/TestReaderImages225.java
+javac -encoding UTF-8 -cp "$jar" -d "$work/classes" $(find "$work" -name '*.java') "$src/BookLoader.java" "$src/ReaderTextNormalization.java" "$src/BookChapterIndex.java" "$src/TextDocumentReader.java" "$src/ReaderBookImages.java" "$src/ReaderCoverIdentity.java" "$src/CoverLoader.java" "$src/ReaderImagePaths.java" "$src/TranslationProtocol.java" "$src/ReadingWordMap.java" "$src/BookChunkIndex.java" "$src/ReaderIllustrationLayout.java" qa/TestReaderImages225.java
 java -cp "$work/classes:$jar" ru.reader.rsvp.TestReaderImages225 "${mode[@]}"

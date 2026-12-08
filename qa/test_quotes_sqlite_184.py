@@ -10,7 +10,7 @@ def sqls(java: str):
         if strings:
             yield ''.join(strings)
 
-sql=list(sqls((src/'ReaderQuotesStore.java').read_text()))
+sql=list(sqls((src/'ReaderQuotesStore.java').read_text().split('public void onUpgrade')[0]))
 assert len(sql)>=3,sql
 con=sqlite3.connect(':memory:')
 for stmt in sql:con.execute(stmt)
@@ -43,3 +43,19 @@ java=(src/'ReaderAnnotationsStore.java').read_text()
 for statement in re.findall(r'db\.execSQL\("(ALTER TABLE annotations[^\"]*)"\);',java): legacy.execute(statement)
 assert legacy.execute('SELECT from_char,to_char,note FROM annotations').fetchone()==(-1,-1,'note')
 print('PASS: v184 SQLite quotes CRUD, deduplication, companion flags and lossless annotation migration')
+
+# Exercise the exact v1->v2 DDL and data copy; migrated duplicate anchors retain their IDs.
+source=(src/'ReaderQuotesStore.java').read_text()
+upgrade=source.split('public void onUpgrade',1)[1].split('private static final String[] FIELDS',1)[0]
+statements=list(sqls(upgrade));assert len(statements)==5,statements
+old=sqlite3.connect(':memory:')
+old.execute(sql[0].replace('anchor_variant INTEGER NOT NULL DEFAULT 0,UNIQUE(book,from_char,to_char,anchor_variant)','UNIQUE(book,from_char,to_char)'))
+for stmt in sql[1:]:old.execute(stmt)
+old.execute(insert,('book-a','A','Chapter 1',3,27,2,5,'Original','Edited',0,100,101))
+old.execute(insert,('book-a','A','Chapter 1',4,28,3,6,'Original 2','Edited 2',1,102,103))
+for stmt in statements[:3]:old.execute(stmt)
+for stmt in sql:old.execute(stmt)
+for stmt in statements[3:]:old.execute(stmt)
+old.execute('UPDATE quotes SET anchor_variant=id,from_char=3,to_char=27')
+assert old.execute('SELECT id,original,text,pet_enabled,created_ms,updated_ms FROM quotes ORDER BY id').fetchall()==[(1,'Original','Edited',0,100,101),(2,'Original 2','Edited 2',1,102,103)]
+print('PASS: RBI6 SQLite v1-to-v2 quote upgrade and coincident anchors preserve both rows')

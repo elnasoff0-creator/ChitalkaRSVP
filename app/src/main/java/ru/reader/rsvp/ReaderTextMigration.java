@@ -8,21 +8,27 @@ import java.io.IOException;
 import java.util.HashSet;
 import java.util.Set;
 
-/** One-time migration when RBI4 is available for the same unchanged source. */
+/** One-time migration from RBI4/RBI5 for the same unchanged source. */
 final class ReaderTextMigration {
     private ReaderTextMigration(){}
-    static boolean migrate(Context c,String uri,ReaderBookCache.CachedBook previous,BookLoader.Book book,ReadingWordMap current)throws Exception{
-        if(previous==null||previous.text.equals(book.text))return false;
+    static ReaderTextReanchor migrate(Context c,String uri,ReaderBookCache.CachedBook previous,BookLoader.Book book,ReadingWordMap current)throws Exception{
+        if(previous==null||previous.text.equals(book.text))return null;
         SharedPreferences p=c.getSharedPreferences("reader",0);
-        String marker="reader_text_rbi5:"+uri;
-        if(p.getBoolean(marker,false))return false;
-        ReaderTextReanchor map=new ReaderTextReanchor(previous.map,current,previous.chapters,book.chapters);
+        String oldHash=TranslationProtocol.hash(previous.text),newHash=TranslationProtocol.hash(book.text);
+        String marker="reader_text_rbi6:"+uri+":"+oldHash;
+        if(p.getBoolean(marker,false))return null;
+        ReaderTextReanchor map=new ReaderTextReanchor(previous.map,current,previous.chapters,book.chapters,book.legacyOffsets);
         String identity=BookUriMigration.legacy(c,uri);
         try(ReaderAnnotationsStore store=new ReaderAnnotationsStore(c)){
-            store.reanchorRbi5(identity,map,current);
+            store.reanchorRbi6(identity,oldHash,map,current);
         }
+        try(ReaderQuotesStore store=new ReaderQuotesStore(c)){
+            store.reanchorRbi6(identity,oldHash,map,current,book.chapters);
+        }
+        // Only a verified character map is allowed to move saved translation ranges.
+        if(map.exact())TranslationLinks.reanchorRbi6(c,uri,oldHash,newHash,map);
         SharedPreferences.Editor e=p.edit();
-        for(String prefix:new String[]{"book_shared_word:","position:","tts_word:","viewport:"}){
+        for(String prefix:new String[]{"book_shared_word:","position:","tts_word:","viewport:",ReaderPageMath.POSITION}){
             String key=prefix+uri;
             if(p.contains(key)){int old=p.getInt(key,-1);if(old>=0)e.putInt(key,map.word(old));}
         }
@@ -32,7 +38,7 @@ final class ReaderTextMigration {
         int position=map.word(UnifiedReadingProgress.read(p,uri,oldLibraryIndex));
         e.putInt("book_shared_word:"+uri,position).putInt("position:"+uri,position).putInt("tts_word:"+uri,position);
         if(p.contains("tts_pos:"+uri)){
-            java.util.ArrayList<SentenceChunks.Chunk> oldParts=SentenceChunks.split(previous.text),newParts=SentenceChunks.split(book.text);
+            java.util.ArrayList<SentenceChunks.Chunk> oldParts=speech(previous.text,previous.map),newParts=speech(book.text,current);
             if(!oldParts.isEmpty()&&!newParts.isEmpty()){
                 int chunk=Math.max(0,Math.min(oldParts.size()-1,p.getInt("tts_pos:"+uri,0)));
                 int target=map.word(oldParts.get(chunk).fromWord),next=0;
@@ -49,7 +55,7 @@ final class ReaderTextMigration {
         for(int i=0;marks!=null&&i<marks.length();i++){
             JSONObject row=marks.optJSONObject(i);if(row==null)continue;
             int old=row.optInt("word",0),end=Math.max(old+1,row.optInt("endWord",old+1));
-            int start=map.word(old),last=map.word(end-1);
+            int start=map.word(old),last=map.lastWord(end-1);
             row.put("word",start).put("endWord",Math.max(start+1,last+1));
             BookChapterIndex.Chapter markChapter=book.chapters.atChar(current.starts[current.clamp(start)]);
             if(markChapter!=null)row.put("chapter",markChapter.title);
@@ -74,6 +80,10 @@ final class ReaderTextMigration {
         if(library!=null&&p.contains("library"))e.putString("library",library.toString());
         e.remove("reader_chapter_labels_v162:"+identity).remove("reader_chapter_labels_v162:"+identity+":revision");
         if(!e.putBoolean(marker,true).commit())throw new IOException("Не удалось сохранить перенос позиций книги");
-        return true;
+        return map;
+    }
+    private static java.util.ArrayList<SentenceChunks.Chunk> speech(String text,ReadingWordMap words){
+        java.util.ArrayList<Integer> positions=new java.util.ArrayList<>(words.size());for(int value:words.starts)positions.add(value);
+        return EdgeSentenceBoundary.splitIndexed(text,positions);
     }
 }

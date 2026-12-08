@@ -4,11 +4,20 @@ package ru.reader.rsvp;
 final class ReaderTextReanchor {
     private final ReadingWordMap before,after;
     private final BookChapterIndex oldChapters,newChapters;
+    private final int[] exactOffsets;
     private final java.util.HashMap<Integer,Integer> resolved=new java.util.HashMap<>();
     ReaderTextReanchor(ReadingWordMap before,ReadingWordMap after){this(before,after,BookChapterIndex.empty(),BookChapterIndex.empty());}
     ReaderTextReanchor(ReadingWordMap before,ReadingWordMap after,BookChapterIndex oldChapters,BookChapterIndex newChapters){
-        this.before=before;this.after=after;this.oldChapters=oldChapters;this.newChapters=newChapters;
+        this(before,after,oldChapters,newChapters,null);
     }
+    ReaderTextReanchor(ReadingWordMap before,ReadingWordMap after,BookChapterIndex oldChapters,BookChapterIndex newChapters,int[] exactOffsets){
+        this.before=before;this.after=after;this.oldChapters=oldChapters;this.newChapters=newChapters;this.exactOffsets=exactOffsets;
+    }
+    boolean exact(){return exactOffsets!=null;}
+    int character(int old){if(old<0)return old;if(exactOffsets!=null)return exactOffsets[Math.min(old,exactOffsets.length-1)];int w=before.atCharacter(old);return startChar(old,w,word(w));}
+    int lastWord(int old){if(old<0||!exact()||before.size()==0||after.size()==0)return word(old);int end=character(before.ends[before.clamp(old)]);int lo=0,hi=after.size();while(lo<hi){int mid=(lo+hi)>>>1;if(after.starts[mid]<end)lo=mid+1;else hi=mid;}return after.clamp(lo-1);}
+    int wordAtNewChar(int at){int lo=0,hi=after.size();while(lo<hi){int mid=(lo+hi)>>>1;if(after.ends[mid]<=at)lo=mid+1;else hi=mid;}return after.clamp(lo);}
+    int lastAtNewChar(int end){int lo=0,hi=after.size();while(lo<hi){int mid=(lo+hi)>>>1;if(after.starts[mid]<end)lo=mid+1;else hi=mid;}return after.clamp(lo-1);}
     private int estimate(int old){
         BookChapterIndex.Chapter prior=oldChapters.atChar(before.starts[old]);
         if(prior!=null){
@@ -37,7 +46,7 @@ final class ReaderTextReanchor {
         if(before.size()==0||after.size()==0)return after.clamp(old);
         old=before.clamp(old);
         Integer saved=resolved.get(old);if(saved!=null)return saved;
-        int result=resolve(old);resolved.put(old,result);return result;
+        int result=exact()?wordAtNewChar(character(before.starts[old])):resolve(old);resolved.put(old,result);return result;
     }
     private int resolve(int old){
         for(int radius:new int[]{8,4,2}){
@@ -58,6 +67,7 @@ final class ReaderTextReanchor {
     }
     int startChar(int oldChar,int oldWord,int newWord){
         if(oldChar<0)return -1;
+        if(exact())return character(oldChar);
         int old=before.clamp(oldWord),next=after.clamp(newWord);
         int inside=Math.max(0,oldChar-before.starts[old]);
         return Math.min(after.ends[next],after.starts[next]+inside);

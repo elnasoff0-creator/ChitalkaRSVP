@@ -82,7 +82,25 @@ public class TestReaderImages225 {
             eq(actual,Math.max(1,Math.min(h,(int)Math.round(Math.min(w/(double)iw,h/(double)ih)*ih))));
         }
     }
+    private static void whitespace227()throws Exception{
+        String compact="<FictionBook><body><section><p>A</p>\n<image href='#map'/>\n<p>B</p></section></body></FictionBook>";
+        java.util.ArrayList<BookLoader.ImageRef> oldRefs=new java.util.ArrayList<>();
+        BookLoader.Book repaired=BookLoader.fb2Book("","",BookLoader.xml(bytes(compact)),oldRefs,"AnnB");
+        eq(repaired.text,"A\n\nB");eq(repaired.legacyOffsets!=null,true);eq(repaired.legacyOffsets[3],3);eq(oldRefs.size(),1);
+        String markup="<FictionBook xmlns='http://www.gribuser.ru/xml/fictionbook/2.0' xmlns:l='http://www.w3.org/1999/xlink'><body><section>\n\n<title><p>Chapter one</p></title>\n    <p>Ann and nn are real words.</p>\n\n    <empty-line/>\n\n    <image l:href='#map'/>\n\n\n    <title><p>Chapter two</p></title>\n <p>Next paragraph.</p>\n <poem><stanza><v>Verse one</v><v>Verse two</v></stanza></poem></section></body></FictionBook>";
+        java.util.ArrayList<BookLoader.ImageRef> refs=new java.util.ArrayList<>();
+        BookLoader.Book book=BookLoader.fb2Book("","",BookLoader.xml(bytes(markup)),refs);
+        eq(book.text.contains("Ann and nn are real words."),true);eq(book.text.contains("\n\n\n"),false);eq(book.text.contains("\n "),false);eq(book.text.contains("Verse one\n\nVerse two"),true);eq(refs.size(),1);
+        int after=ReaderIllustrationLayout.wordAfter(ReadingWordMap.parse(book.text).starts,refs.get(0).offset);eq(ReadingWordMap.parse(book.text).words[after],"Chapter");
+        String raw="\n\n\nFirst\n\n\nSecond \n \t\nThird nn\n\n\n";
+        String old=raw.replaceAll("\\n{3,}","nn").trim();ReaderTextNormalization.Result normalized=ReaderTextNormalization.fb2(raw);
+        eq(normalized.text,"First\n\nSecond\n\nThird nn");int[] offsets=normalized.legacyOffsets(raw,old);eq(offsets!=null,true);
+        eq(normalized.text.substring(offsets[old.indexOf("Second")],offsets[old.indexOf("Second")+6]),"Second");eq(normalized.text.substring(offsets[old.indexOf("Third")],offsets[old.indexOf("Third")+5]),"Third");eq(normalized.legacyOffsets(raw,old+" changed")==null,true);
+        ReadingWordMap words=ReadingWordMap.parse(book.text);BookChunkIndex chunks=new BookChunkIndex(book.text,words,560,java.util.Collections.emptySet(),java.util.Collections.singleton(refs.get(0).offset));
+        BookChunkIndex.Chunk before=chunks.get(0);eq(book.text.substring(before.startChar,before.endChar).endsWith("words."),true);eq(chunks.get(1).startWord,after);eq(chunks.chunkForCharacter(before.endChar),0);
+    }
     public static void main(String[] args)throws Exception{
+        whitespace227();
         paths();layout();Path root=Files.createTempDirectory("book-images-test");try{
             File home=root.toFile(),cache=new File(home,"cache");cache.mkdir();Context context=new Context(cache);
             byte[] png=png(13,17);String b64=java.util.Base64.getEncoder().encodeToString(png);

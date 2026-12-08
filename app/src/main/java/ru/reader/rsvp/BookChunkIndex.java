@@ -14,13 +14,16 @@ public final class BookChunkIndex {
     private final Chunk[] chunks;
     private final int[] wordToChunk;
     public BookChunkIndex(String text,ReadingWordMap map,int targetWords){this(text,map,targetWords,java.util.Collections.emptySet());}
-    public BookChunkIndex(String text,ReadingWordMap map,int targetWords,java.util.Collection<Integer> forcedChars){
+    public BookChunkIndex(String text,ReadingWordMap map,int targetWords,java.util.Collection<Integer> forcedChars){this(text,map,targetWords,forcedChars,java.util.Collections.emptySet());}
+    public BookChunkIndex(String text,ReadingWordMap map,int targetWords,java.util.Collection<Integer> forcedChars,java.util.Collection<Integer> imageChars){
         if(text==null)text="";
         int count=map.size();
         wordToChunk=new int[count];
         List<Chunk> result=new ArrayList<>();
         java.util.TreeSet<Integer> forced=new java.util.TreeSet<>();
         for(int offset:forcedChars){int lo=0,hi=count;while(lo<hi){int m=(lo+hi)>>>1;if(map.starts[m]<offset)lo=m+1;else hi=m;}if(lo>0&&lo<count)forced.add(lo);}
+        java.util.HashSet<Integer> imageBoundaries=new java.util.HashSet<>();
+        for(int offset:imageChars){int lo=0,hi=count;while(lo<hi){int m=(lo+hi)>>>1;if(map.starts[m]<offset)lo=m+1;else hi=m;}imageBoundaries.add(lo);if(lo>0&&lo<count)forced.add(lo);}
         int word=0;
         int target=Math.max(80,Math.min(1200,targetWords));
         while(word<count){
@@ -38,6 +41,9 @@ public final class BookChunkIndex {
             if(end<=word)end=Math.min(count,word+target);
             int first=map.starts[word];
             int last=end<count?map.starts[end]:text.length();
+            // The image already owns its 6 dp margin. Do not render trailing blank lines
+            // in the TextView above it, including an illustration after the final word.
+            if(imageBoundaries.contains(end))last=map.ends[end-1];
             int chunkId=result.size();
             for(int i=word;i<end;i++)wordToChunk[i]=chunkId;
             result.add(new Chunk(word,end,first,last));
@@ -84,7 +90,7 @@ public final class BookChunkIndex {
             int mid=(lo+hi)>>>1;
             Chunk block=chunks[mid];
             if(position<block.startChar)hi=mid-1;
-            else if(position>=block.endChar)lo=mid+1;
+            else if(mid+1<chunks.length&&position>=chunks[mid+1].startChar)lo=mid+1;
             else return mid;
         }
         return Math.max(0,Math.min(chunks.length-1,lo));

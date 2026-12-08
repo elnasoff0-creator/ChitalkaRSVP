@@ -1280,9 +1280,9 @@ public class ReaderActivity extends NavigationActivity {
     private static BookChunkIndex translationChunks(UnifiedBookSession session,List<InlineTranslationStore.Item> items,List<TranslationChapterCards.Card> cards){return translationChunks(session,items,cards,null);}
     private static BookChunkIndex translationChunks(UnifiedBookSession session,List<InlineTranslationStore.Item> items,List<TranslationChapterCards.Card> cards,ReaderBookImages.Result images){
         if(items.isEmpty()&&cards.isEmpty()&&(images==null||images.placements.isEmpty()))return session.blocks;
-        TreeSet<Integer> forced=new TreeSet<>();for(TranslationChapterCards.Card card:cards)forced.add(card.anchor);
-        if(images!=null)for(ReaderBookImages.Placement placement:images.placements){int word=ReaderIllustrationLayout.wordAfter(session.words.starts,placement.offset);if(word>0&&word<session.words.size())forced.add(session.words.starts[word]);}
-        return new BookChunkIndex(session.book.text,session.words,560,forced);
+        TreeSet<Integer> forced=new TreeSet<>(),imageChars=new TreeSet<>();for(TranslationChapterCards.Card card:cards)forced.add(card.anchor);
+        if(images!=null)for(ReaderBookImages.Placement placement:images.placements){int word=ReaderIllustrationLayout.wordAfter(session.words.starts,placement.offset);imageChars.add(placement.offset);if(word>0&&word<session.words.size())forced.add(session.words.starts[word]);}
+        return new BookChunkIndex(session.book.text,session.words,560,forced,imageChars);
     }
     private void translateBook(boolean chapterOnly){if(bookSession==null||map.size()==0||!translationAvailable())return;final int at=map.starts[map.clamp(index)];final TranslationSettings settings=TranslationSettings.read(this);
         new SwipeDialogs.Builder(this).setTitle(chapterOnly?"Перевод главы":"Перевод произведения").setMessage("Движок: "+settings.label()+". Новые фрагменты отправляются онлайн; исходник не изменяется. Уже переведённые фрагменты сохраняются при выходе.").setNegativeButton("Отмена",null).setPositiveButton("Перевести",(d,w)->openProgressive(at,!chapterOnly,false)).show();
@@ -1810,6 +1810,10 @@ public class ReaderActivity extends NavigationActivity {
             if(holder.renderedAppearance!=appearanceRevision){holder.value.setTextSize(ReaderTypography.textSize(size));holder.value.setTextColor(fg);
                 holder.value.setTypeface(type());ReaderTypography.apply(holder.value,size,lineSpacingPercent);holder.renderedAnnotations=-1L;}
             BookChunkIndex.Chunk c=chunks.get(chunkIndex);
+            // The illustration owns the spacing; remove the adjacent TextView padding.
+            boolean imageAbove=imagesBeforeChunk.containsKey(chunkIndex);
+            boolean imageBelow=imagesAfterChunk.containsKey(chunkIndex)||imagesBeforeChunk.containsKey(chunkIndex+1);
+            holder.value.setPadding(dp(24),imageAbove?0:dp(7),dp(25),imageBelow?0:dp(7));
             String slice=body.substring(c.startChar,c.endChar);
             if(holder.boundChunk!=chunkIndex || holder.content==null
                     || !TextUtils.equals(holder.value.getText().toString(),slice)){

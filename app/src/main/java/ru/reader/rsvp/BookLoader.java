@@ -35,6 +35,7 @@ public class BookLoader {
         String author;
         String text;
         BookChapterIndex chapters;
+        int[] legacyOffsets; // transient, only when RBI5 text matches the old FB2 renderer
         Book(String title, String author, String text) {
             this(title,author,text,BookChapterIndex.empty());
         }
@@ -216,7 +217,8 @@ public class BookLoader {
         catch (Exception e) { return base + href; }
     }
 
-    static Book load(Context ctx, Uri uri) throws Exception {
+    static Book load(Context ctx, Uri uri) throws Exception {return load(ctx,uri,null);}
+    static Book load(Context ctx, Uri uri,String previousText) throws Exception {
         String filename = "Книга";
         try (android.database.Cursor c = ctx.getContentResolver().query(uri, new String[]{android.provider.OpenableColumns.DISPLAY_NAME}, null, null, null)) {
             if (c != null && c.moveToFirst()) filename = c.getString(0);
@@ -246,7 +248,7 @@ public class BookLoader {
             String author = fb2Author(d);
             Element body = first(d, "body");
             if (body == null) throw new IOException("В FB2 нет текста");
-            return fb2Book(title.isEmpty()?filename:title,author,d);
+            return fb2Book(title.isEmpty()?filename:title,author,d,null,previousText);
         }
         if (lower.endsWith(".html") || lower.endsWith(".htm")) {
             String html=decode(input);
@@ -330,33 +332,21 @@ public class BookLoader {
         if(separate)out.append('\n');
     }
     static Book fb2Book(String title,String author,Document doc){return fb2Book(title,author,doc,null);}
-    static Book fb2Book(String title,String author,Document doc,List<ImageRef> images){
+    static Book fb2Book(String title,String author,Document doc,List<ImageRef> images){return fb2Book(title,author,doc,images,null);}
+    static Book fb2Book(String title,String author,Document doc,List<ImageRef> images,String previousText){
         StringBuilder raw=new StringBuilder();
         ArrayList<ChapterStart> starts=new ArrayList<>();
         NodeList bodies=doc.getElementsByTagNameNS("*","body");
         for(int i=0;i<bodies.getLength();i++){if(i>0)raw.append("\n\n");fb2Write(bodies.item(i),raw,starts,0,images);}
-        String normalized=raw.toString().replaceAll("\\n{3,}","\\n\\n");
-        int leading=0;while(leading<normalized.length()&&normalized.charAt(leading)<=' ')leading++;
-        String text=normalized.trim();
-        // A linear source-to-normalized offset map avoids rescanning large FB2 books.
-        int[] normalizedPrefix=new int[raw.length()+1];
-        int count=0,newlines=0;
-        for(int i=0;i<raw.length();i++){
-            char ch=raw.charAt(i);
-            if(ch=='\n'){
-                newlines++;
-                if(newlines<=2)count++;
-            }else{newlines=0;count++;}
-            normalizedPrefix[i+1]=count;
-        }
-        if(images!=null)for(int i=0;i<images.size();i++){ImageRef ref=images.get(i);images.set(i,ref.at(Math.max(0,Math.min(text.length(),normalizedPrefix[ref.offset]-leading)),ref.base));}
+        String source=raw.toString();
+        ReaderTextNormalization.Result normalized=ReaderTextNormalization.fb2(source);
+        String text=normalized.text;
+        if(images!=null)for(int i=0;i<images.size();i++){ImageRef ref=images.get(i);images.set(i,ref.at(normalized.offset(ref.offset),ref.base));}
         ArrayList<BookChapterIndex.Chapter> chapters=new ArrayList<>();
-        for(ChapterStart start:starts){
-            int pos=normalizedPrefix[start.rawOffset]-leading;
-            pos=Math.max(0,Math.min(text.length(),pos));
-            chapters.add(new BookChapterIndex.Chapter(start.title,nextText(text,pos),0,start.level));
-        }
-        return new Book(title,author,text,BookChapterIndex.build(chapters,text.length()));
+        for(ChapterStart start:starts)chapters.add(new BookChapterIndex.Chapter(start.title,nextText(text,normalized.offset(start.rawOffset)),0,start.level));
+        Book book=new Book(title,author,text,BookChapterIndex.build(chapters,text.length()));
+        book.legacyOffsets=normalized.legacyOffsets(source,previousText);
+        return book;
     }
     /** EPUB TOC navigation: prefer actual nav/NCX over guesses from spine filenames. */
     private static final class TocLink {

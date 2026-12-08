@@ -24,7 +24,7 @@ final class ReaderQuotesStore extends SQLiteOpenHelper {
             this.created=created;this.updated=updated;
         }
     }
-    ReaderQuotesStore(Context context){super(context.getApplicationContext(),"reader_quotes_v184.db",null,1);}
+    ReaderQuotesStore(Context context){super(context.getApplicationContext(),"reader_quotes_v184.db",null,2);}
     @Override public void onCreate(SQLiteDatabase db){
         db.execSQL("CREATE TABLE quotes (id INTEGER PRIMARY KEY AUTOINCREMENT,"+
             "book TEXT NOT NULL,book_title TEXT NOT NULL DEFAULT '',chapter TEXT NOT NULL DEFAULT '',"+
@@ -32,12 +32,18 @@ final class ReaderQuotesStore extends SQLiteOpenHelper {
             "from_word INTEGER NOT NULL,to_word INTEGER NOT NULL,"+
             "original TEXT NOT NULL,text TEXT NOT NULL,pet_enabled INTEGER NOT NULL DEFAULT 1,"+
             "created_ms INTEGER NOT NULL,updated_ms INTEGER NOT NULL,"+
-            "UNIQUE(book,from_char,to_char))");
+            "anchor_variant INTEGER NOT NULL DEFAULT 0,UNIQUE(book,from_char,to_char,anchor_variant))");
         db.execSQL("CREATE INDEX quotes_by_book ON quotes(book,from_char)");
         db.execSQL("CREATE INDEX quotes_for_pet ON quotes(pet_enabled,id)");
     }
     @Override public void onUpgrade(SQLiteDatabase db,int oldVersion,int newVersion){
-        if(oldVersion!=newVersion)throw new IllegalStateException("Unknown quotes migration "+oldVersion);
+        if(oldVersion==1&&newVersion==2){
+            db.execSQL("ALTER TABLE quotes RENAME TO quotes_rbi5");
+            db.execSQL("DROP INDEX IF EXISTS quotes_by_book");db.execSQL("DROP INDEX IF EXISTS quotes_for_pet");
+            onCreate(db);
+            db.execSQL("INSERT INTO quotes(id,book,book_title,chapter,from_char,to_char,from_word,to_word,original,text,pet_enabled,created_ms,updated_ms) SELECT id,book,book_title,chapter,from_char,to_char,from_word,to_word,original,text,pet_enabled,created_ms,updated_ms FROM quotes_rbi5");
+            db.execSQL("DROP TABLE quotes_rbi5");
+        }else if(oldVersion!=newVersion)throw new IllegalStateException("Unknown quotes migration "+oldVersion);
     }
     private static final String[] FIELDS={"id","book","book_title","chapter","from_char","to_char",
         "from_word","to_word","original","text","pet_enabled","created_ms","updated_ms"};
@@ -81,6 +87,27 @@ final class ReaderQuotesStore extends SQLiteOpenHelper {
             if(c.moveToFirst())return c.getLong(0);
         }
         throw new IllegalStateException("Failed to save quote");
+    }
+    /** Transactional remap: preserve edited text, original excerpt, timestamps and IDs. */
+    synchronized void reanchorRbi6(String book,String oldHash,ReaderTextReanchor map,ReadingWordMap words,BookChapterIndex chapters){
+        SQLiteDatabase db=getWritableDatabase();db.beginTransaction();
+        try{
+            String migration=book+"\n"+oldHash;
+            db.execSQL("CREATE TABLE IF NOT EXISTS reader_quote_migrations_v6 (book TEXT PRIMARY KEY NOT NULL)");
+            try(Cursor c=db.query("reader_quote_migrations_v6",new String[]{"book"},"book=?",new String[]{migration},null,null,null)){
+                if(c.moveToNext()){db.setTransactionSuccessful();return;}
+            }
+            for(Quote q:forBook(book)){
+                int start=map.word(q.fromWord),last=Math.max(start,map.lastWord(q.toWord-1));
+                int from=map.startChar(q.fromChar,q.fromWord,start),to=map.endChar(q.toChar,q.toWord-1,last);
+                if(map.exact()&&from>=0&&to>from){start=map.wordAtNewChar(from);last=Math.max(start,map.lastAtNewChar(to));}
+                if(from<0||to<=from){from=words.starts[start];to=words.ends[last];}
+                ContentValues v=new ContentValues();v.put("anchor_variant",q.id);v.put("from_char",from);v.put("to_char",to);v.put("from_word",start);v.put("to_word",last+1);
+                BookChapterIndex.Chapter chapter=chapters.atChar(from);if(chapter!=null)v.put("chapter",chapter.title);
+                db.update("quotes",v,"id=? AND book=?",new String[]{Long.toString(q.id),book});
+            }
+            ContentValues done=new ContentValues();done.put("book",migration);db.insertOrThrow("reader_quote_migrations_v6",null,done);db.setTransactionSuccessful();
+        }finally{db.endTransaction();}
     }
     synchronized void edit(long id,String text){
         if(text==null||text.trim().isEmpty())throw new IllegalArgumentException("Цитата не может быть пустой");
