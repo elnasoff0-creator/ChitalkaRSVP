@@ -26,6 +26,7 @@ public class ReaderActivity extends NavigationActivity {
     private LinearLayout root,speedPanel,controls,toolbar,toolbarStack,toolbarWpm,modeRow,readingFrame;
     private View toolbarSpacer;
     private TextView toolbarBookName,toolbarChapterName;
+    private final ReaderImageGallery imageGallery=new ReaderImageGallery(this);
     private String lastAppliedFont="";
     private FrameLayout bottomBar;
     private LinearLayout contentsAction;
@@ -541,7 +542,8 @@ public class ReaderActivity extends NavigationActivity {
         toolbarBookName.setGravity(Gravity.CENTER_VERTICAL);
         toolbarBookName.setBackground(shape(buttonBg(),10));
         toolbarBookName.setTextColor(contrast(buttonBg()));
-        toolbarBookName.setOnClickListener(v->showBookmarks());
+        toolbarBookName.setOnClickListener(v->showToc());
+        toolbarBookName.setContentDescription("Оглавление книги");
         // The title and chapter share one line BELOW the row of toolbar actions.
         // Keep a flexible spacer in the button row for stable right alignment.
         View titleSpacer=new View(this);
@@ -615,13 +617,17 @@ public class ReaderActivity extends NavigationActivity {
         LinearLayout.LayoutParams settingsLp=new LinearLayout.LayoutParams(dp(44),dp(44));settingsLp.leftMargin=dp(5);
         ImageButton overflowMenu=icon(R.drawable.ic_more_vertical,v->{
             if(liveTranslation!=null){liveMenu(v);return;}if(translationOpening)return;
-            ReaderSheets.overflow(this,v,mode==TTS,WebPageImporter.temporary(this,docUri),viewPages&&!(mode==RSVP&&playing),fullscreenPagesActive,action->{
+            if(bookSession!=null&&!docUri.isEmpty())imageGallery.prepare(Uri.parse(docUri),bookSession.revision);
+            int noteCount=0;for(ReaderAnnotationsStore.Annotation item:annotations)if(item.note!=null&&!item.note.trim().isEmpty())noteCount++;
+            int quoteCount=-2;try(ReaderQuotesStore store=new ReaderQuotesStore(this)){quoteCount=store.countForBook(bookAnnotationId());}catch(Exception ignored){}
+            ReaderSheets.overflow(this,v,mode==TTS,WebPageImporter.temporary(this,docUri),viewPages&&!(mode==RSVP&&playing),fullscreenPagesActive,noteCount,bookmarkItems.size(),quoteCount,imageGallery::count,action->{
                 switch(action){
                     case FULLSCREEN:togglePageFullscreen();break;
                     case SEARCH:showBookSearch();break;
                     case NOTES:showNotes();break;
                     case BOOKMARKS:showBookmarks();break;
                     case QUOTES:showQuotes();break;
+                    case IMAGES:imageGallery.show();break;
                     case VOICE:chooseTtsVoice();break;
                     case TRANSLATE:showTranslationMenu();break;
                     case DOWNLOAD:
@@ -725,6 +731,8 @@ public class ReaderActivity extends NavigationActivity {
             public void beforeManualTurn(){beginPageBrowse();}
             public void afterManualTurn(boolean moved){finishPageBrowse(moved);}
             public boolean onPageTap(float x,float y){return toggleFullscreenAt(x,y);}
+            public boolean pageVerticalControls(){return fullscreenSwipeAllowed();}
+            public void onPageVerticalSwipe(boolean show){if(fullscreenSwipeAllowed())setFullscreenPanels(show,true);}
         });textList.setLayoutManager(layoutManager);applyEffectivePages();
         textList.setItemAnimator(null);textList.setHasFixedSize(false);
         textList.setBackgroundColor(Color.TRANSPARENT);
@@ -1440,7 +1448,7 @@ public class ReaderActivity extends NavigationActivity {
         if(marks.isEmpty())return;
         ReaderBookmarks.Item chosen=marks.get(0);
         String excerpt=chosen.excerpt==null||chosen.excerpt.isEmpty()?"Закладка":chosen.excerpt;
-        new SwipeDialogs.Builder(this).setTitle("Закладка").setMessage(excerpt)
+        new SwipeDialogs.Builder(this).setTitle(chosen.title==null||chosen.title.trim().isEmpty()?"Закладка":chosen.title).setMessage(excerpt)
             .setPositiveButton("Перейти",(dialog,which)->browseToWord(chosen.word))
             .setNeutralButton("Удалить",(dialog,which)->{
                 ArrayList<ReaderBookmarks.Item> all=ReaderBookmarks.list(this,docUri);
@@ -1899,6 +1907,9 @@ public class ReaderActivity extends NavigationActivity {
         if(mode==RSVP)updateWord();
         refreshHighlight(index);updateProgress();applyFullscreenUi();
     }
+    private boolean fullscreenSwipeAllowed(){
+        return fullscreenPagesActive&&ReaderFullscreen.swipeControls(mode,playing)&&!translationOpening&&!selectionDragging&&selectionFrom<0;
+    }
     private boolean fullscreenTapZone(float x,float y){
         if(!fullscreenPagesActive||textList==null||translationOpening||selectionDragging||selectionFrom>=0)return false;
         // With the top overlay open, its own buttons retain their touch targets.
@@ -1914,7 +1925,7 @@ public class ReaderActivity extends NavigationActivity {
         if(!viewPages||mode==TTS||mode==RSVP&&playing||translationOpening||textList==null)return;
         preferredFullscreen=!preferredFullscreen;prefs.edit().putBoolean(ReaderFullscreen.ENABLED,preferredFullscreen).apply();
         syncPageFullscreen(true);applyFullscreenUi();
-        if(preferredFullscreen)Toast.makeText(this,mode==NORMAL&&!selecting?"Коснитесь центра или верхней части экрана для вызова панелей":"Коснитесь верхней центральной области для вызова панелей",Toast.LENGTH_SHORT).show();
+        if(preferredFullscreen)Toast.makeText(this,mode==NORMAL?(selecting?"Коснитесь верхней центральной области для вызова панелей":"Коснитесь центра или верхней части экрана для вызова панелей"):"Свайп вниз скрывает панели, свайп вверх показывает",Toast.LENGTH_SHORT).show();
     }
     /** Called only for a real geometry transition; temporary chrome never reaches this method. */
     private void syncPageFullscreen(boolean preserveAnchor){
@@ -2877,6 +2888,9 @@ public class ReaderActivity extends NavigationActivity {
                 actualChapters=parsedChapters==null?BookChapterIndex.empty():parsedChapters;
                 chapters=parsedChapters!=null&&parsedChapters.size()>0?parsedChapters:BookChapterIndex.empty();
                 bookSession=session;docUri=uri.toString();lastLoggedHighlight=-1;
+                // Index illustrations independently after the first frame; no text/cache migration.
+                final int imageSerial=loadSerial;
+                handler.postDelayed(()->{if(!isFinishing()&&!isDestroyed()&&imageSerial==bookLoadSerial)imageGallery.prepare(uri,session.revision);},350);
                 bookmarkItems=preparedBookmarks;
                 prefs.edit().putString("book_title:"+docUri,title)
                     .putString("book_author:"+docUri,author)
@@ -3619,6 +3633,7 @@ public class ReaderActivity extends NavigationActivity {
         chteicoCompleteIfReachedEnd();save();stop();applySystemBars(fullscreenPagesActive);super.onPause();
     }
     @Override protected void onDestroy(){
+        imageGallery.clear();
         handler.removeCallbacks(readerSleepTick);if(textList!=null)textList.resetPages();
         if(liveTranslation!=null){liveTranslation.persistPosition();liveTranslation.stop();liveTranslation=null;}
         if(localStateReceiverRegistered){try{this.unregisterReceiver(localStateReceiver);}catch(Exception ignored){}localStateReceiverRegistered=false;}

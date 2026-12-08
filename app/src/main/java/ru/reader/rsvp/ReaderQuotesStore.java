@@ -44,6 +44,9 @@ final class ReaderQuotesStore extends SQLiteOpenHelper {
     private Quote from(Cursor c){return new Quote(c.getLong(0),c.getString(1),c.getString(2),c.getString(3),
         c.getInt(4),c.getInt(5),c.getInt(6),c.getInt(7),c.getString(8),c.getString(9),
         c.getInt(10)!=0,c.getLong(11),c.getLong(12));}
+    synchronized int countForBook(String book){
+        return (int)android.database.DatabaseUtils.queryNumEntries(getReadableDatabase(),"quotes","book=?",new String[]{book});
+    }
     synchronized List<Quote> forBook(String book){
         ArrayList<Quote> result=new ArrayList<>();
         try(Cursor c=getReadableDatabase().query("quotes",FIELDS,"book=?",new String[]{book},

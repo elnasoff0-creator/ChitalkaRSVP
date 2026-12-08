@@ -176,7 +176,10 @@ final class UiNavigationSheet {
     }
     /** Icon actions share the exact same stable top sheet as the reading-mode picker. */
     static void showActions(Activity a,View anchor,String heading,String[] names,int[] icons,IndexChoice choice){
-        if(names.length!=icons.length)throw new IllegalArgumentException("Action icons mismatch");
+        showActions(a,anchor,heading,names,icons,null,choice);
+    }
+    static void showActions(Activity a,View anchor,String heading,String[] names,int[] icons,java.util.function.IntSupplier[] counts,IndexChoice choice){
+        if(names.length!=icons.length||counts!=null&&counts.length!=names.length)throw new IllegalArgumentException("Action icons mismatch");
         int ink=UiColorScheme.foreground(a),neutral=UiColorScheme.neutral(a);
         SheetDragLayout card=new SheetDragLayout(a);card.setPadding(dp(a,8),dp(a,7),dp(a,8),dp(a,8));card.setBackground(shape(a,UiColorScheme.background(a),CompactActionMenu.RADIUS));
         View handle=new View(a);handle.setBackground(shape(a,UiColorScheme.blend(neutral,ink,.2f),4));LinearLayout.LayoutParams handleLp=new LinearLayout.LayoutParams(dp(a,34),dp(a,4));handleLp.gravity=Gravity.CENTER_HORIZONTAL;card.addView(handle,handleLp);
@@ -188,7 +191,8 @@ final class UiNavigationSheet {
             int option=i;LinearLayout row=new LinearLayout(a);row.setGravity(Gravity.CENTER_VERTICAL);row.setMinimumHeight(dp(a,CompactActionMenu.ROW));
             row.setPadding(dp(a,10),dp(a,7),dp(a,10),dp(a,7));row.setBackground(shape(a,neutral,10));
             LinearLayout.LayoutParams rp=new LinearLayout.LayoutParams(-1,-2);rp.bottomMargin=dp(a,CompactActionMenu.GAP);rows.addView(row,rp);
-            ImageView image=new ImageView(a);image.setImageResource(icons[i]);image.setColorFilter(ink);row.addView(image,new LinearLayout.LayoutParams(dp(a,CompactActionMenu.ICON),dp(a,CompactActionMenu.ICON)));
+            if(counts!=null&&counts[i]!=null){row.addView(ReaderCollectionUi.countedIcon(a,icons[i],ink,counts[i]),new LinearLayout.LayoutParams(dp(a,36),dp(a,32)));}
+            else {ImageView image=new ImageView(a);image.setImageResource(icons[i]);image.setColorFilter(ink);row.addView(image,new LinearLayout.LayoutParams(dp(a,counts==null?CompactActionMenu.ICON:36),dp(a,counts==null?CompactActionMenu.ICON:24)));}
             TextView text=label(a,names[i],CompactActionMenu.TEXT,ink);text.setPadding(dp(a,10),0,0,0);row.addView(text,new LinearLayout.LayoutParams(0,-2,1));
             row.setContentDescription(names[i]);row.setOnClickListener(v->dialog.closeThen(()->choice.onSelect(option)));
         }

@@ -11,7 +11,7 @@ import java.util.List;
 /** User annotations are separate from EPUB/FB2/HTML and never rewrite book bytes. */
 final class ReaderAnnotationsStore extends SQLiteOpenHelper {
     static final class Annotation {
-        long id;
+        long id,updated;
         final String book;
         final int fromWord,toWord; // inclusive start, exclusive end
         final int fromChar,toChar; // exact UTF-16 text offsets, -1 for legacy records
@@ -46,12 +46,14 @@ final class ReaderAnnotationsStore extends SQLiteOpenHelper {
     synchronized List<Annotation> load(String book){
         ArrayList<Annotation> result=new ArrayList<>();
         try(Cursor cursor=getReadableDatabase().query("annotations",
-            new String[]{"id","book","from_word","to_word","excerpt","context","color","note","from_char","to_char"},
+            new String[]{"id","book","from_word","to_word","excerpt","context","color","note","from_char","to_char","updated_ms"},
             "book=?",new String[]{book},null,null,"from_word,id")){
-            while(cursor.moveToNext())result.add(new Annotation(cursor.getLong(0),cursor.getString(1),
-                cursor.getInt(2),cursor.getInt(3),cursor.getInt(8),cursor.getInt(9),
-                cursor.getString(4),cursor.getString(5),
-                cursor.getInt(6),cursor.getString(7)));
+            while(cursor.moveToNext()){
+                Annotation item=new Annotation(cursor.getLong(0),cursor.getString(1),
+                    cursor.getInt(2),cursor.getInt(3),cursor.getInt(8),cursor.getInt(9),
+                    cursor.getString(4),cursor.getString(5),cursor.getInt(6),cursor.getString(7));
+                item.updated=cursor.getLong(10);result.add(item);
+            }
         }
         return result;
     }

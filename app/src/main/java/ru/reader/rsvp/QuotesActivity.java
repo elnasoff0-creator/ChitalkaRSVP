@@ -1,6 +1,5 @@
 package ru.reader.rsvp;
 
-import android.app.AlertDialog;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.graphics.Typeface;
@@ -12,7 +11,6 @@ import android.view.View;
 import android.widget.EditText;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
-import android.widget.PopupMenu;
 import android.widget.TextView;
 import android.widget.Toast;
 import androidx.recyclerview.widget.LinearLayoutManager;
@@ -29,7 +27,7 @@ public final class QuotesActivity extends NavigationActivity {
     private boolean byDate;
     private RecyclerView recycler;
     private QuotesAdapter adapter;
-    private TextView summary,sorting;
+    private TextView summary;
     private final ArrayList<ReaderQuotesStore.Quote> quotes=new ArrayList<>();
     private int dp(int value){return (int)(value*getResources().getDisplayMetrics().density+.5f);}
     private GradientDrawable shape(int color,int radius){GradientDrawable drawable=new GradientDrawable();
@@ -45,27 +43,19 @@ public final class QuotesActivity extends NavigationActivity {
         panel=UiColorScheme.neutral(this);
         LinearLayout root=new LinearLayout(this);root.setOrientation(LinearLayout.VERTICAL);
         root.setBackgroundColor(background);root.setPadding(dp(12),dp(8),dp(12),dp(8));
-        setContentView(root);SafeSystemBars.matchBackground(this,background);
-        LinearLayout heading=new LinearLayout(this);heading.setGravity(Gravity.CENTER_VERTICAL);
-        root.addView(heading,new LinearLayout.LayoutParams(-1,dp(54)));
-        ImageView drawer=new ImageView(this);drawer.setImageResource(R.drawable.ic_menu_lines);drawer.setColorFilter(foreground);
-        drawer.setPadding(dp(12),dp(12),dp(12),dp(12));drawer.setBackground(shape(panel,14));
-        heading.addView(drawer,new LinearLayout.LayoutParams(dp(46),dp(46)));
-        drawer.setContentDescription("Открыть боковое меню");drawer.setOnClickListener(v->UniversalDrawer.show(this));
-        TextView titleView=label("Все цитаты",23,true);
-        LinearLayout.LayoutParams headingParams=new LinearLayout.LayoutParams(0,-2,1);headingParams.leftMargin=dp(12);
-        heading.addView(titleView,headingParams);
-        TextView close=label("×",26,false);close.setGravity(Gravity.CENTER);close.setContentDescription("Назад к чтению");
-        heading.addView(close,new LinearLayout.LayoutParams(dp(42),dp(44)));close.setOnClickListener(v->finish());
-        LinearLayout sub=new LinearLayout(this);sub.setGravity(Gravity.CENTER_VERTICAL);
-        root.addView(sub,new LinearLayout.LayoutParams(-1,dp(46)));
+        setContentView(root);SafeSystemBars.install(this);
+        ReaderCollectionUi.header(this,root,"Все цитаты");
         TextView bookName=label(title,13,false);bookName.setSingleLine(true);bookName.setEllipsize(TextUtils.TruncateAt.END);
-        sub.addView(bookName,new LinearLayout.LayoutParams(0,-2,1));
-        sorting=label("По порядку ▾",12,false);sorting.setPadding(dp(9),dp(11),dp(9),dp(11));
-        sub.addView(sorting);sorting.setOnClickListener(v->{byDate=!byDate;refresh();});
+        bookName.setPadding(dp(4),dp(4),dp(4),dp(6));root.addView(bookName,new LinearLayout.LayoutParams(-1,-2));
+        byDate=prefs.getBoolean("quotes_sort_date",false);
+        View sorting=ReaderCollectionUi.sorting(this,byDate,i->{byDate=i==1;prefs.edit().putBoolean("quotes_sort_date",byDate).apply();refresh();});
+        LinearLayout.LayoutParams sortParams=new LinearLayout.LayoutParams(-1,-2);sortParams.bottomMargin=dp(6);root.addView(sorting,sortParams);
         recycler=new RecyclerView(this);recycler.setLayoutManager(new LinearLayoutManager(this));
         recycler.setItemAnimator(null);adapter=new QuotesAdapter();recycler.setAdapter(adapter);
         root.addView(recycler,new LinearLayout.LayoutParams(-1,0,1));
+        ReaderCollectionUi.swipes(recycler,(holder,left)->{
+            int pos=holder.getBindingAdapterPosition();if(left&&pos>=0&&pos<quotes.size())menu(holder.itemView,quotes.get(pos));
+        });
         summary=label("",12,false);summary.setGravity(Gravity.CENTER);
         summary.setPadding(dp(12),dp(9),dp(12),dp(9));root.addView(summary);
         refresh();
@@ -74,9 +64,8 @@ public final class QuotesActivity extends NavigationActivity {
         quotes.clear();
         try(ReaderQuotesStore store=new ReaderQuotesStore(this)){quotes.addAll(store.forBook(book));}
         catch(Exception error){Toast.makeText(this,"Не удалось открыть цитаты: "+error.getMessage(),Toast.LENGTH_LONG).show();}
-        if(byDate)quotes.sort((a,b)->Long.compare(b.created,a.created));
+        if(byDate)quotes.sort(Comparator.comparingLong((ReaderQuotesStore.Quote q)->q.created).reversed().thenComparingInt(q->q.fromChar));
         else quotes.sort(Comparator.comparingInt(q->q.fromChar));
-        sorting.setText(byDate?"По дате ▾":"По порядку ▾");
         summary.setText(quotes.isEmpty()?"Здесь появятся цитаты, сохранённые из выделенного текста":"Цитат: "+quotes.size());
         adapter.notifyDataSetChanged();
     }
@@ -88,7 +77,7 @@ public final class QuotesActivity extends NavigationActivity {
     private void edit(ReaderQuotesStore.Quote quote){
         EditText editor=new EditText(this);editor.setText(quote.text);editor.setMinLines(3);editor.setMaxLines(12);
         editor.setSelection(editor.length());editor.setTextColor(foreground);
-        LinearLayout wrap=new LinearLayout(this);wrap.setPadding(dp(18),0,dp(18),0);wrap.addView(editor);
+        LinearLayout wrap=new LinearLayout(this);wrap.setPadding(dp(18),0,dp(18),0);wrap.addView(editor,new LinearLayout.LayoutParams(-1,-2));
         new SwipeDialogs.Builder(this).setTitle("Изменить цитату").setView(wrap)
             .setNegativeButton("Отмена",null)
             .setPositiveButton("Сохранить",(dialog,which)->{
@@ -107,20 +96,12 @@ public final class QuotesActivity extends NavigationActivity {
             }).show();
     }
     private void menu(View anchor,ReaderQuotesStore.Quote quote){
-        PopupMenu menu=new PalettePopupMenu(this,anchor).downloadIcons();
-        menu.getMenu().add(0,1,0,"Изменить");
-        menu.getMenu().add(0,2,1,"Удалить");
-        menu.getMenu().add(0,3,2,quote.petEnabled?"Не показывать питомцем":"Показывать питомцем");
-        menu.setOnMenuItemClickListener(item->{
-            if(item.getItemId()==1)edit(quote);
-            else if(item.getItemId()==2)delete(quote);
-            else if(item.getItemId()==3){
-                try(ReaderQuotesStore store=new ReaderQuotesStore(this)){
-                    store.togglePet(quote.id,!quote.petEnabled);refresh();
-                }catch(Exception error){Toast.makeText(this,"Не удалось обновить цитату",Toast.LENGTH_LONG).show();}
-            }
-            return true;
-        });menu.show();
+        UiNavigationSheet.showActions(this,anchor,"Цитата",new String[]{"Редактировать","Удалить",quote.petEnabled?"Не показывать питомцем":"Показывать питомцем"},
+            new int[]{R.drawable.ic_edit_name,R.drawable.ic_download_action_trash,R.drawable.ic_chteico_nav},i->{
+            if(i==0)edit(quote);else if(i==1)delete(quote);else{
+                try(ReaderQuotesStore store=new ReaderQuotesStore(this)){store.togglePet(quote.id,!quote.petEnabled);refresh();}
+                catch(Exception error){Toast.makeText(this,"Не удалось обновить цитату",Toast.LENGTH_LONG).show();}
+            }});
     }
     private final class QuotesAdapter extends RecyclerView.Adapter<QuotesAdapter.Holder>{
         final class Holder extends RecyclerView.ViewHolder{
@@ -145,8 +126,8 @@ public final class QuotesActivity extends NavigationActivity {
                 else goTo(quote);
             });
             top.addView(body,new LinearLayout.LayoutParams(0,-2,1));
-            TextView actions=label("⋮",25,true);actions.setGravity(Gravity.CENTER);
-            actions.setContentDescription("Действия с цитатой");
+            ImageView actions=new ImageView(QuotesActivity.this);actions.setImageResource(R.drawable.ic_more_vertical);actions.setColorFilter(foreground);
+            actions.setScaleType(ImageView.ScaleType.FIT_CENTER);actions.setPadding(dp(12),dp(12),dp(12),dp(12));actions.setContentDescription("Действия с цитатой");
             top.addView(actions,new LinearLayout.LayoutParams(dp(46),dp(48)));
             actions.setOnClickListener(v->menu(actions,quote));
             TextView chapter=label(quote.chapter==null||quote.chapter.isEmpty()?"Глава не определена":quote.chapter,12,false);
@@ -155,6 +136,7 @@ public final class QuotesActivity extends NavigationActivity {
             TextView meta=label("Слово № "+(quote.fromWord+1)+"  ·  "+date+(quote.petEnabled?"":"  ·  Скрыто от питомца"),11,false);
             LinearLayout.LayoutParams mp=new LinearLayout.LayoutParams(-1,-2);mp.topMargin=dp(4);card.addView(meta,mp);
             card.setOnClickListener(v->goTo(quote));
+            card.setOnLongClickListener(v->{menu(v,quote);return true;});body.setOnLongClickListener(v->{menu(card,quote);return true;});
         }
         @Override public int getItemCount(){return quotes.size();}
     }

@@ -1,0 +1,65 @@
+$ bash qa/test_reader_images_225.sh
+jsoup unavailable: running path, FB2, DOCX and ODT fixtures; EPUB/HTML require real jsoup.
+PASS: 40 image-index assertions (XML/ZIP fixtures; HTML/EPUB not run without jsoup, Android bitmap bounds simulated with ImageIO)
+EXIT=0
+
+$ python3 qa/check_reader_collections_225.py
+PASS: 38 collection / image integration source checks and vector XML
+EXIT=0
+
+$ bash qa/check_java_syntax.sh
+PASS: parsed 314 Java files (syntax only, no Android type checks)
+EXIT=0
+
+$ bash qa/test_225.sh
+PASS: 117780 fullscreen swipe policy and exclusive direction assertions
+EXIT=0
+
+$ bash qa/test_224.sh
+PASS: 951 fullscreen eligibility, tap zones, edge safety, long press and movement checks
+EXIT=0
+
+$ bash qa/test_223.sh
+PASS: 210 scroll visibility, four preference combinations, restoration, automatic scroll and independent keys (JVM)
+EXIT=0
+
+$ bash qa/test_221.sh
+PASS: 589 v221 defaults, numeric precision, validation, stable action routing checks
+EXIT=0
+
+$ python3 qa/check_v221_contracts.py
+PASS: v221 typography, numeric UI, shared focus geometry, cursor preview, swipe routing, translation action order, comic indicator (source contracts)
+EXIT=0
+
+$ python3 qa/check_v225_contracts.py
+PASS: v225 normal taps, swipe directions and gating, child cancellation, selection priority, no page reflow, settings hints and CI wiring
+EXIT=0
+
+$ python3 qa/check_v224_contracts.py
+PASS: v224 source wiring, full page geometry, stable transient panels, cutout/system bar lifecycle, menu, text tap priority, previous scroll switches, and XML resources
+EXIT=0
+
+$ python3 qa/check_v223_contracts.py
+PASS: independent switches and preference reload, rightmost timer, centered play, 1361 widths, scroll/mode/translation wiring and no unconditional visibility reset (source contracts)
+EXIT=0
+
+$ python3 qa/check_drawable_duplicates_200.py
+PASS: unique XML structures, drawable references, common trash, theme stroke, approved menu and link
+EXIT=0
+
+$ python3 qa/test_quotes_sqlite_184.py
+PASS: v184 SQLite quotes CRUD, deduplication, companion flags and lossless annotation migration
+EXIT=0
+
+$ python3 qa/check_v216_contracts.py
+PASS: local line mapping, loupe drag lifetime, anchored menu geometry/scroll routes and relocated SAF folders (static; device test required)
+EXIT=0
+
+$ python3 qa/check_v186_contracts.py
+PASS: v186 custom selection, themed teardrop handles, 1.5dp dictionary icons, smooth WordBoundary, live downloads, quotes and CLEAN docs
+EXIT=0
+
+$ python3 qa/check_v222_contracts.py
+PASS: full-width text-only effect dropdown, standard checkmark, persistent selection, disabled state and no duplicate icon/title (source contracts)
+PASS: v222 source contracts, forced feed, page effects, timer integration, loading lifecycle and vector resource
+EXIT=0

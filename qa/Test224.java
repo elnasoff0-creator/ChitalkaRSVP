@@ -9,8 +9,8 @@ public final class Test224 {
             int top=Math.min(64,(int)(h*.18f)),overlay=Math.min(66,h/3);
             for(int mode=0;mode<4;mode++)for(boolean choosing:new boolean[]{false,true}){
                 yes(ReaderFullscreen.tapZone(mode,choosing,w*.5f,h*.5f,w,h,0,64)==(mode==0&&!choosing),"center policy");
-                yes(ReaderFullscreen.tapZone(mode,choosing,w*.5f,top*.5f,w,h,0,64),"upper zone when hidden");
-                yes(ReaderFullscreen.tapZone(mode,choosing,w*.5f,overlay+top*.5f,w,h,overlay,64),"upper zone below visible toolbar");
+                yes(ReaderFullscreen.tapZone(mode,choosing,w*.5f,top*.5f,w,h,0,64)==(mode==0),"upper zone when hidden, normal only");
+                yes(ReaderFullscreen.tapZone(mode,choosing,w*.5f,overlay+top*.5f,w,h,overlay,64)==(mode==0),"upper zone below visible toolbar, normal only");
                 yes(!ReaderFullscreen.tapZone(mode,choosing,w*.1f,top*.5f,w,h,0,64),"edge reserved");
                 yes(!ReaderFullscreen.tapZone(mode,choosing,w*.95f,h*.5f,w,h,0,64),"side reserved");
                 yes(!ReaderFullscreen.tapZone(mode,choosing,w*.5f,h,w,h,0,64),"outside");

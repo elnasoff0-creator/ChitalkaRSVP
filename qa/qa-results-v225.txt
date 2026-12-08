@@ -1,0 +1,218 @@
+$ bash qa/check_java_syntax.sh
+PASS: parsed 310 Java files (syntax only, no Android type checks)
+EXIT=0
+
+$ bash qa/test_218.sh
+PASS: 233 v218 weight/variable-axis/routing checks
+EXIT=0
+
+$ bash qa/test_219.sh
+PASS: 2045 v219 punctuation, old index, in-memory PCM stream, retiming, memory budget checks
+EXIT=0
+
+$ bash qa/test_220.sh
+PASS: 75 v220 voice catalog, fallback, full IDs, MRU and SSML checks
+Note: /mnt/data/pro225work/app/src/main/java/ru/reader/rsvp/EdgeVoiceList.java uses or overrides a deprecated API.
+Note: Recompile with -Xlint:deprecation for details.
+EXIT=0
+
+$ bash qa/test_221.sh
+PASS: 589 v221 defaults, numeric precision, validation, stable action routing checks
+EXIT=0
+
+$ python3 qa/check_v221_contracts.py
+PASS: v221 typography, numeric UI, shared focus geometry, cursor preview, swipe routing, translation action order, comic indicator (source contracts)
+EXIT=0
+
+$ python3 qa/test_reader_pages_221.py
+PASS: 13090 measured-page geometry, gesture and animation checks (Android doubles)
+EXIT=0
+
+$ python3 qa/check_reader_pages_221.py
+PASS: toolbar order, shared animation preference, measured geometry, no speech seek on page turn, live translation and version 22500
+EXIT=0
+
+$ bash qa/test_v11119_listening_clock.sh
+PASS: three independent sleep clocks, exact handoff, play-only, pause, restore, expiration
+EXIT=0
+
+$ python3 qa/check_v222_contracts.py
+PASS: full-width text-only effect dropdown, standard checkmark, persistent selection, disabled state and no duplicate icon/title (source contracts)
+PASS: v222 source contracts, forced feed, page effects, timer integration, loading lifecycle and vector resource
+EXIT=0
+
+$ bash qa/test_223.sh
+PASS: 210 scroll visibility, four preference combinations, restoration, automatic scroll and independent keys (JVM)
+EXIT=0
+
+$ python3 qa/check_v223_contracts.py
+PASS: independent switches and preference reload, rightmost timer, centered play, 1361 widths, scroll/mode/translation wiring and no unconditional visibility reset (source contracts)
+EXIT=0
+
+$ bash qa/test_224.sh
+PASS: 951 fullscreen eligibility, tap zones, edge safety, long press and movement checks
+EXIT=0
+
+$ python3 qa/check_v224_contracts.py
+PASS: v224 source wiring, full page geometry, stable transient panels, cutout/system bar lifecycle, menu, text tap priority, previous scroll switches, and XML resources
+EXIT=0
+
+$ python3 qa/test_dialog_swipe_221.py
+PASS: 36 actual sheet and dialog routing checks with Android event doubles
+EXIT=0
+
+$ python3 qa/check_v220_contracts.py
+PASS: v220 picker, background catalog, preview lifecycle, existing voice routing, five exact replacement vectors
+EXIT=0
+
+$ python3 qa/check_v219_contracts.py
+PASS: v219 non-speech transitions, virtual PCM source and bounds, shared network turns, weight UI, backoff (source contracts)
+EXIT=0
+
+$ python3 qa/check_v218_contracts.py
+PASS: v218 default routing, independent trim/cache, safe chapter publisher, font and SAF explorer wiring (static contracts)
+EXIT=0
+
+$ python3 qa/check_v217_contracts.py
+PASS: 217 regression / 218 default routing, chapter download route, raw/in-memory PCM lifecycle, long URL, typography, MainActivity templates, icon (static contracts; device validation pending)
+EXIT=0
+
+$ python3 qa/check_v213_contracts.py
+PASS: v213 routes, no ML Kit, menu, common translation, live/bulk Edge layout, XML (static only)
+EXIT=0
+
+$ python3 qa/check_v214_contracts.py
+PASS: v214 progressive UI, isolated inline annotations, canonical library migration, shared cover, compact scrollable menus, manifest and XML (source contracts)
+EXIT=0
+
+$ python3 qa/check_v215_contracts.py
+PASS: v215 in-reader translation, source-offset rows, native line reservations, gesture/menu isolation, lifecycle and themed settings wiring (static)
+EXIT=0
+
+$ python3 qa/check_v216_contracts.py
+PASS: local line mapping, loupe drag lifetime, anchored menu geometry/scroll routes and relocated SAF folders (static; device test required)
+EXIT=0
+
+$ python3 qa/check_performance_211.py
+PASS: actual MediaFactsCache persists independent facts, rejects unknown and changed revisions, refreshes values
+PASS: v211 diagnostic gating, audio geometry/cache/cancellation, reader shell and lazy TTS, comic reuse and archive cancellation (source contracts)
+EXIT=0
+
+$ python3 qa/check_v201_contracts.py
+PASS: exact supplied sepia XML, XML parse, comic aspect-ratio, library menu, web marker, version
+EXIT=0
+
+$ bash qa/test_reader_log_feature.sh
+PASS: developer mode toggle, disabled no directory/write, pending cancelled, existing events retained
+PASS: local diagnostic log persists, redacts URLs, rotates, exports, clears
+PASS: settings, manifest, FileProvider, Edge event instrumentation, no READ_LOGS
+EXIT=0
+
+$ python3 qa/check_v202_contracts.py
+PASS: v202 structural contracts; runtime not implied
+EXIT=0
+
+$ python3 qa/check_v203_contracts.py
+PASS: v203 retained XML, no retry resource, icon routing, comic ready/cancel wiring, web reset, prompt, version and clean README (structural)
+PASS: pet settings last reset action, common red trash and text, confirmation and existing death guard (structural)
+EXIT=0
+
+$ python3 qa/check_v204_contracts.py
+PASS: failed-current playlist detaches; failed ahead leaves current (JVM player double)
+PASS: v204 structural contracts
+EXIT=0
+
+$ python3 qa/check_timing_hotfix_204.py
+PASS: guarded targeted repair, cache scan accounting, lexical diagnostics, SAF manifest commit ordering (structural checks)
+EXIT=0
+
+$ python3 qa/check_performance_hotfix_204.py
+PASS: background batched logging and timing probes, indexed lookup, exclusive repair publication, audio-first gating, background index serialization (structural)
+EXIT=0
+
+$ python3 qa/check_release_version_208.py
+PASS: v1.11.225-beta accepted in both stages
+PASS: v1.11.225 accepted in both stages
+PASS: v1.11.224-beta rejected in both stages
+PASS: v1.11.223-beta rejected in both stages
+PASS: v1.11.225-beta⁠ rejected in both stages
+PASS: v1.11.222-beta rejected in both stages
+PASS: v1.11.221-beta rejected in both stages
+PASS: v1.11.204-beta-hotfix rejected in both stages
+PASS: v1.11.225-beta-hotfix rejected in both stages
+PASS: v1.11.2250-beta rejected in both stages
+PASS: manifest, README, log version and unchanged timing map format
+EXIT=0
+
+$ python3 qa/check_reader_settings_207.py
+PASS: 768 channel edits, 4096 HEX round trips, black/none distinction, validation and opacity
+PASS: actual RSVP migration, independence, preference reload, no-color and scale bounds (JVM preferences double)
+PASS: independent explicit panel/ordinary/primary/selection colors and standard inheritance (actual palette functions)
+PASS: common/mode layout, native dropdowns, four slots, independent RSVP/TTS, RGB callbacks/tint protection and Wi-Fi help wiring (source)
+EXIT=0
+
+$ python3 qa/check_reader_ui_208.py
+PASS: 101 opacity inversions, legacy spacing, safe minimum, simulated multiline baseline geometry, blank/transparent ranges and fade (Android doubles)
+PASS: layout, menu-derived folders, help samples, font popup, first RGB option, transparency and highlight wiring (source)
+Note: /tmp/tmpi6lhkyn6/ru/reader/rsvp/ReaderUi208Test.java uses unchecked or unsafe operations.
+Note: Recompile with -Xlint:unchecked for details.
+EXIT=0
+
+$ python3 qa/check_cursor_comic_209.py
+PASS: actual cursor policy, 901 WPM values, pause migration and independent edits, deadlines
+PASS: shared controller, cursor toolbar and independent pauses, chapter generation guard, developer switch (source)
+EXIT=0
+
+$ python3 qa/check_comic_icons_210.py
+PASS: four bidirectional actual JS scenarios, edge, threshold, hint, haptic, missing chapter, short/fast/reversed/pinch/cancel/zoom, single firing (DOM doubles)
+PASS: 11 exact supplied XMLs, removed duplicate references, unified marks, chapter direction and restoration wiring
+EXIT=0
+
+$ python3 qa/check_v199_contracts.py
+PASS: v199 menu, vector XML, safe move order, fixed viewport, feeding wiring and resource duplicates (structural checks)
+EXIT=0
+
+$ python3 qa/check_drawable_duplicates_200.py
+PASS: unique XML structures, drawable references, common trash, theme stroke, approved menu and link
+EXIT=0
+
+$ python3 qa/check_chteico_feeding_194.py
+PASS: feeding only on enabled non-egg pet screen; no duplicate block or out-of-scope stage reference
+EXIT=0
+
+$ python3 qa/check_v195_contracts.py
+PASS: v195 source contracts, browser JS and unique Android resource names; device tests still required
+EXIT=0
+
+$ python3 qa/check_web_transfer_ui_193.py
+PASS: v193 toolbar, shared Wi-Fi download history, cancellation, help, SAF, browser IDs and CLEAN docs
+EXIT=0
+
+$ python3 qa/check_v190_contracts.py
+PASS: version 193, scrolling lifecycle, Android CSV SAF UI, SQLite migration, atomic import, CLEAN docs
+EXIT=0
+
+$ python3 qa/check_v188_contracts.py
+PASS: v188 forced switch, first-audio trace, bounded SAF and CLEAN documentation
+EXIT=0
+
+$ python3 qa/check_v182_contracts.py
+PASS: v182 version, UI, SAF, Edge image, Ranobes URL, sentence-safe wiring and XML
+EXIT=0
+
+$ python3 qa/check_v186_contracts.py
+PASS: v186 custom selection, themed teardrop handles, 1.5dp dictionary icons, smooth WordBoundary, live downloads, quotes and CLEAN docs
+EXIT=0
+
+$ D=$(mktemp -d); javac -d "$D" qa/ReaderActivityMethodCheck.java && java -cp "$D" ReaderActivityMethodCheck; rc=$?; rm -rf "$D"; exit "$rc"
+PASS: ReaderActivity handlers exist and all unqualified calls resolve structurally
+warning: [options] system modules path not set in conjunction with -source 17
+EXIT=0
+
+$ bash qa/test_225.sh
+PASS: 117780 fullscreen swipe policy and exclusive direction assertions
+EXIT=0
+
+$ python3 qa/check_v225_contracts.py
+PASS: v225 normal taps, swipe directions and gating, child cancellation, selection priority, no page reflow, settings hints and CI wiring
+EXIT=0

@@ -6,7 +6,7 @@ J=app/src/main/java/ru/reader/rsvp
 mkdir -p "$D/src/android/app" "$D/src/android/view" "$D/src/ru/reader/rsvp"
 printf '%s\n' 'package android.app;public class Activity{}' > "$D/src/android/app/Activity.java"
 printf '%s\n' 'package android.view;public class View{}' > "$D/src/android/view/View.java"
-printf '%s\n' 'package ru.reader.rsvp;import android.app.Activity;import android.view.View;class UiNavigationSheet {interface IndexChoice{void onSelect(int i);}static void showModes(Activity a,int m,IndexChoice c){}static void showActions(Activity a,View v,String t,String[] s,int[] x,IndexChoice c){}}' > "$D/src/ru/reader/rsvp/UiNavigationSheet.java"
+printf '%s\n' 'package ru.reader.rsvp;import android.app.Activity;import android.view.View;class UiNavigationSheet {interface IndexChoice{void onSelect(int i);}static void showModes(Activity a,int m,IndexChoice c){}static void showActions(Activity a,View v,String t,String[] s,int[] x,IndexChoice c){}static void showActions(Activity a,View v,String t,String[] s,int[] x,java.util.function.IntSupplier[] counts,IndexChoice c){}}' > "$D/src/ru/reader/rsvp/UiNavigationSheet.java"
 python3 - "$D/src/ru/reader/rsvp/R.java" <<'PY'
 from pathlib import Path
 import re,sys

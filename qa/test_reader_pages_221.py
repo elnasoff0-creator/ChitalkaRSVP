@@ -35,7 +35,7 @@ files={
 'ru/reader/rsvp/PagesTest.java':'''package ru.reader.rsvp;import android.content.*;import android.graphics.*;import android.view.*;import android.animation.*;
 public class PagesTest{
  static int checks;static void yes(boolean v,String m){checks++;if(!v)throw new AssertionError(m);}
- static class Host implements ReaderPageList.Host{int before,after,taps;boolean allow=true;public boolean onPageTap(float x,float y){taps++;return true;}public boolean mayTurn(){return allow;}public void beforeManualTurn(){before++;}public void afterManualTurn(boolean moved){if(moved)after++;}}
+ static class Host implements ReaderPageList.Host{int before,after,taps,chromeCalls;boolean allow=true,vertical,shown;public boolean onPageTap(float x,float y){taps++;return !vertical;}public boolean pageVerticalControls(){return vertical;}public void onPageVerticalSwipe(boolean show){chromeCalls++;shown=show;}public boolean mayTurn(){return allow;}public void beforeManualTurn(){before++;}public void afterManualTurn(boolean moved){if(moved)after++;}}
  static void event(ReaderPageList r,int a,float x,float y){r.dispatchTouchEvent(new MotionEvent(a,x,y));}
  static void swipe(ReaderPageList r,int x,int y,int endX,int endY){event(r,0,x,y);event(r,2,endX,endY);event(r,1,endX,endY);}
  public static void main(String[] args){
@@ -84,7 +84,37 @@ public class PagesTest{
    int before=list.offset;swipe(list,350,300,120,300);yes(list.offset>before,"fullscreen effect "+effect+" commits");
    swipe(list,100,300,340,300);yes(list.offset==before,"fullscreen effect "+effect+" reverses");
   }
+  // v225: exercise actual dispatchTouchEvent, not a second gesture implementation.
+  list.scrollBy(0,-9999);list.configure(true,true);host.vertical=true;text.clickable=true;
+  int chrome=host.chromeCalls,before=host.before,offset=list.offset,upCount=list.ups,cancelCount=list.cancels;
+  int anims=ValueAnimator.starts;
+  swipe(list,200,350,200,150);yes(host.chromeCalls==++chrome&&host.shown,"up shows both panels");
+  swipe(list,200,150,200,350);yes(host.chromeCalls==++chrome&&!host.shown,"down hides both panels");
+  swipe(list,200,150,210,350);yes(host.chromeCalls==++chrome&&!host.shown,"same direction does not toggle");
+  yes(list.offset==offset&&host.before==before&&list.ups==upCount&&list.cancels==cancelCount+3,"chrome swipes cancel text touch without page turn");
+  yes(ValueAnimator.starts==anims&&list.getPaddingTop()==0&&list.getPaddingBottom()==0,"no page animation or reflow");
+  // Tap including the former top hot zone reaches the word view.
+  event(list,0,200,25);event(list,1,200,25);yes(list.ups==++upCount&&host.chromeCalls==chrome,"top word tap delegated");
+  event(list,0,200,300);event(list,1,200,300);yes(list.ups==++upCount&&host.chromeCalls==chrome,"center word tap delegated");
+  swipe(list,200,200,200,235);yes(host.chromeCalls==chrome&&list.offset==offset,"small vertical movement ignored");
+  swipe(list,200,200,280,280);yes(host.chromeCalls==chrome&&list.offset==offset,"diagonal ignored");
+  event(list,0,200,350);event(list,1,200,150);yes(host.chromeCalls==++chrome&&host.shown&&list.ups==upCount,"fast swipe without MOVE cancels word tap");
+  event(list,0,200,350);event(list,2,200,150);event(list,3,200,150);yes(host.chromeCalls==chrome,"cancel never toggles chrome");
+  event(list,0,200,350);event(list,5,200,350);event(list,2,200,150);event(list,1,200,150);yes(host.chromeCalls==chrome,"multiple pointers ignored");
+  event(list,0,200,350);host.allow=false;event(list,2,200,150);event(list,1,200,150);yes(host.chromeCalls==chrome,"active selection blocks gesture");host.allow=true;
+  event(list,0,200,350);event(list,2,200,150);host.vertical=false;event(list,1,200,150);yes(host.chromeCalls==chrome,"mode changed before release");
+  swipe(list,200,350,200,150);yes(host.chromeCalls==chrome,"normal reading ignores vertical chrome swipe");
+  host.vertical=true;
+  // Preserve all three page effects in the word-selection modes.
+  for(int fx=0;fx<3;fx++){
+   list.appearance(0xfff3e7d5,fx);swipe(list,350,300,120,300);yes(list.offset>offset&&host.chromeCalls==chrome,"horizontal page effect "+fx);
+   swipe(list,100,300,340,300);yes(list.offset==offset&&host.chromeCalls==chrome,"reverse page effect "+fx);
+  }
+  View translation=new View(c);translation.y=120;translation.h=150;translation.tag=ReaderPageList.INLINE_GESTURE;list.children.add(translation);
+  cancelCount=list.cancels;swipe(list,100,150,250,150);yes(list.cancels==cancelCount&&host.chromeCalls==chrome,"inline translation right swipe preserved");
+  swipe(list,100,150,100,350);yes(host.chromeCalls==chrome,"inline card is excluded from chrome swipes");list.children.remove(translation);
   list.configureFullscreen(false);yes(list.getPaddingTop()==88&&list.getPaddingBottom()==96,"normal page insets restored");
+  swipe(list,200,350,200,150);yes(host.chromeCalls==chrome,"non-fullscreen pages unchanged");
   list.configure(false,true);yes(list.getPaddingTop()==0&&list.getPaddingBottom()==0&&!list.turn(-1,true),"feed reset");
   System.out.println("PASS: "+checks+" measured-page geometry, gesture and animation checks (Android doubles)");
  }

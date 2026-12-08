@@ -24,6 +24,11 @@ final class ReaderBookmarks {
         ctx.getSharedPreferences("reader",0).edit().putString("bookmarks_v2:"+uri,a.toString()).remove("bookmark:"+uri).apply();
     }
     static void add(Context ctx,String uri,Item item){ArrayList<Item> all=list(ctx,uri);for(Item b:all)if(b.word==item.word)return;all.add(item);store(ctx,uri,all);}
+    /** Edit the user label, preserving the original text excerpt, range and creation time. */
+    static void rename(Context ctx,String uri,int word,String title){
+        ArrayList<Item> all=list(ctx,uri);for(Item item:all)if(item.word==word){item.title=title;store(ctx,uri,all);return;}
+        throw new IllegalStateException("Bookmark not found");
+    }
     /** Fill legacy bookmarks using the already-open reader text. No HTML reload. */
     static void fillMissingExcerpts(Context ctx,String uri,String body,ReadingWordMap words){
         if(body==null||body.isEmpty()||words==null||words.size()==0)return;

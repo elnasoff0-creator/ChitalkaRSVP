@@ -33,12 +33,14 @@ final class ReaderPageList extends RecyclerView {
         void beforeManualTurn();
         void afterManualTurn(boolean moved);
         default boolean onPageTap(float x,float y){return false;}
+        default boolean pageVerticalControls(){return false;}
+        default void onPageVerticalSwipe(boolean show){}
     }
     static final Object INLINE_GESTURE=new Object();
     private final Host host;
     private final int slop,topInset,bottomInset;
     private final ArrayDeque<Integer> history=new ArrayDeque<>();
-    private boolean pages,fullscreen,animation=true,tracking,captured,inlineGesture,invalidPointer,turning,interactiveDown,tapMoved;
+    private boolean pages,fullscreen,animation=true,tracking,captured,inlineGesture,invalidPointer,turning,interactiveDown,tapMoved,verticalControlsDown;
     private int pointer=-1,movement;
     private float downX,downY;
     private int effect=ReaderPageMath.REVEAL, paperColor=0xfff3e7d5, dragDirection;
@@ -249,6 +251,7 @@ final class ReaderPageList extends RecyclerView {
             cancelAnimation();recycleVelocity();tracking=host.mayTurn();captured=false;invalidPointer=false;
             pointer=event.getPointerId(0);downX=event.getX();downY=event.getY();inlineGesture=markedAt(downX,downY);
             interactiveDown=fullscreen&&interactiveAt(downX,downY);tapMoved=false;
+            verticalControlsDown=tracking&&fullscreen&&!inlineGesture&&host.pageVerticalControls();
             if(tracking){velocity=VelocityTracker.obtain();velocity.addMovement(event);}
             if(tracking&&(downY<getPaddingTop()||downY>=pageBottom())){captured=true;return true;}
             boolean handled=super.dispatchTouchEvent(event);return handled||tracking;
@@ -268,6 +271,17 @@ final class ReaderPageList extends RecyclerView {
                 if(!inline&&(Math.abs(dx)>slop||Math.abs(dy)>slop)){
                     MotionEvent cancel=MotionEvent.obtain(event);cancel.setAction(MotionEvent.ACTION_CANCEL);try{super.dispatchTouchEvent(cancel);}finally{cancel.recycle();}captured=true;
                 }
+            }
+        }
+        // Resolve vertical chrome gestures before page commits or child ACTION_UP.
+        // A fast swipe can finish without a delivered MOVE; cancel the child then too.
+        if(action==MotionEvent.ACTION_UP&&verticalControlsDown&&fullscreen&&!invalidPointer&&host.mayTurn()&&host.pageVerticalControls()){
+            int at=event.findPointerIndex(pointer);
+            int chrome=at<0?ReaderFullscreen.NO_SWIPE:ReaderFullscreen.verticalSwipe(event.getX(at)-downX,event.getY(at)-downY,Math.max(slop,dp(48)));
+            if(chrome!=ReaderFullscreen.NO_SWIPE){
+                if(!captured){MotionEvent cancel=MotionEvent.obtain(event);cancel.setAction(MotionEvent.ACTION_CANCEL);try{super.dispatchTouchEvent(cancel);}finally{cancel.recycle();}}
+                captured=false;tracking=false;recycleVelocity();cancelAnimation();
+                host.onPageVerticalSwipe(chrome==ReaderFullscreen.SHOW_PANELS);return true;
             }
         }
         if(captured){
