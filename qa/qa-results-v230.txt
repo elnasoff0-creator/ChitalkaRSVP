@@ -1,0 +1,90 @@
+### bash qa/check_java_syntax.sh [exit 0]
+PASS: parsed 324 Java files (syntax only, no Android type checks)
+
+### python3 qa/test_230.py [exit 0]
+PASS: 18 actual tag-store and queue-policy assertions
+PASS: 17 structural contracts and XML icons
+
+### python3 qa/test_tts_foreground_resume_203.py [exit 0]
+PASS: foreground direct jump, confirmed timing, normal follow, manual selection, stale epoch and unchanged position (extracted Java branch, viewport stub)
+
+### python3 qa/test_reader_pages_221.py [exit 0]
+PASS: 13144 measured-page geometry, gesture and animation checks (Android doubles)
+
+### bash qa/test_229.sh [exit 0]
+PASS: 32282 navigation transaction and full-line geometry assertions (JVM)
+
+### python3 qa/check_v229_contracts.py [exit 0]
+PASS: v229 navigation, startup gate, image anchor, page line, cursor, resume-card routing and retained cache source contracts
+
+### python3 qa/test_navigation_integration_229.py [exit 0]
+PASS: 18 actual alignment and card-handler assertions with JVM layout doubles
+
+### python3 qa/check_v228_contracts.py [exit 0]
+PASS: v228 cover cache, header ordering, native hold dispatch, RSVP touch and play return, final-page gate and version contracts
+
+### bash qa/test_227.sh [exit 0]
+PASS: 174981 normalization, exact legacy offsets, merged-word ranges and illustration-boundary assertions
+
+### python3 qa/test_reader_cache_227.py [exit 0]
+PASS: 13 real RBI6 cache/session checks (Android and migration side-effect doubles)
+
+### bash qa/test_224.sh [exit 0]
+PASS: 951 fullscreen eligibility, tap zones, edge safety, long press and movement checks
+
+### bash qa/test_225.sh [exit 0]
+PASS: 117780 fullscreen swipe policy and exclusive direction assertions
+
+### python3 qa/check_reader_pages_221.py [exit 0]
+PASS: toolbar order, shared animation preference, measured geometry, no speech seek on page turn, live translation and version 23000
+
+### python3 qa/check_v221_contracts.py [exit 0]
+PASS: v221 typography, numeric UI, shared focus geometry, cursor preview, swipe routing, translation action order, comic indicator (source contracts)
+
+### python3 qa/check_release_version_208.py [exit 0]
+PASS: v1.11.230-beta accepted in both stages
+PASS: v1.11.230 accepted in both stages
+PASS: v1.11.229-beta rejected in both stages
+PASS: v1.11.229 rejected in both stages
+PASS: v1.11.228-beta rejected in both stages
+PASS: v1.11.228 rejected in both stages
+PASS: v1.11.227-beta rejected in both stages
+PASS: v1.11.227 rejected in both stages
+PASS: v1.11.226-beta rejected in both stages
+PASS: v1.11.226 rejected in both stages
+PASS: v1.11.225-beta rejected in both stages
+PASS: v1.11.225 rejected in both stages
+PASS: v1.11.224-beta rejected in both stages
+PASS: v1.11.223-beta rejected in both stages
+PASS: v1.11.230-beta⁠ rejected in both stages
+PASS: v1.11.222-beta rejected in both stages
+PASS: v1.11.221-beta rejected in both stages
+PASS: v1.11.204-beta-hotfix rejected in both stages
+PASS: v1.11.230-beta-hotfix rejected in both stages
+PASS: v1.11.2300-beta rejected in both stages
+PASS: manifest, README, log version and unchanged timing map format
+
+### bash qa/test_reader_log_feature.sh [exit 0]
+PASS: developer mode toggle, disabled no directory/write, pending cancelled, existing events retained
+PASS: local diagnostic log persists, redacts URLs, rotates, exports, clears
+PASS: settings, manifest, FileProvider, Edge event instrumentation, no READ_LOGS
+
+### python3 qa/check_v203_contracts.py [exit 0]
+PASS: v203 retained XML, no retry resource, icon routing, comic ready/cancel wiring, web reset, prompt, version and clean README (structural)
+PASS: pet settings last reset action, common red trash and text, confirmation and existing death guard (structural)
+
+### python3 qa/check_reader_inline_images_225.py [exit 0]
+PASS: 38 inline-illustration integration source checks
+
+### python3 qa/check_reader_collections_225.py [exit 0]
+PASS: 38 collection / image integration source checks and vector XML
+
+### python3 qa/check_v190_contracts.py [exit 0]
+PASS: version 193, scrolling lifecycle, Android CSV SAF UI, SQLite migration, atomic import, CLEAN docs
+
+### python3 qa/check_v192_contracts.py [exit 0]
+PASS: v192 Web Transfer lifecycle, browser UI, SAF, tabs, TTS word settings, clean docs and XML
+
+### python3 qa/check_web_transfer_ui_193.py [exit 0]
+PASS: v193 toolbar, shared Wi-Fi download history, cancellation, help, SAF, browser IDs and CLEAN docs
+

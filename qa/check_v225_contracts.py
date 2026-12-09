@@ -2,7 +2,7 @@ from pathlib import Path
 root=Path(__file__).resolve().parents[1]
 j=root/'app/src/main/java/ru/reader/rsvp'
 r=(j/'ReaderActivity.java').read_text(); p=(j/'ReaderPageList.java').read_text(); s=(j/'SettingsActivity.java').read_text(); policy=(j/'ReaderFullscreen.java').read_text()
-assert "versionCode 22900; versionName '1.11.229-beta'" in (root/'app/build.gradle').read_text()
+assert "versionCode 23000; versionName '1.11.230-beta'" in (root/'app/build.gradle').read_text()
 assert 'if(mode!=0||width<=0' in policy
 assert 'mode==2||mode==1&&!playing' in policy
 assert 'dy<0?HIDE_PANELS:SHOW_PANELS' in policy

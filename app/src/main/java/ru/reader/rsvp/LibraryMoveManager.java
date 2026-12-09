@@ -128,7 +128,7 @@ final class LibraryMoveManager {
         java.util.ArrayList<ComicLibrary.Comic> all=ComicLibrary.list(ctx);
         for(int n=0;n<all.size();n++)if(all.get(n).uri.equals(old)){all.set(n,changed);break;}
         ComicLibrary.write(ctx,all);
-        BookTitleStore.moveComicId(ctx,old,newUri);
+        BookTitleStore.moveComicId(ctx,old,newUri);WorkTagsStore.move(ctx,"comic",old,newUri);
         android.content.SharedPreferences p=ctx.getSharedPreferences("reader",0);
         if(p.contains("comic_manual_cover:"+old))p.edit().putInt("comic_manual_cover:"+newUri,
             p.getInt("comic_manual_cover:"+old,0)).commit();

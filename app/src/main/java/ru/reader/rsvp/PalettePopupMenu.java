@@ -32,6 +32,8 @@ final class PalettePopupMenu extends PopupMenu {
     PalettePopupMenu downloadIcons(){downloadIcons=true;return this;}
     private int actionIcon(String label){
         switch(label){
+            case "Избранное": return R.drawable.ic_favorite;
+            case "Читать позже": return R.drawable.ic_read_later;
             case "Главы и загрузка": case "Подробнее / главы": return R.drawable.ic_list_audio;
             case "Найти другие главы": return R.drawable.ic_search;
             case "Открыть / Продолжить": case "Слушать": return R.drawable.ic_play;
@@ -107,7 +109,7 @@ final class PalettePopupMenu extends PopupMenu {
             entry.setTextSize(CompactActionMenu.TEXT);entry.setGravity(Gravity.CENTER_VERTICAL);
             entry.setPadding(dp(11),dp(7),dp(11),dp(7));
             entry.setMinHeight(dp(CompactActionMenu.ROW));entry.setEnabled(item.isEnabled());
-            if(item.isChecked())entry.setTypeface(Typeface.DEFAULT,Typeface.BOLD);
+            if(item.isChecked()){entry.setTypeface(Typeface.DEFAULT,Typeface.BOLD);entry.setTextColor(UiColorScheme.accent(context));entry.setText(item.getTitle()+"  ✓");}
             if(!item.isEnabled())entry.setAlpha(.42f);
             GradientDrawable hit=new GradientDrawable();
             hit.setColor(UiColorScheme.blend(bg,UiColorScheme.accent(context),.08f));

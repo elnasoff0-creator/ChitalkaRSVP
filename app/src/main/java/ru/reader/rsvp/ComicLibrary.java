@@ -62,7 +62,7 @@ final class ComicLibrary {
     static Comic find(Context c,String uri){JSONObject raw=INDEX.find(c,uri);if(raw==null)return null;
         Comic item=Comic.read(raw);item.title=BookTitleStore.title(c,BookTitleStore.COMIC,item.uri,item.title);return item;}
 
-    static synchronized void remove(Context c,String uri){ArrayList<Comic> all=list(c);
+    static synchronized void remove(Context c,String uri){WorkTagsStore.remove(c,"comic",uri);ArrayList<Comic> all=list(c);
         for(int i=all.size()-1;i>=0;i--)if(uri.equals(all.get(i).uri))all.remove(i);
         write(c,all);
     }

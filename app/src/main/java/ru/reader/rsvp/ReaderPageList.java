@@ -118,7 +118,7 @@ final class ReaderPageList extends RecyclerView {
     private interface LineVisitor {void visit(int top,int bottom);}
     private void scanLines(View view,LineVisitor visitor){
         if(view.getVisibility()!=View.VISIBLE)return;
-        if(view instanceof ReaderInlineImageView){
+        if(view instanceof ReaderInlineImageView||view instanceof NextWorkCard){
             Rect bounds=new Rect(0,0,view.getWidth(),view.getHeight());offsetDescendantRectToMyCoords(view,bounds);visitor.visit(bounds.top,bounds.bottom);
         }else if(view instanceof ReaderMarginMarksTextView){
             ReaderMarginMarksTextView text=(ReaderMarginMarksTextView)view;

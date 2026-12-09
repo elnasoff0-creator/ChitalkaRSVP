@@ -5,7 +5,7 @@ j=root/'app/src/main/java/ru/reader/rsvp'
 read=lambda name:(j/(name+'.java')).read_text()
 r=read('ReaderActivity');menu=read('ReaderSheets');sheet=read('UiNavigationSheet');ui=read('ReaderCollectionUi');marks=read('BookmarksActivity');quotes=read('QuotesActivity');store=read('ReaderBookmarks');annotations=read('ReaderAnnotationsStore');image=read('ReaderBookImages');gallery=read('ReaderImageGallery')
 checks=[
- "versionCode 22900; versionName '1.11.229-beta'" in (root/'app/build.gradle').read_text(),
+ "versionCode 23000; versionName '1.11.230-beta'" in (root/'app/build.gradle').read_text(),
  'toolbarBookName.setOnClickListener(v->showToc())' in r,
  'IMAGES("Изображения",R.drawable.ic_drawer_comic)' in menu,
  all('case '+action+':counts[i]=' in menu for action in ['NOTES','BOOKMARKS','QUOTES','IMAGES']),

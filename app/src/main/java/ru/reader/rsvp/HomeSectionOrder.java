@@ -18,7 +18,7 @@ import java.util.HashSet;
 
 /** Independent home cards and editing-only drag handles; migrates old three section order. */
 final class HomeSectionOrder {
-    static final String[] IDS={"continue","library","comicContinue","comic","audioContinue","audioLibrary","pet"};
+    static final String[] IDS={"continue","library","comicContinue","comic","audioContinue","audioLibrary","pet","favorite","readLater"};
     private static final String KEY="home_section_order_v123",HIDDEN="home_sections_hidden_v123";
     private HomeSectionOrder(){}
     private static int dp(Activity a,int n){return (int)(n*a.getResources().getDisplayMetrics().density+.5f);}
@@ -44,15 +44,15 @@ final class HomeSectionOrder {
     }
     private static void addUnique(ArrayList<String> out,String... ids){for(String id:ids)if(!out.contains(id))out.add(id);}
     static void setOrder(SharedPreferences p,ArrayList<String> ids){p.edit().putString(KEY,android.text.TextUtils.join(",",ids)).apply();}
-    static HashSet<String> hidden(SharedPreferences p){return new HashSet<>(p.getStringSet(HIDDEN,new HashSet<>()));}
+    static HashSet<String> hidden(SharedPreferences p){HashSet<String> out=new HashSet<>(p.getStringSet(HIDDEN,new HashSet<>()));if(!p.getBoolean("home_tags_migrated_v230",false)){out.add("favorite");out.add("readLater");p.edit().putStringSet(HIDDEN,out).putBoolean("home_tags_migrated_v230",true).apply();}return out;}
     static boolean visible(SharedPreferences p,String id){return !hidden(p).contains(id);}
     static void visible(SharedPreferences p,String id,boolean value){HashSet<String> items=hidden(p);if(value)items.remove(id);else items.add(id);p.edit().putStringSet(HIDDEN,items).apply();}
-    static void reset(SharedPreferences p){SharedPreferences.Editor e=p.edit().remove(KEY).remove(HIDDEN).remove("home_section_order");
+    static void reset(SharedPreferences p){SharedPreferences.Editor e=p.edit().remove(KEY).remove(HIDDEN).remove("home_section_order").remove("home_tags_migrated_v230");
         for(String id:IDS)e.remove("home_section_title:"+id);
         e.apply();}
     static String title(String id){switch(id){case "continue":return "Продолжить чтение";case "library":return "Библиотека";
         case "comicContinue":return "Продолжить комикс";case "comic":return "Комиксотека";case "audioContinue":return "Продолжить аудиокнигу";
-        case "audioLibrary":return "Аудиотека";case "pet":return "Мини-Чтейцо";default:return id;}}
+        case "audioLibrary":return "Аудиотека";case "favorite":return "Избранное";case "readLater":return "Читать позже";case "pet":return "Мини-Чтейцо";default:return id;}}
 
     static String title(SharedPreferences p,String id){
         String name=p.getString("home_section_title:"+id,"").trim();return name.isEmpty()?title(id):name;
@@ -71,9 +71,9 @@ final class HomeSectionOrder {
             }).show();
     }
     static void apply(MainActivity activity, LinearLayout parent, int[] bounds, SharedPreferences prefs, boolean editing){
-        if(bounds.length!=8)return;
+        if(bounds.length!=IDS.length+1)return;
         ArrayList<View> all=new ArrayList<>();for(int i=0;i<parent.getChildCount();i++)all.add(parent.getChildAt(i));
-        if(bounds[0]<0||bounds[7]>all.size())return;
+        if(bounds[0]<0||bounds[IDS.length]>all.size())return;
         parent.removeAllViews();
         if(editing){LayoutTransition transition=new LayoutTransition();transition.setDuration(135);
             parent.setLayoutTransition(transition);
@@ -100,6 +100,7 @@ final class HomeSectionOrder {
                 rename.setTextSize(22);rename.setGravity(Gravity.CENTER);
                 rename.setContentDescription("Переименовать "+title(prefs,id));
                 actions.addView(rename,new LinearLayout.LayoutParams(dp(activity,44),dp(activity,50)));
+                if("readLater".equals(id)){TextView queue=new TextView(activity);queue.setText("↕");queue.setTextSize(22);queue.setTextColor(0xff30221e);queue.setGravity(Gravity.CENTER);queue.setContentDescription("Порядок очереди");actions.addView(queue,new LinearLayout.LayoutParams(dp(activity,44),dp(activity,50)));queue.setOnClickListener(v->activity.editReadLaterQueue());}
                 rename.setOnClickListener(v->rename(activity,prefs,id));
                 TextView hide=new TextView(activity);hide.setText("✕");hide.setTextColor(0xff30221e);hide.setTextSize(20);hide.setGravity(Gravity.CENTER);
                 actions.addView(hide,new LinearLayout.LayoutParams(dp(activity,44),dp(activity,50)));

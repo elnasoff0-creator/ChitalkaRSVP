@@ -9,7 +9,7 @@ s=(root/'app/src/main/java/ru/reader/rsvp/ReaderActivity.java').read_text()
 helpers=s.split('    private boolean awaitingTtsResumeFollow(){',1)[1].split('    private void refreshTtsPosition(){',1)[0]
 helpers='    private boolean awaitingTtsResumeFollow(){'+helpers
 refresh=s.split('    private void refreshTtsPosition(){',1)[1].split('    /** Keep the overlay icon',1)[0]
-branch='        if(active&&actual>=0&&actual<words.length){'+refresh.split('        if(active&&actual>=0&&actual<words.length){',1)[1].split('        if(mode==TTS&&!ttsCurrentlyPlaying()',1)[0]
+branch='        if(confirmed&&actual>=0&&actual<words.length){'+refresh.split('        if(confirmed&&actual>=0&&actual<words.length){',1)[1].split('        if(mode==TTS&&!ttsCurrentlyPlaying()',1)[0]
 assert 'if(mode!=TTS||readerWasPaused)return;' in s.split('private void queueTtsUi(',1)[1].split('private void scheduleTtsUi',1)[0]
 assert 'if(mode!=TTS||readerWasPaused||words.length==0)return;' in refresh
 assert 'return (mode==TTS||mode==CURSOR)&&!readerWasPaused' in s and '(mode==TTS?ttsCurrentlyPlaying():playing&&cursorFollows())' in s
@@ -38,11 +38,11 @@ public class ResumeTest {
    if(epoch!=viewportNavigationEpoch)throw new AssertionError("stale jump");
    jumps++; jumpedWord=word; smooth=smoothFinish; visible=true; restoringScroll=false;
  }
- void refreshHighlight(int old){} void updateProgress(){} void saveLight(boolean force){}
+ void refreshHighlight(int old){} void updateProgress(){} void updateChapterTitle(){} void saveLight(boolean force){}
  boolean isActiveWordVisible(){return visible;}
  void ensureWordVisible(boolean explicit){normal++;}
  void arm(){resumeTtsFollowEpoch=viewportNavigationEpoch;}
-'''+helpers+'''\n void tick(boolean active,int actual,boolean precisePosition){\n'''+branch+'''}
+'''+helpers+'''\n void tick(boolean confirmed,int actual,boolean precisePosition){\n'''+branch+'''}
  static void yes(boolean condition,String name){if(!condition)throw new AssertionError(name);}
  public static void main(String[] args){
    ResumeTest a=new ResumeTest();a.arm();a.tick(true,1900,true);

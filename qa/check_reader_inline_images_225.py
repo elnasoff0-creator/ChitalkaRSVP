@@ -3,7 +3,7 @@ root=Path(__file__).resolve().parents[1]
 j=root/'app/src/main/java/ru/reader/rsvp'
 r=(j/'ReaderActivity.java').read_text(); p=(j/'ReaderPageList.java').read_text(); g=(j/'ReaderImageGallery.java').read_text(); b=(j/'ReaderBookImages.java').read_text(); v=(j/'ReaderInlineImageView.java').read_text(); loader=(j/'BookLoader.java').read_text(); office=(j/'TextDocumentReader.java').read_text(); cover=(j/'CoverImageLoader.java').read_text(); identity=(j/'ReaderCoverIdentity.java').read_text()
 checks=[
- 'versionCode 22900; versionName \'1.11.229-beta\'' in (root/'app/build.gradle').read_text(),
+ 'versionCode 23000; versionName \'1.11.230-beta\'' in (root/'app/build.gradle').read_text(),
  'com.caverock:androidsvg-aar:1.4' in (root/'app/build.gradle').read_text(),
  'new ImageRef' in loader and 'normalized.offset(ref.offset)' in loader,
  'appendTrace(images,local,text.length(),plain.length(),base(target))' in loader,

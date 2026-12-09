@@ -48,7 +48,7 @@ final class LibraryDelete {
     static void removeTextRecord(Context c,String uri)throws Exception{
         SharedPreferences p=c.getSharedPreferences("reader",0);org.json.JSONArray old=new org.json.JSONArray(p.getString("library","[]")),next=new org.json.JSONArray();
         for(int i=0;i<old.length();i++){org.json.JSONObject row=old.optJSONObject(i);if(row!=null&&!uri.equals(row.optString("uri")))next.put(row);}
-        SharedPreferences.Editor ed=p.edit().putString("library",next.toString());if(uri.equals(p.getString("uri","")))ed.remove("uri");if(!ed.commit())throw new IOException("Не удалось обновить библиотеку");
+        SharedPreferences.Editor ed=p.edit().putString("library",next.toString());if(uri.equals(p.getString("uri","")))ed.remove("uri");if(!ed.commit())throw new IOException("Не удалось обновить библиотеку");WorkTagsStore.remove(c,"text",uri);
     }
     static void text(Context c,String uri,String title)throws Exception{
         // A shared download batch is not implicitly deleted with a single library entry.
@@ -92,9 +92,9 @@ final class LibraryDelete {
         });else for(String uri:b.uris)deleteFile(c,uri);
         ArrayList<AudioLibrary.Book> all=AudioLibrary.load(c);all.removeIf(x->x.id.equals(b.id));AudioLibrary.save(c,all);
         SharedPreferences p=c.getSharedPreferences("reader",0);SharedPreferences.Editor ed=p.edit();
-        for(String prefix:new String[]{"audio_segment:","audio_pos:","audio_cover:","audio_progress:"})ed.remove(prefix+b.id);
+        for(String prefix:new String[]{"audio_segment:","audio_pos:","audio_cover:","audio_progress:","audio_finished_v230:"})ed.remove(prefix+b.id);
         if(b.id.equals(p.getString("audio_last_book","")))ed.remove("audio_last_book");ed.commit();
-        BookTitleStore.forget(c,BookTitleStore.AUDIO,b.id);
+        BookTitleStore.forget(c,BookTitleStore.AUDIO,b.id);WorkTagsStore.remove(c,"audio",b.id);
     }
     static void comic(Context c,ComicLibrary.Comic item)throws Exception{
         if(item.uri.startsWith("mangalib:")){

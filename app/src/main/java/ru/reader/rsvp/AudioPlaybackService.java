@@ -593,6 +593,7 @@ public class AudioPlaybackService extends Service implements TextToSpeech.OnInit
             });
             player.setOnCompletionListener(mp->{if(mp!=player)return;
                 ChteicoStore.awardAudioChapter(this,bookId,segment);
+                if(segment==playlist.size()-1)getSharedPreferences("reader",0).edit().putBoolean("audio_finished_v230:"+bookId,true).apply();
                 if(sleepAtChapterEnd&&--sleepChaptersRemaining<=0){sleepAtChapterEnd=false;
                     getSharedPreferences("reader",0).edit().putBoolean("audio_sleep_at_chapter_end",false)
                         .putInt("audio_sleep_chapter_count",1).apply();
@@ -603,7 +604,7 @@ public class AudioPlaybackService extends Service implements TextToSpeech.OnInit
                 segment++;rewindOnNextPlay=false;prepareAudio(0,true);
             }else {if(getSharedPreferences("reader",0).getBoolean("audio_repeat_all",false)){
                 segment=0;prepareAudio(0,true);return;
-            }if(ChteicoStore.completeAudio(this,bookId))ChteicoNotifications.milestone(this,"Аудиокнига завершена!","Чтейцо радуется вашему достижению.");pausePlayback();}});
+            }getSharedPreferences("reader",0).edit().putBoolean("audio_finished_v230:"+bookId,true).apply();if(ChteicoStore.completeAudio(this,bookId))ChteicoNotifications.milestone(this,"Аудиокнига завершена!","Чтейцо радуется вашему достижению.");pausePlayback();}});
             player.prepareAsync();
         }catch(Exception e){paused=true;saveProgress();notifyState();}
     }

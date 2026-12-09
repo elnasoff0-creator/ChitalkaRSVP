@@ -32,6 +32,7 @@ public class AudioPlayerActivity extends NavigationActivity {
     private final java.util.concurrent.ExecutorService coverExecutor=java.util.concurrent.Executors.newSingleThreadExecutor();
     private String displayedAudioCoverKey="";
     private int coverLayoutChanges;
+    private View nextAudioOverlay; private String nextAudioResolved="",nextAudioDismissed=""; private long nextAudioRequest;
     int BACKGROUND=0xfff3e7d5, TEXT=0xff30221e; final int ACCENT=0xff94583b;
     BroadcastReceiver receiver=new BroadcastReceiver(){@Override public void onReceive(Context c,Intent i){refresh();}};
     Runnable updater=new Runnable(){public void run(){refresh();handler.postDelayed(this,1000);}};
@@ -113,7 +114,7 @@ public class AudioPlayerActivity extends NavigationActivity {
         else if(resumeAudio&&selected!=null)command(AudioPlaybackService.PLAY);if(getIntent().getBooleanExtra("start_tts",false)&&!bookUri.isEmpty())loadTts(bookUri,getIntent().getIntExtra("word_index",0));}
     int drawnBackground=Integer.MIN_VALUE,drawnText=Integer.MIN_VALUE,drawnAccent=Integer.MIN_VALUE;
     void readPalette(){android.content.SharedPreferences p=getSharedPreferences("reader",0);BACKGROUND=p.getInt("bg",0xfff3e7d5);TEXT=p.getInt("fg",0xff30221e);}
-    @Override protected void onResume(){super.onResume();
+    @Override protected void onResume(){super.onResume();nextAudioResolved="";
         int oldBg=drawnBackground,oldText=drawnText;readPalette();
         if(oldBg!=BACKGROUND||oldText!=TEXT||drawnAccent!=primaryColor()){draw();}else updateCover();
         if(Build.VERSION.SDK_INT>=33 && checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)!=android.content.pm.PackageManager.PERMISSION_GRANTED)
@@ -122,6 +123,7 @@ if(Build.VERSION.SDK_INT>=33)registerReceiver(receiver,new IntentFilter(AudioPla
     @Override protected void onDestroy(){cancelAudioCover();audioCoverRequest++;ttsCoverRequest++;handler.removeCallbacksAndMessages(null);coverExecutor.shutdownNow();super.onDestroy();}
     @Override protected void onPause(){handler.removeCallbacks(updater);try{unregisterReceiver(receiver);}catch(Exception ignored){}super.onPause();}
     void draw(){
+        nextAudioResolved="";nextAudioOverlay=null;nextAudioRequest++;
         lastPlayImage=0;lastSpokenText="";lastSpokenFrom=-2;lastSpokenTo=-2;
         final long renderStart=ReaderDiagnosticLog.diagnosticTime();
         final AudioPlaybackService initial=AudioPlaybackService.instance;
@@ -525,8 +527,24 @@ if(Build.VERSION.SDK_INT>=33)registerReceiver(receiver,new IntentFilter(AudioPla
     private static void setTextIfDifferent(TextView view, String value) {
         if (view != null && !value.contentEquals(view.getText())) view.setText(value);
     }
+    private void refreshNextAudio(AudioPlaybackService service){
+        if(coverArea==null)return;String id=selected==null?"":selected.id;
+        boolean same=selected!=null&&service!=null&&!service.isTtsMode()&&id.equals(service.getBookId());
+        boolean playing=same&&!service.isPaused();
+        if(playing){android.content.SharedPreferences p=getSharedPreferences("reader",0);if(p.contains("audio_finished_v230:"+id))p.edit().remove("audio_finished_v230:"+id).apply();nextAudioDismissed="";}
+        boolean finished=selected!=null&&!playing&&(getSharedPreferences("reader",0).getBoolean("audio_finished_v230:"+id,false)||audioProgress(selected)>=100);
+        if(!finished||id.equals(nextAudioDismissed)){if(nextAudioOverlay!=null){coverArea.removeView(nextAudioOverlay);nextAudioOverlay=null;}nextAudioResolved="";nextAudioRequest++;return;}
+        if(id.equals(nextAudioResolved))return;if(nextAudioOverlay!=null){coverArea.removeView(nextAudioOverlay);nextAudioOverlay=null;}nextAudioResolved=id;final long ticket=++nextAudioRequest;
+        new Thread(()->{TaggedWork w=NextWorkResolver.next(getApplicationContext(),"audio",id);runOnUiThread(()->{
+            if(ticket!=nextAudioRequest||isFinishing()||isDestroyed()||selected==null||!id.equals(selected.id)||w==null)return;
+            FrameLayout overlay=new FrameLayout(this);overlay.setBackgroundColor(0x99000000);overlay.setClickable(true);
+            NextWorkCard card=new NextWorkCard(this,w,()->{nextAudioDismissed=id;coverArea.removeView(overlay);nextAudioOverlay=null;});
+            FrameLayout.LayoutParams cp=new FrameLayout.LayoutParams(-1,-2,Gravity.CENTER);cp.setMargins(dp(10),0,dp(10),0);overlay.addView(card,cp);
+            if(nextAudioOverlay!=null)coverArea.removeView(nextAudioOverlay);nextAudioOverlay=overlay;coverArea.addView(overlay,new FrameLayout.LayoutParams(-1,-1));
+        });},"next-audio-work").start();
+    }
     void refresh(){
-        AudioPlaybackService service=AudioPlaybackService.instance;
+        AudioPlaybackService service=AudioPlaybackService.instance;refreshNextAudio(service);
         if(title==null||playIcon==null)return;
         if(service==null){LoadingPlayIcon.show(playIcon,false,R.drawable.ic_play);
             playIcon.setColorFilter(Color.WHITE);lastPlayImage=R.drawable.ic_play;return;}

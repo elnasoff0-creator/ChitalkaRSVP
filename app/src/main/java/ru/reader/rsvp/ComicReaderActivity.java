@@ -55,6 +55,7 @@ public final class ComicReaderActivity extends NavigationActivity {
     private float gestureStartX, gestureStartY;
     private long gestureStartedAt;
     private int restoringScroll=0,restoringIndex=0;
+    private volatile TaggedWork nextComicWork;
     private volatile int generation=0;private int assetsChapter=-1;private final ArrayList<PageAsset> currentAssets=new ArrayList<>();
     private boolean lastPositionKnown=false;
     private long lastPositionCheckpointAt=0;
@@ -209,6 +210,7 @@ public final class ComicReaderActivity extends NavigationActivity {
         web.getSettings().setLoadWithOverviewMode(true);
         web.setOnTouchListener((v,event)->handleReaderTouch(event));
         web.addJavascriptInterface(new Object(){
+            @android.webkit.JavascriptInterface public void openNextWork(int token){runOnUiThread(()->{if(token!=generation||comic==null||comic.chapter!=chapters.size()-1||isFinishing()||isDestroyed())return;TaggedWork w=nextComicWork;if(w!=null&&WorkTagsStore.later(ComicReaderActivity.this,w.type,w.id)>0)w.open(ComicReaderActivity.this);});}
             @android.webkit.JavascriptInterface public void onPositionChanged(int token,int page,int offset,double fraction){
                 runOnUiThread(()->{
                     if(token!=generation||restoringPage||comic==null||isFinishing()||isDestroyed())return;
@@ -571,6 +573,9 @@ public final class ComicReaderActivity extends NavigationActivity {
                 if(token!=generation||Thread.currentThread().isInterrupted())throw new java.io.InterruptedIOException();readImageBounds(assets.get(i),cache);
             }
         }
+        if(token!=generation||Thread.currentThread().isInterrupted())throw new java.io.InterruptedIOException();
+        nextComicWork=hasNext?null:NextWorkResolver.next(getApplicationContext(),"comic",comic.uri);
+        if(token!=generation||Thread.currentThread().isInterrupted())throw new java.io.InterruptedIOException();
         return new PreparedChapter(renderCurrentAssets(assets,mode,token,target,targetScroll,targetFraction,hasPrev,hasNext,accent,surface),assets);
     }
     private void readImageBounds(PageAsset asset,MediaFactsCache cache){
@@ -667,6 +672,10 @@ public final class ComicReaderActivity extends NavigationActivity {
             if(asset.pdf!=null&&mode!=0&&asset.width>0&&asset.height>0)html.append("style='height:").append(String.format(Locale.ROOT,"%.6f",100.0*asset.height/asset.width)).append("vw' ");
             html.append(asset.pdf!=null&&Math.abs(i-targetPage)>2?"data-pdf-src='https://comic.local/chapter/":"src='https://comic.local/chapter/").append(token).append("/page/").append(i).append("'>");
         }
+        TaggedWork next=nextComicWork;
+        if(!hasNext&&next!=null){html.append("<div id='nextWork' style='box-sizing:border-box;flex:0 0 100%;scroll-snap-align:start;display:flex;align-items:center;justify-content:center;min-height:180px;padding:24px'>")
+            .append("<button style='width:100%;border:0;border-radius:16px;padding:24px;background:").append(cssColor(surface)).append(";color:").append(cssColor(UiColorScheme.foreground(this))).append(";font-size:18px' onclick='ComicRestore.openNextWork(").append(token).append(")'>Следующий комикс<br><br>")
+            .append(android.text.TextUtils.htmlEncode(next.title)).append("<br><br>").append(next.progress>0?"Продолжить":"Начать чтение").append(" →</button></div>");}
         html.append("</div><script>");
         html.append("function pictures(){return document.getElementById('pages').getElementsByTagName('img')}");
         if(pages.get(0).pdf!=null){

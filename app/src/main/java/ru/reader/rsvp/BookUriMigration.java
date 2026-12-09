@@ -49,7 +49,7 @@ final class BookUriMigration {
             }
         }
         if(!editor.commit())throw new IOException("Не удалось сохранить Библиотеку");
-        BookTitleStore.moveTextId(ctx,oldUri,newUri);
+        BookTitleStore.moveTextId(ctx,oldUri,newUri);WorkTagsStore.move(ctx,"text",oldUri,newUri);
         EdgeChapterArchive.invalidate();
     }
     /** Physical Edge TTS jobs, saved chapter manifests and cached MP3 are keyed by original URI. */

@@ -16,6 +16,7 @@ import android.text.TextUtils;
 import android.text.style.RelativeSizeSpan;
 import android.text.style.StyleSpan;
 import android.view.Gravity;
+import android.view.MotionEvent;
 import android.view.View;
 import android.widget.Button;
 import android.widget.ImageView;
@@ -322,6 +323,7 @@ public class MainActivity extends NavigationActivity {
     ArrayList<BookMeta> sortedLibraryBooks() {
         ArrayList<BookMeta> sorted = new ArrayList<>(library);
         Collections.sort(sorted, (a, b) -> {
+            int fav=WorkTagsStore.compare(this,"text",a.uri,b.uri);if(fav!=0)return fav;
             boolean aDone = a.progress >= 100;
             boolean bDone = b.progress >= 100;
             if (aDone != bDone) return aDone ? 1 : -1;
@@ -337,6 +339,7 @@ public class MainActivity extends NavigationActivity {
     ArrayList<AudioLibrary.Book> sortedAudioBooks(ArrayList<AudioLibrary.Book> books) {
         ArrayList<AudioLibrary.Book> sorted = new ArrayList<>(books);
         Collections.sort(sorted, (a, b) -> {
+            int fav=WorkTagsStore.compare(this,"audio",a.id,b.id);if(fav!=0)return fav;
             boolean aDone = audioProgress(a) >= 100;
             boolean bDone = audioProgress(b) >= 100;
             if (aDone != bDone) return aDone ? 1 : -1;
@@ -578,7 +581,7 @@ public class MainActivity extends NavigationActivity {
             LinearLayout recentBody=row();recentBody.setGravity(Gravity.CENTER_VERTICAL);recentCard.addView(recentBody);
             recentBody.addView(audioCover(lastBook,88),new LinearLayout.LayoutParams(dp(88),dp(88)));
             LinearLayout recentInfo=column();LinearLayout.LayoutParams ri=new LinearLayout.LayoutParams(0,-2,1);ri.leftMargin=dp(12);recentBody.addView(recentInfo,ri);
-            TextView name=resumeTitle(lastBook.name);recentInfo.addView(name);
+            TextView name=resumeTitle(lastBook.name);markTags(name,"audio",lastBook.id);recentInfo.addView(name);
             int chapter=Math.min(Math.max(0,prefs.getInt("audio_segment:"+lastBook.id,0)),Math.max(0,lastBook.chapters.size()-1));
             int listenProgress = audioProgress(lastBook);
             long audioMillis=Math.max(0,prefs.getInt("audio_pos:"+lastBook.id,0));
@@ -610,7 +613,7 @@ public class MainActivity extends NavigationActivity {
                     boolean finished = listenedPercent >= 100;
                     r.addView(audioCover(ab,82),new LinearLayout.LayoutParams(dp(82),dp(82)));
                     LinearLayout info=column();
-                    TextView label=text(ab.name,16,true);label.setSingleLine(false);label.setMaxLines(2);label.setEllipsize(TextUtils.TruncateAt.END);label.setTextColor(finished ? subduedText() : fg);info.addView(label);
+                    TextView label=text(ab.name,16,true);label.setSingleLine(false);label.setMaxLines(2);label.setEllipsize(TextUtils.TruncateAt.END);label.setTextColor(finished ? subduedText() : fg);markTags(label,"audio",ab.id);info.addView(label);
                     int saved=prefs.getInt("audio_segment:"+ab.id,0);
                     String detailLine = finished ? "Завершено · 100% прослушано" : "Глава "+(Math.min(saved+1, Math.max(1, ab.uris.size())))+" из "+ab.uris.size()+" · "+listenedPercent+"% прослушано";
                     TextView detail=text(detailLine,12,false);detail.setTextColor(finished ? subduedText() : faintText());info.addView(detail);
@@ -736,8 +739,10 @@ public class MainActivity extends NavigationActivity {
             contentWrap.addView(miniHeading,new LinearLayout.LayoutParams(-1,-2));
             contentWrap.addView(petArea,areaLp);
         }
+        final int favStart=contentWrap.getChildCount();addTaggedSection(contentWrap,"favorite",true);
+        final int laterStart=contentWrap.getChildCount();addTaggedSection(contentWrap,"readLater",false);
         HomeSectionOrder.apply(this,contentWrap,
-            new int[]{readingStart,libraryStart,comicContinueStart,comicStart,audioStart,audioLibraryStart[0],petStart,contentWrap.getChildCount()},
+            new int[]{readingStart,libraryStart,comicContinueStart,comicStart,audioStart,audioLibraryStart[0],petStart,favStart,laterStart,contentWrap.getChildCount()},
             prefs,homeEditing);
         // Navigation moved to the accessible left drawer.
     }
@@ -864,7 +869,7 @@ public class MainActivity extends NavigationActivity {
         card.addView(coverView(m.title,m.uri),new LinearLayout.LayoutParams(dp(88),dp(88)));
         LinearLayout info=column();LinearLayout.LayoutParams infoLp=new LinearLayout.LayoutParams(0,-2,1);
         infoLp.leftMargin=dp(12);card.addView(info,infoLp);
-        TextView name=resumeTitle(m.title);
+        TextView name=resumeTitle(m.title);markTags(name,"text",m.uri);
         info.addView(name);
         TextView progress=text((m.format.toLowerCase(java.util.Locale.ROOT).matches("txt|docx|odt")?m.format.toUpperCase(java.util.Locale.ROOT)+" · ":"")+readingResumeStats(m)+(WebPageImporter.temporary(this,m.uri)?" · Временная веб-страница":""),12,false);progress.setTextColor(faintText());
         resumeProgress(progress);info.addView(progress);
@@ -899,7 +904,7 @@ public class MainActivity extends NavigationActivity {
         TextView titleV=text(m.title,16,true);
         titleV.setMaxLines(2);titleV.setEllipsize(TextUtils.TruncateAt.END);
         titleV.setTextColor(finished ? subduedText() : fg);
-        info.addView(titleV);
+        markTags(titleV,"text",m.uri);info.addView(titleV);
         if(!m.author.isEmpty()){
             TextView auth=text(m.author,12,false);
             auth.setTextColor(finished ? subduedText() : faintText());auth.setMaxLines(1);
@@ -1538,7 +1543,7 @@ public class MainActivity extends NavigationActivity {
         content.addView(comicCover(recent,88,88,true),new LinearLayout.LayoutParams(dp(88),dp(88)));
         LinearLayout info=column();LinearLayout.LayoutParams detailLp=new LinearLayout.LayoutParams(0,-2,1);
         detailLp.leftMargin=dp(12);content.addView(info,detailLp);
-        TextView name=resumeTitle(recent.title);info.addView(name);
+        TextView name=resumeTitle(recent.title);markTags(name,"comic",recent.uri);info.addView(name);
         TextView progress=text(("pdf".equals(recent.kind)?"PDF · ":"")+recent.compactProgress().replace("Страница ","Стр. ").replace("Стр ","Стр. "),12,false);progress.setTextColor(faintText());resumeProgress(progress);info.addView(progress);
         addResumeButton(info,()->openComic(recent.uri),"Продолжить",v->comicMenu(recent,v));
         card.setOnClickListener(v->openComic(recent.uri));
@@ -1547,6 +1552,7 @@ public class MainActivity extends NavigationActivity {
     }
     private void addComicSection(LinearLayout host){
         ArrayList<ComicLibrary.Comic> comics=ComicLibrary.list(this);
+        comics.sort((a,b)->WorkTagsStore.compare(this,"comic",a.uri,b.uri));
         boolean expanded=prefs.getBoolean("comic_library_expanded",true);
         String label=HomeSectionOrder.title(prefs,"comic");
         TextView toggle=buttonish(label+" ("+comics.size()+")  ",softPanel(),fg,true);
@@ -1567,7 +1573,7 @@ public class MainActivity extends NavigationActivity {
                 LinearLayout info=column();LinearLayout.LayoutParams infoLp=new LinearLayout.LayoutParams(0,dp(105),1);
                 infoLp.setMargins(dp(10),0,dp(5),0);line.addView(info,infoLp);
                 TextView title=text(item.title,16,true);title.setMaxLines(2);
-                title.setEllipsize(TextUtils.TruncateAt.END);info.addView(title);
+                title.setEllipsize(TextUtils.TruncateAt.END);markTags(title,"comic",item.uri);info.addView(title);
                 TextView progress=text(("pdf".equals(item.kind)?"PDF · ":"")+item.compactProgress().replace("Страница ","Стр. ").replace("Стр ","Стр. "),12,false);
                 progress.setTextColor(faintText());info.addView(progress);
                 View more=itemMenuButton(v->comicMenu(item,v));
@@ -1609,6 +1615,43 @@ public class MainActivity extends NavigationActivity {
             .setPositiveButton("Убрать",(d,w)->remove.run())
             .setNegativeButton("Отмена",null).show();
     }
+    private void tagActions(PalettePopupMenu menu,String type,String id){
+        for(boolean favorite:new boolean[]{true,false}){boolean checked=favorite?WorkTagsStore.favorite(this,type,id):WorkTagsStore.later(this,type,id)>0;
+            menu.getMenu().add(favorite?"Избранное":"Читать позже").setCheckable(true).setChecked(checked).setOnMenuItemClickListener(m->{WorkTagsStore.toggle(this,type,id,favorite);draw();return true;});}
+    }
+    private android.graphics.drawable.Drawable tagIcon(int res,int color,int size){android.graphics.drawable.Drawable i=getDrawable(res).mutate();i.setTint(color);i.setBounds(0,0,dp(size),dp(size));return i;}
+    private void typeIcon(TextView t,TaggedWork w){t.setCompoundDrawables(tagIcon(w.icon(),fg,17),null,null,null);t.setCompoundDrawablePadding(dp(6));}
+    private void markTags(TextView t,String type,String id){boolean f=WorkTagsStore.favorite(this,type,id),l=WorkTagsStore.later(this,type,id)>0;if(!f&&!l)return;
+        android.graphics.drawable.Drawable[] old=t.getCompoundDrawables();android.graphics.drawable.Drawable mark=tagIcon(f?R.drawable.ic_favorite:R.drawable.ic_read_later,fg,17);
+        if(f&&l){android.graphics.drawable.Drawable clock=tagIcon(R.drawable.ic_read_later,fg,17);android.graphics.drawable.LayerDrawable both=new android.graphics.drawable.LayerDrawable(new android.graphics.drawable.Drawable[]{mark,clock});both.setLayerInset(0,0,0,dp(20),0);both.setLayerInset(1,dp(20),0,0,0);both.setBounds(0,0,dp(37),dp(17));mark=both;}
+        t.setCompoundDrawables(old[0],old[1],mark,old[3]);t.setCompoundDrawablePadding(dp(6));}
+    private void openTagged(TaggedWork w){if("text".equals(w.type))openBook(w.id,false,true);else if("audio".equals(w.type))openAudioBook(w.id,true);else openComic(w.id);}
+    private View taggedCover(TaggedWork w){if("text".equals(w.type))return coverView(w.title,w.id);if("audio".equals(w.type)){AudioLibrary.Book b=AudioLibrary.find(this,w.id);if(b!=null)return audioCover(b,58);}else{ComicLibrary.Comic c=ComicLibrary.find(this,w.id);if(c!=null)return comicCover(c,58,76,false);}ImageView icon=new ImageView(this);icon.setImageResource(w.icon());return icon;}
+    void editReadLaterQueue(){
+        final ArrayList<TaggedWork> works=TaggedWork.all(this);works.removeIf(w->w.order<=0);works.sort(java.util.Comparator.comparingLong(w->w.order));
+        LinearLayout list=column();pad(list,12);ScrollView scroll=new ScrollView(this);scroll.addView(list);
+        final ArrayList<TaggedWork> ordered=new ArrayList<>(works);
+        for(TaggedWork w:works){LinearLayout item=row();item.setGravity(Gravity.CENTER_VERTICAL);item.setTag(w);pad(item,8);item.setBackground(shape(softPanel(),12));
+            TextView grip=text("⠿",24,true);item.addView(grip,new LinearLayout.LayoutParams(dp(42),dp(52)));TextView name=text(w.title,15,true);typeIcon(name,w);item.addView(name,new LinearLayout.LayoutParams(0,-2,1));add(list,item);
+            grip.setOnTouchListener((v,e)->{if(e.getActionMasked()==MotionEvent.ACTION_DOWN)v.startDragAndDrop(android.content.ClipData.newPlainText("work-queue",""),new View.DragShadowBuilder(item),item,0);return true;});
+            item.setOnDragListener((v,e)->{if(!(e.getLocalState() instanceof View)||((View)e.getLocalState()).getParent()!=list)return false;View source=(View)e.getLocalState();if(e.getAction()==android.view.DragEvent.ACTION_DRAG_ENTERED&&source!=item){int at=list.indexOfChild(item);list.removeView(source);list.addView(source,Math.min(at,list.getChildCount()));}return true;});
+        }
+        if(works.isEmpty())add(list,text("Список пока пуст",14,false));
+        new SwipeDialogs.Builder(this).setTitle("Порядок очереди «Читать позже»").setView(scroll).setNegativeButton("Отмена",null).setPositiveButton("Сохранить",(d,w)->{ordered.clear();for(int i=0;i<list.getChildCount();i++){Object tag=list.getChildAt(i).getTag();if(tag instanceof TaggedWork)ordered.add((TaggedWork)tag);}WorkTagsStore.reorder(this,ordered);draw();}).show();
+    }
+    private void taggedMenu(TaggedWork w,View v){if("text".equals(w.type)){BookMeta m=meta(w.id);if(m!=null)bookMenu(m,v);}else if("audio".equals(w.type)){AudioLibrary.Book b=AudioLibrary.find(this,w.id);if(b!=null)audioMenu(b,v);}else for(ComicLibrary.Comic c:ComicLibrary.list(this))if(c.uri.equals(w.id)){comicMenu(c,v);break;}}
+    private void addTaggedSection(LinearLayout host,String id,boolean favorite){
+        if(!HomeSectionOrder.visible(prefs,id)&&!homeEditing)return;
+        ArrayList<TaggedWork> works=TaggedWork.all(this);works.removeIf(w->favorite?!w.favorite:w.order<=0);
+        if(!favorite)works.sort(java.util.Comparator.comparingLong(w->w.order));else works.sort((a,b)->a.title.compareToIgnoreCase(b.title));
+        String key="tag_expanded:"+id;boolean expanded=prefs.getBoolean(key,false);TextView toggle=buttonish(HomeSectionOrder.title(prefs,id)+" ("+works.size()+")  ",softPanel(),fg,true);
+        add(host,iconToggle(toggle,favorite?R.drawable.ic_favorite:R.drawable.ic_read_later,expanded));LinearLayout details=column();add(host,details);details.setVisibility(expanded?View.VISIBLE:View.GONE);
+        Runnable build=()->{if(details.getChildCount()>0)return;for(TaggedWork w:works){LinearLayout line=row();line.setGravity(Gravity.CENTER_VERTICAL);pad(line,10);line.setBackground(shape(panelColor(),14));
+            line.addView(taggedCover(w),new LinearLayout.LayoutParams(dp(58),dp(76)));LinearLayout info=column();pad(info,8,0,6,0);TextView name=text(w.title,16,true);typeIcon(name,w);markTags(name,w.type,w.id);info.addView(name);info.addView(text(w.detail+" · "+(w.progress>=100?"Завершено":Math.max(0,w.progress)+"%"),12,false));line.addView(info,new LinearLayout.LayoutParams(0,-2,1));
+            line.addView(itemMenuButton(v->taggedMenu(w,v)),new LinearLayout.LayoutParams(dp(38),dp(42)));line.setOnClickListener(v->openTagged(w));bindResumeHold(line,v->taggedMenu(w,v));add(details,line);}
+            if(works.isEmpty())add(details,text("Список пока пуст",14,false));};
+        if(expanded)build.run();toggle.setOnClickListener(v->{boolean show=details.getVisibility()!=View.VISIBLE;prefs.edit().putBoolean(key,show).apply();if(show)build.run();details.setVisibility(show?View.VISIBLE:View.GONE);setLibraryArrow(toggle,show);});
+    }
     private void menuAction(PalettePopupMenu menu,String label,Runnable action){
         menu.getMenu().add(label).setOnMenuItemClickListener(m->{action.run();return true;});
     }
@@ -1624,6 +1667,7 @@ public class MainActivity extends NavigationActivity {
     private void audioMenu(AudioLibrary.Book book,View anchor){
         PalettePopupMenu menu=new PalettePopupMenu(this,anchor).downloadIcons();
         menuAction(menu,"Открыть / Продолжить",()->openAudioBook(book.id,true));
+        tagActions(menu,"audio",book.id);
         menuAction(menu,"Переименовать",()->BookRenameDialog.show(this,book.name,newName->{
             if(!BookTitleStore.renameAudio(this,book.id,newName))return false;
             ArrayList<AudioLibrary.Book> all=AudioLibrary.load(this);
@@ -1637,19 +1681,21 @@ public class MainActivity extends NavigationActivity {
         menu.show();
     }
     private void forgetAudio(String id){
+        WorkTagsStore.remove(this,"audio",id);
         ArrayList<AudioLibrary.Book> all=AudioLibrary.load(this);all.removeIf(item->id.equals(item.id));AudioLibrary.save(this,all);
         if(id.equals(prefs.getString("audio_last_book","")))prefs.edit().putString("audio_last_book",all.isEmpty()?"":all.get(0).id).apply();draw();
     }
     private void comicMenu(ComicLibrary.Comic item,View anchor){
         PalettePopupMenu menu=new PalettePopupMenu(this,anchor).downloadIcons();
         menuAction(menu,"Открыть / Продолжить",()->openComic(item.uri));
+        tagActions(menu,"comic",item.uri);
         menuAction(menu,"Переименовать",()->BookRenameDialog.show(this,item.title,newName->{
             if(!BookTitleStore.renameComic(this,item.uri,newName))return false;
             item.title=newName;ComicLibrary.save(this,item);draw();return true;
         }));
         menuAction(menu,"Изменить обложку",()->chooseComicCover(item));
         menuAction(menu,"Перенести в папку",()->chooseLibraryMove("comic",item.uri,item.title));
-        menuAction(menu,"Убрать из библиотеки",()->confirmForget(item.title,()->{ComicLibrary.remove(this,item.uri);draw();}));
+        menuAction(menu,"Убрать из библиотеки",()->confirmForget(item.title,()->{ComicLibrary.remove(this,item.uri);WorkTagsStore.remove(this,"comic",item.uri);draw();}));
         menuAction(menu,"Удалить полностью",()->confirmFullDelete(item.title,()->LibraryDelete.comic(getApplicationContext(),item),()->{loadPrefs();draw();}));
         menu.show();
     }
@@ -2066,8 +2112,7 @@ public class MainActivity extends NavigationActivity {
         container.addView(scroll,new android.widget.LinearLayout.LayoutParams(-1,dp(350)));
         final android.app.AlertDialog dialog=new SwipeDialogs.Builder(this)
             .setTitle("Поиск по библиотекам").setView(container).setNegativeButton("Закрыть",null).create();
-        final ArrayList<BookMeta> textBooks=new ArrayList<>();
-        final ArrayList<AudioLibrary.Book> audioBooks=new ArrayList<>();
+        final ArrayList<TaggedWork> searchWorks=new ArrayList<>();
         final boolean[] librariesReady={false};
         final Handler searchHandler=new Handler(Looper.getMainLooper());
         final Runnable render=()->{
@@ -2077,21 +2122,9 @@ public class MainActivity extends NavigationActivity {
             }
             String needle=query.getText().toString().trim().toLowerCase(java.util.Locale.ROOT);
             int matches=0;
-            for(BookMeta b:textBooks){
-                if(matches>=100)break;
-                if(!b.title.toLowerCase(java.util.Locale.ROOT).contains(needle))continue;
-                TextView item=text("Книга · "+b.title,16,false);
-                item.setPadding(dp(10),dp(12),dp(10),dp(12));
-                item.setOnClickListener(v->{dialog.dismiss();openBook(b.uri,false,true);});
-                results.addView(item);matches++;
-            }
-            for(AudioLibrary.Book b:audioBooks){
-                if(matches>=100)break;
-                if(!b.name.toLowerCase(java.util.Locale.ROOT).contains(needle))continue;
-                TextView item=text("Аудиокнига · "+b.name,16,false);
-                item.setPadding(dp(10),dp(12),dp(10),dp(12));
-                item.setOnClickListener(v->{dialog.dismiss();openAudioBook(b.id);});
-                results.addView(item);matches++;
+            for(TaggedWork work:searchWorks){if(matches>=100)break;if(!work.title.toLowerCase(java.util.Locale.ROOT).contains(needle))continue;
+                TextView item=text(work.title,16,false);item.setPadding(dp(10),dp(12),dp(10),dp(12));
+                typeIcon(item,work);markTags(item,work.type,work.id);item.setOnClickListener(v->{dialog.dismiss();openTagged(work);});results.addView(item);matches++;
             }
             if(matches==0)results.addView(text("Ничего не найдено",14,false));
             if(matches>=100)results.addView(text("Показано 100 совпадений. Уточните запрос.",12,false));
@@ -2106,11 +2139,10 @@ public class MainActivity extends NavigationActivity {
         dialog.setOnDismissListener(d->searchHandler.removeCallbacks(render));
         render.run();
         new Thread(()->{
-            ArrayList<BookMeta> foundText=sortedLibraryBooks();
-            ArrayList<AudioLibrary.Book> foundAudio=sortedAudioBooks(AudioLibrary.load(this));
+            ArrayList<TaggedWork> found=TaggedWork.all(this);found.sort((x,y)->Boolean.compare(y.favorite,x.favorite));
             runOnUiThread(()->{
                 if(isFinishing()||isDestroyed())return;
-                textBooks.addAll(foundText);audioBooks.addAll(foundAudio);
+                searchWorks.addAll(found);
                 librariesReady[0]=true;searchHandler.removeCallbacks(render);render.run();
             });
         },"library-search-index").start();
@@ -2135,6 +2167,7 @@ public class MainActivity extends NavigationActivity {
     void bookMenu(BookMeta m,View anchor) {
         PalettePopupMenu menu=new PalettePopupMenu(this,anchor).downloadIcons();
         menuAction(menu,"Открыть / Продолжить",()->openBook(m.uri,false,true));
+        tagActions(menu,"text",m.uri);
         String webSource=WebPageImporter.source(this,m.uri);
         boolean temporary=WebPageImporter.temporary(this,m.uri);
         if(temporary)menuAction(menu,"Сохранить локально",()->new Thread(()->{try{
@@ -2159,6 +2192,7 @@ public class MainActivity extends NavigationActivity {
         menu.show();
     }
     private void forgetText(String uri){
+        WorkTagsStore.remove(this,"text",uri);
         library.removeIf(m->uri.equals(m.uri));
         if(uri.equals(currentUri)){currentUri=library.isEmpty()?"":library.get(0).uri;body="";title="";author="";words=new String[0];wordStarts=new int[0];screen=0;}
         saveAll();draw();
