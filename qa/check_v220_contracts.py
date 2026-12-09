@@ -18,5 +18,5 @@ manifest=json.loads((root/'qa/icon-sha256-v220.json').read_text());assert len(ma
 for name,h in manifest.items():
     p=root/'app/src/main/res/drawable'/name;assert hashlib.sha256(p.read_bytes()).hexdigest()==h,name
     el=ET.parse(p).getroot();assert el.tag=='vector' and len(el.findall('path'))>=1
-assert 'versionCode 22800' in (root/'app/build.gradle').read_text()
+assert 'versionCode 22900' in (root/'app/build.gradle').read_text()
 print('PASS: v220 picker, background catalog, preview lifecycle, existing voice routing, five exact replacement vectors')

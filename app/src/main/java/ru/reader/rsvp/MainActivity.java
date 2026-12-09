@@ -588,6 +588,7 @@ public class MainActivity extends NavigationActivity {
             resumeProgress(pos);pos.setTextColor(listenProgress >= 100 ? subduedText() : faintText());recentInfo.addView(pos);
             addResumeButton(recentInfo,()->openAudioBook(lastBook.id,true),listenProgress>=100?"Слушать снова":"Продолжить",v->audioMenu(lastBook,v));
             recentCard.setOnClickListener(v->openAudioBook(lastBook.id));
+            bindResumeHold(recentCard,v->audioMenu(lastBook,v));
             add(contentWrap,recentCard);
             audioLibraryStart[0]=contentWrap.getChildCount();
             boolean expanded=prefs.getBoolean("audio_library_expanded",false);
@@ -825,6 +826,14 @@ public class MainActivity extends NavigationActivity {
         return t;
     }
 
+    /** The user's home-edit gesture wins over item actions. Child buttons retain their own clicks. */
+    private void bindResumeHold(View card,View.OnClickListener menu){
+        card.setOnLongClickListener(v->{
+            if(homeEditing)return true;
+            if(MenuEditPrefs.longPress(this))enterHomeEditing();else menu.onClick(v);
+            return true;
+        });
+    }
     /** All three resume cards share the original compact book Continue button. */
     private TextView addResumeButton(LinearLayout info,Runnable action,String label,View.OnClickListener menu){
         TextView button=buttonish(label,accent(),Color.WHITE,true);
@@ -861,6 +870,7 @@ public class MainActivity extends NavigationActivity {
         resumeProgress(progress);info.addView(progress);
         addResumeButton(info,()->openBook(m.uri,false,true),"Продолжить",v->bookMenu(m,v));
         card.setOnClickListener(v->openBook(m.uri,false,true));
+        bindResumeHold(card,v->bookMenu(m,v));
         return card;
     }
 
@@ -1532,6 +1542,7 @@ public class MainActivity extends NavigationActivity {
         TextView progress=text(("pdf".equals(recent.kind)?"PDF · ":"")+recent.compactProgress().replace("Страница ","Стр. ").replace("Стр ","Стр. "),12,false);progress.setTextColor(faintText());resumeProgress(progress);info.addView(progress);
         addResumeButton(info,()->openComic(recent.uri),"Продолжить",v->comicMenu(recent,v));
         card.setOnClickListener(v->openComic(recent.uri));
+        bindResumeHold(card,v->comicMenu(recent,v));
         add(host,card);
     }
     private void addComicSection(LinearLayout host){

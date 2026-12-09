@@ -6,7 +6,7 @@ root=Path(__file__).resolve().parents[1]; j=root/'app/src/main/java/ru/reader/rs
 r=read('ReaderActivity'); s=read('SettingsActivity'); c=read('ComicReaderActivity'); controller=read('ReaderTtsScrollController'); f=read('ChteicoFishingView')
 for x in ['return mode==CURSOR?1:portion','first+activePortion()-1','Math.min(activePortion(),words.length-index)','handler.postAtTime(ticker,cursorTickDue)','CursorReadingPolicy.delay(wpm,words[first]','mode==TTS?ttsCurrentlyPlaying():playing&&cursorFollows()','mode==CURSOR&&!cursorFollows()','ttsScrollController.cancel("PLAYBACK_STOPPED")','ttsScrollController.cancel("SCROLL_MODE_CHANGE")','UiNavigationSheet.showCursorScrollModes','cursorScrollAction.setVisibility(mode==CURSOR&&!viewPages?View.VISIBLE:View.GONE)','CursorReadingPolicy.AUTO,cursorAutoScroll']:
  assert x in r,x
-assert 'centerActiveVisibleLine' not in r and 'if(smoothFinish&&mode!=CURSOR' in r
+assert 'centerActiveVisibleLine' not in r and 'positionController.begin(epoch,SystemClock.uptimeMillis(),500)' in r and 'textList.smoothScrollBy(0,remaining)' not in r
 assert 'postOnAnimation(frame)' in controller and 'host.logComponent()' in controller and '++edgeStallFrames>=3' in controller
 assert 'CursorReadingPolicy.PAUSE_KEYS[i]' in s and 'this::pauses' in s and '()->cursorPauses()' in s
 assert 'developerAlwaysShimmer(getContext())||random.nextFloat()<shimmerChance' in f and 'shimmering=!hookedBoot&&' in f

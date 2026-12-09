@@ -7,7 +7,7 @@ comic=java('ComicReaderActivity.java')
 lib=java('ComicLibrary.java')
 manga=java('MangaLibStorage.java')
 config=(r/'app/build.gradle').read_text()
-assert "versionCode 22800; versionName '1.11.228-beta'" in config
+assert "versionCode 22900; versionName '1.11.229-beta'" in config
 # On the General tab typography must not appear; on Reading tab the whole block is first.
 general=settings.split('if(currentTab==4){drawChteicoSettings();return;}',1)[1].split('private void drawTypographySettings',1)[0]
 assert 'preview=new TextView(this)' not in general
@@ -19,9 +19,10 @@ assert 'ReaderTypography.apply(item,size,lineSpacingPercent)' in reader
 assert 'oldLineSpacing!=lineSpacingPercent' in reader
 # A fresh ReaderActivity must not restore the old manual viewport on top of the speech index.
 assert 'viewportWord=-1;followSuspended=false;' in reader
-assert 'positionReaderAtWord(index,initialEpoch,0,true,false)' in reader
-assert 'RESTORE_RETRY' in reader and 'RESTORE_APPLIED' in reader
-assert 'RETURN_FAST_POSITION' in reader
+assert 'finishInitialPosition(initialList,initialEpoch,startup)' in reader
+assert 'alignPosition(target,epoch,token,0,anchor,false,viewPages||viewportWord>=0)' in reader
+assert 'POSITION_LIMIT' in reader and 'POSITION_COMMITTED' in reader
+assert 'positionReaderAtWord(index,viewportNavigationEpoch,0,false,false)' in reader
 # Manga restoration needs stable chapter ID, page ratio, and protection against late JS restores.
 assert 'chapterId' in lib and 'pageFraction' in lib
 assert 'ch.stableId="mangalib:"+j.id()' in manga

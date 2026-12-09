@@ -1,7 +1,7 @@
 from pathlib import Path
 root=Path(__file__).resolve().parents[1]; j=root/'app/src/main/java/ru/reader/rsvp'
 r=(j/'ReaderActivity.java').read_text(); c=(j/'ReaderBookImages.java').read_text(); p=(j/'ReaderPageList.java').read_text(); a=(j/'LongPressFillDrawable.java').read_text(); n=(j/'NavigationActivity.java').read_text(); l=(j/'CoverImageLoader.java').read_text()
-assert 'versionCode 22800; versionName \'1.11.228-beta\'' in (root/'app/build.gradle').read_text()
+assert 'versionCode 22900; versionName \'1.11.229-beta\'' in (root/'app/build.gradle').read_text()
 assert 'SEARCH("Поиск",R.drawable.ic_search)' in (j/'ReaderSheets.java').read_text()
 assert r.index('bookHeader.addView(cover,coverLp)')<r.index('add(bookHeader,bookTitle)')<r.index('add(bookHeader,meta)')
 assert 'if(placement==headerCoverPlacement)continue;' in r and 'inlineImages.resolveInitialCover(this,docUri,bookSession.revision,bookCoverFingerprint)' in r

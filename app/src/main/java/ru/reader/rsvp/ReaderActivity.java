@@ -166,9 +166,11 @@ public class ReaderActivity extends NavigationActivity {
     private long navigationEpoch=0L;
     // Any explicit navigation/selection invalidates posted auto-follow scrolls.
     private long viewportNavigationEpoch=0L;
+    private final ReaderPositionController positionController=new ReaderPositionController();
+    private boolean initialPositionPending;
+    private long initialPositionDeadline;
     private final ReaderSpeechPositionGuard speechPosition=new ReaderSpeechPositionGuard();
     private long observedStreamSelectionSerial=-1L;
-    private long tocPreviewGeneration=0L; // invalidate delayed preview alignment on new user action
     private long lastIgnoredEpoch=-1L;
 
     private final EdgeStreamingService.Observer ttsStreamObserver=()->{if(ReaderActivity.this.mode==TTS)scheduleTtsUi();};
@@ -483,7 +485,8 @@ public class ReaderActivity extends NavigationActivity {
         if(chunkAdapter!=null){chunkAdapter.notifyDataSetChanged();if(first>=0&&layoutManager!=null)layoutManager.scrollToPositionWithOffset(first,readerOffset(offset));}
         if(pageWord>=0){final int target=pageWord;final long epoch=++viewportNavigationEpoch;
             if(ttsScrollController!=null)ttsScrollController.cancel("PAGE_REFLOW");restoringScroll=true;
-            textList.postOnAnimation(()->positionReaderAtWord(target,epoch,0,false,false));}
+            final long token=positionController.begin(epoch,SystemClock.uptimeMillis(),500);
+            textList.postOnAnimation(()->alignPosition(target,epoch,token,0,Integer.MIN_VALUE,false,viewPages));}
         updateModeUI();updatePlayButton();if(selectionHandles!=null)selectionHandles.invalidate();SafeSystemBars.matchBackground(this,bg);
     }
     private int modeDrawable(){return mode==NORMAL?R.drawable.ic_book:mode==RSVP?R.drawable.ic_mode_speedreading:mode==CURSOR?R.drawable.ic_mode_cursor:R.drawable.ic_microphone;}
@@ -495,6 +498,7 @@ public class ReaderActivity extends NavigationActivity {
         // Invalidate pending layout/scroll callbacks from the previous RecyclerView.
         if(textList!=null)textList.resetPages();applyEffectivePages();sleepNotice=null;liveLoading=null;
         viewportNavigationEpoch++;
+        initialPositionPending=false;positionController.cancel();
         restoringScroll=false;
         if(ttsScrollController!=null){ttsScrollController.dispose();ttsScrollController=null;}
         dismissSelectionMenu();selectionHandles=null;selectionFrom=-1;selectionTo=-1;
@@ -678,6 +682,8 @@ public class ReaderActivity extends NavigationActivity {
     private void buildReaderContent(){
         if(openingOverlay!=null){sceneRoot.removeView(openingOverlay);openingOverlay=null;}
         shellAwaitingBook=false;
+        // A synchronous memory-cache callback must never mutate the old scene.
+        textList=null;layoutManager=null;chunkAdapter=null;
         // Book cover and metadata are only displayed at the beginning of the book.
         bookHeader=column();bookHeader.setPadding(dp(7),dp(10),dp(7),dp(8));
         bookCover=null;bookCoverFingerprint="";coverLoadFinished=false;coverFallbackPending=false;headerCoverPlacement=null;
@@ -699,7 +705,7 @@ public class ReaderActivity extends NavigationActivity {
                 if(fingerprint.isEmpty())cover.setVisibility(View.GONE);
                 ReaderBookImages.Result pending=bookSession==null?null:imageGallery.ready(Uri.parse(docUri),bookSession.revision);
                 if(pending!=null&&pending!=inlineImages)applyBookImages(docUri,bookSession.revision,pending);
-                else if(pending!=null){syncBookHeaderCover();indexBookImages();if(chunkAdapter!=null)chunkAdapter.notifyDataSetChanged();}
+                else if(pending!=null){ReaderBookImages.Placement before=headerCoverPlacement;syncBookHeaderCover();if(before!=headerCoverPlacement){indexBookImages();if(chunkAdapter!=null)chunkAdapter.notifyDataSetChanged();}}
             });
         }
         if(bookCover==null)coverLoadFinished=true;
@@ -762,6 +768,14 @@ public class ReaderActivity extends NavigationActivity {
         textList.setItemAnimator(null);textList.setHasFixedSize(false);
         textList.setBackgroundColor(Color.TRANSPARENT);
         chunkAdapter=new ChunkAdapter();textList.setAdapter(chunkAdapter);
+        final ReaderPageList positionList=textList;
+        positionList.addOnAttachStateChangeListener(new View.OnAttachStateChangeListener(){
+            ViewTreeObserver observer;
+            final ViewTreeObserver.OnPreDrawListener gate=()->positionList!=textList
+                ||!positionController.blocksDraw(viewportNavigationEpoch,SystemClock.uptimeMillis());
+            public void onViewAttachedToWindow(View v){observer=v.getViewTreeObserver();observer.addOnPreDrawListener(gate);}
+            public void onViewDetachedFromWindow(View v){if(observer!=null&&observer.isAlive())observer.removeOnPreDrawListener(gate);observer=null;}
+        });
         readingFrame.addView(textList,new LinearLayout.LayoutParams(-1,0,1));
         ttsScrollController=new ReaderTtsScrollController(textList,layoutManager,
             new ReaderTtsScrollController.Host(){
@@ -779,8 +793,7 @@ public class ReaderActivity extends NavigationActivity {
                 }
                 @Override public boolean jumpToWordLine(int word,int targetY){
                     final long epoch=viewportNavigationEpoch;
-                    if(mode==CURSOR)restoringScroll=true;
-                    positionReaderAtWord(word,epoch,0,false,true);
+                    positionReaderAtWord(word,epoch,0,false,false);
                     return true;
                 }
                 @Override public void jumpToAdapterPosition(int position,int offsetPx){
@@ -819,16 +832,16 @@ public class ReaderActivity extends NavigationActivity {
                 if(state==RecyclerView.SCROLL_STATE_DRAGGING){
                     viewportNavigationEpoch++;
                     resumeTtsFollowEpoch=-1L;
-                    restoringScroll=false;
+                    restoringScroll=false;initialPositionPending=false;positionController.cancel();
                     rv.setAlpha(1f);
                     if(ttsScrollController!=null)ttsScrollController.cancel("MANUAL_SCROLL");
                     if(mode==TTS){if(ReaderDiagnosticLog.enabled()) ReaderDiagnosticLog.event("TTS_SCROLL",
                         "MANUAL_SCROLL epoch="+viewportNavigationEpoch);}
                     if(selectionFrom>=0&&!selectionDragging){selectionMenuAfterScroll=true;dismissSelectionMenu();}
-                    chteicoTouch();userScrolling=true;manualViewportMovement=true;followSuspended=true;tocPreviewGeneration++;
+                    chteicoTouch();userScrolling=true;manualViewportMovement=true;followSuspended=true;
                     if(mode==TTS)updateFloatingCaption();
                     if(mode==RSVP){stop();scrollWordAccumulator=0;}
-                    if(mode==CURSOR&&cursorFollows()&&playing)stop();
+                    // Manual browsing suspends visual following, never the active cursor clock.
                 }
                 if(state==RecyclerView.SCROLL_STATE_IDLE){
                     userScrolling=false;
@@ -864,10 +877,6 @@ public class ReaderActivity extends NavigationActivity {
                     if(contentsAction!=null)contentsAction.setVisibility(dy<0?View.VISIBLE:View.INVISIBLE);
                     if(toolbarWpm!=null)toolbarWpm.setVisibility(dy<0&&mode!=NORMAL?View.VISIBLE:View.INVISIBLE);
 
-                }
-                if(userScrolling&&mode==CURSOR&&cursorFollows()&&playing&&!isActiveWordVisible()){
-                    // Do not move the viewport; the reader must press Play explicitly.
-                    stop();
                 }
                 // A dragged/flung viewport can lose the sentence after the finger is lifted.
                 // Check every scroll movement, not only the initial DRAGGING event.
@@ -937,15 +946,25 @@ public class ReaderActivity extends NavigationActivity {
         // Initial restore is not a TTS animation: never show the cover while a
         // distant saved sentence is being restored, and never require Play.
         final long initialEpoch=viewportNavigationEpoch;
-        if(viewportWord>=0){if(viewPages&&viewportWord==0)textList.post(()->{followSuspended=true;layoutManager.scrollToPositionWithOffset(0,0);updateProgress();});else textList.post(()->browseToWord(viewportWord));}
-        else if(index<=0)textList.post(()->layoutManager.scrollToPositionWithOffset(0,0));
-        else {
-            textList.setAlpha(0f);
-            restoringScroll=true;
-            {if(ReaderDiagnosticLog.enabled()) ReaderDiagnosticLog.event("READER_STARTUP","RESTORE_POSITION index="+index+" viewport=-1");}
-            {if(ReaderDiagnosticLog.enabled()) ReaderDiagnosticLog.event("READER_STARTUP","RESTORE_SOURCE saved_reading_cursor");}
-            textList.post(()->positionReaderAtWord(index,initialEpoch,0,true,false));
+        final ReaderPageList initialList=textList;
+        initialPositionPending=true;initialPositionDeadline=SystemClock.uptimeMillis()+900;
+        restoringScroll=true;
+        final long startup=positionController.begin(initialEpoch,SystemClock.uptimeMillis(),1400);
+        initialList.post(()->finishInitialPosition(initialList,initialEpoch,startup));
+    }
+    private void finishInitialPosition(ReaderPageList list,long epoch,long token){
+        if(list!=textList||epoch!=viewportNavigationEpoch||!positionController.owns(epoch,token)||isFinishing()||isDestroyed())return;
+        ReaderBookImages.Result ready=bookSession==null?null:imageGallery.ready(Uri.parse(docUri),bookSession.revision);
+        if(coverLoadFinished&&ready!=null&&ready!=inlineImages&&!list.isComputingLayout())applyBookImages(docUri,bookSession.revision,ready);
+        if(SystemClock.uptimeMillis()<initialPositionDeadline&&(!coverLoadFinished||coverFallbackPending||imageGallery.count()==-1||(ready!=null&&ready!=inlineImages))){
+            list.postDelayed(()->finishInitialPosition(list,epoch,token),24);return;
         }
+        initialPositionPending=false;
+        int target=viewportWord>=0?viewportWord:index;
+        if(target<=0){layoutManager.scrollToPositionWithOffset(0,0);
+            list.postOnAnimation(()->finishPosition(epoch,token));return;}
+        int anchor=viewportWord>=0?readerTop():Integer.MIN_VALUE;
+        alignPosition(target,epoch,token,0,anchor,false,viewPages||viewportWord>=0);
     }
     private int wordAt(ChunkAdapter.Holder holder,float x,float y){
         int row=holder.getBindingAdapterPosition()-1;
@@ -960,6 +979,7 @@ public class ReaderActivity extends NavigationActivity {
         int at=map.clamp(word);
         applySelectionChars(map.starts[at],map.ends[at]);focusedNoteId=0;
         if(textList!=null)textList.stopScroll();viewportNavigationEpoch++;
+        initialPositionPending=false;positionController.cancel();restoringScroll=false;
         if(ttsScrollController!=null)ttsScrollController.cancel("SELECTION");
         if(mode==CURSOR&&playing)stop();
         updateVisibleAnnotations();
@@ -1197,8 +1217,9 @@ public class ReaderActivity extends NavigationActivity {
                 coverFallbackPending=false;
                 if(fingerprint.isEmpty()){target.setVisibility(View.GONE);headerCoverPlacement=null;indexBookImages();if(chunkAdapter!=null)chunkAdapter.notifyDataSetChanged();return;}
                 bookCoverFingerprint=fingerprint;
-                headerCoverPlacement=source.resolveInitialCover(this,uri,revision,fingerprint);indexBookImages();
-                if(chunkAdapter!=null)chunkAdapter.notifyDataSetChanged();
+                ReaderBookImages.Placement before=headerCoverPlacement;
+                headerCoverPlacement=source.resolveInitialCover(this,uri,revision,fingerprint);
+                if(before!=headerCoverPlacement){indexBookImages();if(chunkAdapter!=null)chunkAdapter.notifyDataSetChanged();}
             });
         }
     }
@@ -1216,41 +1237,34 @@ public class ReaderActivity extends NavigationActivity {
         }
         if(textList==null||layoutManager==null||chunkAdapter==null){inlineImages=result;syncBookHeaderCover();chunks=translationChunks(bookSession,inlineItems,translationCards,result);indexTranslationCards();return;}
         if(textList.getAdapter()!=chunkAdapter)return;
+        if(initialPositionPending&&positionController.blocksDraw(viewportNavigationEpoch,SystemClock.uptimeMillis())&&!textList.isComputingLayout()){
+            inlineImages=result;syncBookHeaderCover();chunks=translationChunks(bookSession,inlineItems,translationCards,result);indexTranslationCards();lastHighlightedChunk=-1;chunkAdapter.notifyDataSetChanged();return;
+        }
         if(textList.isComputingLayout()||textList.touchActive()||userScrolling||selectionDragging||selectionFrom>=0||restoringScroll){
             handler.postDelayed(()->applyBookImages(uri,revision,result),250);return;
         }
         int row=layoutManager.findFirstVisibleItemPosition();View first=row<0?null:layoutManager.findViewByPosition(row);
         int top=first==null?textList.getPaddingTop():first.getTop();
-        boolean follow=(mode==TTS||mode==CURSOR)&&playing&&!followSuspended;
-        int word=follow?map.clamp(index):visiblePageWord();if(word<0)word=map.clamp(viewportWord>=0?viewportWord:index);
-        int anchorY=readerTop();
-        if(row>0&&!follow){RecyclerView.ViewHolder raw=textList.findViewHolderForAdapterPosition(row);if(raw instanceof ChunkAdapter.Holder){ChunkAdapter.Holder holder=(ChunkAdapter.Holder)raw;
-            TextView value=holder.value;if(value!=null&&value.getLayout()!=null){int line=value.getLayout().getLineForOffset(Math.max(0,Math.min(value.length(),map.starts[map.clamp(word)]-chunks.get(row-1).startChar)));
-                anchorY=holder.itemView.getTop()+holder.inlineFrame.getTop()+value.getTop()+value.getTotalPaddingTop()+value.getLayout().getLineTop(line)+ReaderInlineFrame.shift(value,line);}}}
+        int word=visiblePageWord();if(word<0)word=map.clamp(viewportWord>=0?viewportWord:index);
+        int[] visibleLine=wordLineBounds(word);
+        int anchorY=visibleLine==null?readerTop():visibleLine[0];
         textList.resetPages();if(ttsScrollController!=null)ttsScrollController.cancel("INLINE_IMAGES");
-        final long epoch=++viewportNavigationEpoch;tocPreviewGeneration++;
+        final long epoch=++viewportNavigationEpoch;
         inlineImages=result;syncBookHeaderCover();chunks=translationChunks(bookSession,inlineItems,translationCards,result);indexTranslationCards();lastHighlightedChunk=-1;chunkAdapter.notifyDataSetChanged();
-        if(row<=0&&word==0&&!follow){layoutManager.scrollToPositionWithOffset(0,readerOffset(top));}
-        else if(row>0&&word==0&&!follow){layoutManager.scrollToPositionWithOffset(1,readerOffset(top));}
+        if(row==0){
+            long token=positionController.begin(epoch,SystemClock.uptimeMillis(),500);restoringScroll=true;
+            layoutManager.scrollToPositionWithOffset(0,readerOffset(top));
+            final ReaderPageList list=textList;
+            list.postOnAnimation(()->{if(list==textList)finishPosition(epoch,token);});
+        }
         else if(textList.getVisibility()==View.VISIBLE){
             final int target=word,screenY=anchorY;restoringScroll=true;
+            // Old holders still contain the previous chunk index until the next layout.
+            long token=positionController.begin(epoch,SystemClock.uptimeMillis(),500);
             layoutManager.scrollToPositionWithOffset(chunks.chunkForWord(target)+1,readerOffset(screenY));
-            textList.postOnAnimation(()->restoreIllustrationPosition(target,screenY,epoch,0));
+            textList.postOnAnimation(()->alignPosition(target,epoch,token,0,screenY,false,true));
         }
         if(ReaderDiagnosticLog.enabled())ReaderDiagnosticLog.event("IMAGES","inline="+result.placements.size()+" gallery="+result.images.size());
-    }
-    private void restoreIllustrationPosition(int word,int y,long epoch,int attempt){
-        if(epoch!=viewportNavigationEpoch||isDestroyed()||isFinishing()||textList==null||textList.getAdapter()!=chunkAdapter||userScrolling)return;
-        if(attempt>=16){restoringScroll=false;return;}
-        int chunk=chunks.chunkForWord(map.clamp(word)),row=chunk+1;RecyclerView.ViewHolder raw=textList.findViewHolderForAdapterPosition(row);
-        if(raw instanceof ChunkAdapter.Holder){ChunkAdapter.Holder holder=(ChunkAdapter.Holder)raw;TextView value=holder.value;
-            if(value!=null&&value.getLayout()!=null){android.text.Layout lines=value.getLayout();int line=lines.getLineForOffset(Math.max(0,Math.min(value.length(),map.starts[map.clamp(word)]-chunks.get(chunk).startChar)));
-                int offset=holder.inlineFrame.getTop()+value.getTop()+value.getTotalPaddingTop()+lines.getLineTop(line)+ReaderInlineFrame.shift(value,line);
-                if(Math.abs(holder.itemView.getTop()+offset-y)<=dp(2)){restoringScroll=false;return;}
-                layoutManager.scrollToPositionWithOffset(row,readerOffset(y-offset));
-            }else layoutManager.scrollToPositionWithOffset(row,readerOffset(y));
-        }else layoutManager.scrollToPositionWithOffset(row,readerOffset(y));
-        textList.postOnAnimation(()->restoreIllustrationPosition(word,y,epoch,attempt+1));
     }
     private void addIllustrations(LinearLayout container,List<ReaderBookImages.Image> pictures){
         if(pictures==null)return;for(ReaderBookImages.Image image:pictures){ReaderInlineImageView view=new ReaderInlineImageView(this,image,illustrationLoader,()->textList==null?getResources().getDisplayMetrics().heightPixels:textList.illustrationHeight(),()->imageGallery.openImage(image));
@@ -1279,7 +1293,7 @@ public class ReaderActivity extends NavigationActivity {
     private void updateInline(InlineTranslationStore.Item item){InlineTranslationStore.save(this,inlineKey,inlineItems);if(chunks!=null&&chunkAdapter!=null&&liveTranslation==null){int row=chunks.chunkForCharacter(InlineLineGeometry.anchor(item.to,body.length()))+1;preserveInlineViewport(row);chunkAdapter.notifyItemChanged(row);}}
     /** Keep a visible source line at the same screen Y when a preceding card changes. */
     private void preserveInlineViewport(int changedRow){
-        if(textList==null||layoutManager==null||textList.getAdapter()!=chunkAdapter||userScrolling||selectionDragging||playing||mode==TTS||layoutManager.findFirstVisibleItemPosition()!=changedRow)return;
+        if(textList==null||layoutManager==null||textList.getAdapter()!=chunkAdapter||restoringScroll||userScrolling||selectionDragging||playing||mode==TTS||layoutManager.findFirstVisibleItemPosition()!=changedRow)return;
         RecyclerView.ViewHolder raw=textList.findViewHolderForAdapterPosition(changedRow);if(!(raw instanceof ChunkAdapter.Holder))return;
         TextView value=((ChunkAdapter.Holder)raw).value;if(value==null||value.getLayout()==null)return;
         android.text.Layout old=value.getLayout();android.graphics.Rect rect=new android.graphics.Rect(0,0,value.getWidth(),value.getHeight());textList.offsetDescendantRectToMyCoords(value,rect);
@@ -1287,7 +1301,7 @@ public class ReaderActivity extends NavigationActivity {
         int offset=old.getLineStart(line),y=rect.top+value.getTotalPaddingTop()+old.getLineBaseline(line)+ReaderInlineFrame.shift(value,line);final long epoch=viewportNavigationEpoch;final RecyclerView view=textList;
         view.getViewTreeObserver().addOnPreDrawListener(new ViewTreeObserver.OnPreDrawListener(){public boolean onPreDraw(){
             if(view.getViewTreeObserver().isAlive())view.getViewTreeObserver().removeOnPreDrawListener(this);
-            if(view!=textList||epoch!=viewportNavigationEpoch||userScrolling||view.getAdapter()!=chunkAdapter)return true;
+            if(view!=textList||epoch!=viewportNavigationEpoch||restoringScroll||userScrolling||view.getAdapter()!=chunkAdapter)return true;
             RecyclerView.ViewHolder now=view.findViewHolderForAdapterPosition(changedRow);if(!(now instanceof ChunkAdapter.Holder))return true;
             TextView next=((ChunkAdapter.Holder)now).value;if(next==null||next.getLayout()==null)return true;
             android.graphics.Rect r=new android.graphics.Rect(0,0,next.getWidth(),next.getHeight());view.offsetDescendantRectToMyCoords(next,r);
@@ -1654,7 +1668,9 @@ public class ReaderActivity extends NavigationActivity {
             if(ttsScrollController!=null)ttsScrollController.cancel("WORD_SELECTED");
             if(playing&&!waitingForStart){handler.removeCallbacks(ticker);scheduleReadingTick(true);}
         }
-        refreshHighlight(old);updateProgress();saveLight(true);
+        refreshHighlight(old);updateProgress();
+        if(viewPages&&!isActiveWordVisible())positionReaderAtWord(index,viewportNavigationEpoch,0,false,false);
+        saveLight(true);
         return true;
     }
     private class ChunkAdapter extends RecyclerView.Adapter<ChunkAdapter.Holder> {
@@ -1910,7 +1926,7 @@ public class ReaderActivity extends NavigationActivity {
         boolean keepFollow=!followSuspended;
         if(textList!=null){textList.stopScroll();textList.resetPages();}
         if(ttsScrollController!=null)ttsScrollController.cancel("VIEW_MODE_CHANGE");
-        tocPreviewGeneration++;final long epoch=++viewportNavigationEpoch;restoringScroll=false;resumeTtsFollowEpoch=-1L;
+        final long epoch=++viewportNavigationEpoch;restoringScroll=false;resumeTtsFollowEpoch=-1L;
         preferredPages=pages;viewPages=pages;prefs.edit().putBoolean(ReaderPageMath.MODE,pages).apply();updateReaderViewIcon();updateCursorScrollAction();
         setScrollControlsHidden(false);
         if(textList==null)return;
@@ -1926,14 +1942,16 @@ public class ReaderActivity extends NavigationActivity {
         // While audio is following, keep the current spoken word on screen, without seeking.
         int target=keepFollow&&(mode==TTS||mode==CURSOR)&&textList.getVisibility()==View.VISIBLE?index:visible;
         if(row==0&&target==0){layoutManager.scrollToPositionWithOffset(0,0);textList.setAlpha(1f);return;}
-        if(textList.getVisibility()==View.VISIBLE){restoringScroll=true;textList.postOnAnimation(()->positionReaderAtWord(target,epoch,0,false,false));}
+        if(textList.getVisibility()==View.VISIBLE){restoringScroll=true;long token=positionController.begin(epoch,SystemClock.uptimeMillis(),500);
+            textList.postOnAnimation(()->alignPosition(target,epoch,token,0,Integer.MIN_VALUE,false,viewPages));}
     }
     private void beginPageBrowse(){
         if(liveTranslation!=null)return;
-        viewportNavigationEpoch++;tocPreviewGeneration++;resumeTtsFollowEpoch=-1L;restoringScroll=false;
+        viewportNavigationEpoch++;resumeTtsFollowEpoch=-1L;restoringScroll=false;
+        initialPositionPending=false;positionController.cancel();
         if(ttsScrollController!=null)ttsScrollController.cancel("MANUAL_PAGE");
         chteicoTouch();followSuspended=true;userScrolling=false;manualViewportMovement=false;
-        if(mode==RSVP||(mode==CURSOR&&cursorFollows()&&playing))stop();
+        if(mode==RSVP)stop();
     }
     private void finishPageBrowse(boolean moved){
         if(liveTranslation!=null){liveTranslation.persistPosition();liveChrome(liveTranslation);return;}
@@ -2079,23 +2097,25 @@ public class ReaderActivity extends NavigationActivity {
         setFullscreenPanels(!target,false);
         if(row>=0&&layoutManager!=null){
             if(ttsScrollController!=null)ttsScrollController.cancel("FULLSCREEN_REFLOW");
-            tocPreviewGeneration++;final long epoch=++viewportNavigationEpoch;
+            final long epoch=++viewportNavigationEpoch;
             layoutManager.scrollToPositionWithOffset(row,relative);
             if(anchor>=0){
                 // A vertical-only reflow keeps the exact row offset, including a partially
                 // visible cover, paragraph or inline translation. If the safe width changes
                 // (e.g. side navigation in landscape), restore the actual text word instead.
                 final int word=anchor;final ReaderPageList list=textList;restoringScroll=true;
+                final long token=positionController.begin(epoch,SystemClock.uptimeMillis(),500);
                 final ViewTreeObserver observer=list.getViewTreeObserver();
                 observer.addOnPreDrawListener(new ViewTreeObserver.OnPreDrawListener(){
                     @Override public boolean onPreDraw(){
                         ViewTreeObserver current=list.getViewTreeObserver();
                         if(current.isAlive())current.removeOnPreDrawListener(this);
-                        if(list!=textList||epoch!=viewportNavigationEpoch||isDestroyed()||isFinishing())return true;
-                        if(list.getWidth()!=oldWidth||mode==CURSOR&&playing&&!followSuspended)
-                            positionReaderAtWord(mode==CURSOR&&playing&&!followSuspended?index:word,epoch,0,false,false);
-                        else restoringScroll=false;
-                        return true;
+                        if(list!=textList||epoch!=viewportNavigationEpoch||!positionController.owns(epoch,token)||isDestroyed()||isFinishing())return true;
+                        if(list.getWidth()!=oldWidth||mode==CURSOR&&playing&&!followSuspended){
+                            alignPosition(mode==CURSOR&&playing&&!followSuspended?index:word,epoch,token,0,Integer.MIN_VALUE,false,viewPages);
+                            return !positionController.blocksDraw(epoch,SystemClock.uptimeMillis());
+                        }
+                        finishPosition(epoch,token);return true;
                     }
                 });
             }
@@ -2247,7 +2267,7 @@ public class ReaderActivity extends NavigationActivity {
         if(ttsFloatingCaption!=null)ttsFloatingCaption.setVisibility(View.GONE);
         if(textList==null||textList.getVisibility()!=View.VISIBLE)return;
         textList.stopScroll();if(ttsScrollController!=null)ttsScrollController.cancel("LONG_PRESS_RETURN");
-        if(isActiveWordVisible())return;
+        if(!textList.isLayoutRequested()&&isActiveWordVisible())return;
         restoringScroll=true;positionReaderAtWord(index,viewportNavigationEpoch,0,false,false);
     }
     private void togglePlayback(){
@@ -2405,57 +2425,70 @@ public class ReaderActivity extends NavigationActivity {
             +ReaderInlineFrame.lineCenter(value,lines,line)-value.getScrollY();
         return new ReaderTtsScrollController.WordLocation(position,center,true);
     }
-    private boolean isActiveWordVisible(){
-        ReaderTtsScrollController.WordLocation location=ttsWordLocation(index);
-        if(location==null||!location.hasPosition||textList==null)return false;
-        return viewPages?location.centerY>=textList.getPaddingTop()&&location.centerY<textList.pageBottom():location.centerY>dp(85)&&location.centerY<textList.getHeight()-dp(90);
-    }
-    /** Position directly at the real line within a chunk, not at the chunk's top.
-     * Called by initial restore and distant explicit return, never by WordBoundary.
-     * Re-tries until the row has a measured TextLayout, and ignores stale tasks.
-     */
-    private void positionReaderAtWord(int word,long epoch,int attempt,boolean reveal,boolean smoothFinish){
-        if(liveTranslation!=null||translationOpening||epoch!=viewportNavigationEpoch)return; // Do not reveal the newer RecyclerView.
-        if(readerWasPaused&&(mode==TTS||mode==CURSOR)&&!reveal)return; // No background speech-follow positioning.
-        if(textList==null||layoutManager==null||chunks==null||words.length==0||isFinishing()){
-            if(reveal&&textList!=null){textList.setAlpha(1f);restoringScroll=false;}
-            return;
-        }
-        if(textList.getHeight()<dp(120)){
-            if(attempt<28){textList.postOnAnimation(()->positionReaderAtWord(word,epoch,attempt+1,reveal,smoothFinish));}
-            else {textList.setAlpha(1f);restoringScroll=false;{if(ReaderDiagnosticLog.enabled()) ReaderDiagnosticLog.event("READER_STARTUP","RESTORE_FAILED reason=NO_VIEWPORT");}}
-            return;
-        }
-        int clamped=map.clamp(word),chunk=chunks.chunkForWord(clamped),row=chunk+1;
-        int anchor=viewPages?textList.getPaddingTop():dp(88)+Math.max(1,textList.getHeight()-dp(184))/2;
-        RecyclerView.ViewHolder found=textList.findViewHolderForAdapterPosition(row);
-        if(!(found instanceof ChunkAdapter.Holder)||((ChunkAdapter.Holder)found).value.getLayout()==null){
-            layoutManager.scrollToPositionWithOffset(row,readerOffset(anchor));
-            if(attempt==0||attempt==6||attempt==16)
-                {if(ReaderDiagnosticLog.enabled()) ReaderDiagnosticLog.event("READER_STARTUP","RESTORE_RETRY reason=ROW_NOT_MEASURED attempt="+attempt);}
-            if(attempt<28)textList.postOnAnimation(()->positionReaderAtWord(word,epoch,attempt+1,reveal,smoothFinish));
-            else {textList.setAlpha(1f);restoringScroll=false;{if(ReaderDiagnosticLog.enabled()) ReaderDiagnosticLog.event("READER_STARTUP","RESTORE_FAILED reason=NO_ROW");}}
-            return;
-        }
-        TextView value=((ChunkAdapter.Holder)found).value;
+    private int[] wordLineBounds(int word){
+        if(textList==null||layoutManager==null||chunks==null||words.length==0)return null;
+        int target=map.clamp(word),chunk=chunks.chunkForWord(target);
+        RecyclerView.ViewHolder raw=textList.findViewHolderForAdapterPosition(chunk+1);
+        if(!(raw instanceof ChunkAdapter.Holder))return null;
+        ChunkAdapter.Holder h=(ChunkAdapter.Holder)raw;TextView value=h.value;
+        if(value==null||value.getLayout()==null||value.getWidth()==0||h.boundChunk!=chunk)return null;
         android.text.Layout lines=value.getLayout();
-        int charOffset=Math.max(0,Math.min(Math.max(0,value.length()-1),map.starts[clamped]-chunks.get(chunk).startChar));
-        int line=lines.getLineForOffset(charOffset);
-        int innerCenter=((ChunkAdapter.Holder)found).inlineFrame.getTop()+value.getTop()+value.getTotalPaddingTop()+(viewPages?lines.getLineTop(line)+ReaderInlineFrame.shift(value,line):ReaderInlineFrame.lineCenter(value,lines,line));
-        int actual=((ChunkAdapter.Holder)found).itemView.getTop()+innerCenter;
-        int remaining=actual-anchor;
-        if(Math.abs(remaining)>dp(7)&&attempt<28&&(!viewPages||attempt==0||textList.canScrollVertically(remaining>0?1:-1))){
-            // Exact adapter offset includes the line's distance from the start of its chunk.
-            layoutManager.scrollToPositionWithOffset(row,readerOffset(anchor-innerCenter));
-            textList.postOnAnimation(()->positionReaderAtWord(word,epoch,attempt+1,reveal,smoothFinish));
-            return;
+        int offset=Math.max(0,Math.min(Math.max(0,value.length()-1),map.starts[target]-chunks.get(chunk).startChar));
+        int line=lines.getLineForOffset(offset);
+        android.graphics.Rect bounds=new android.graphics.Rect(0,0,value.getWidth(),value.getHeight());
+        textList.offsetDescendantRectToMyCoords(value,bounds);
+        int base=bounds.top+value.getTotalPaddingTop()+ReaderInlineFrame.shift(value,line)-value.getScrollY();
+        return new int[]{base+lines.getLineTop(line),base+lines.getLineBottom(line)};
+    }
+    private boolean isActiveWordVisible(){
+        if(textList==null)return false;
+        int[] line=wordLineBounds(index);
+        return line!=null&&ReaderPositionController.fullyVisible(line[0],line[1],viewPages?textList.getPaddingTop():dp(85),viewPages?textList.pageBottom():textList.getHeight()-dp(90));
+    }
+    private int defaultPositionAnchor(){return viewPages?textList.getPaddingTop():dp(88)+Math.max(1,textList.getHeight()-dp(184))/2;}
+    private void finishPosition(long epoch,long token){
+        if(epoch!=viewportNavigationEpoch||!positionController.finish(epoch,token))return;
+        restoringScroll=false;initialPositionPending=false;
+        if(textList!=null){textList.setAlpha(1f);textList.invalidate();}
+        updateFloatingCaption();
+    }
+    /** Shared bounded position transaction. Only the current request may commit or reveal. */
+    private void positionReaderAtWord(int word,long epoch,int attempt,boolean reveal,boolean smoothFinish){
+        if(epoch!=viewportNavigationEpoch||textList==null||layoutManager==null||chunks==null||words.length==0||liveTranslation!=null||translationOpening||isFinishing())return;
+        if(readerWasPaused&&(mode==TTS||mode==CURSOR)&&!reveal)return;
+        initialPositionPending=false;restoringScroll=true;
+        long token=positionController.begin(epoch,SystemClock.uptimeMillis(),500);
+        alignPosition(word,epoch,token,0,Integer.MIN_VALUE,false,viewPages);
+    }
+    private void alignPosition(int word,long epoch,long token,int attempt,int anchor,boolean leadingIllustration,boolean lineTop){
+        if(epoch!=viewportNavigationEpoch||!positionController.owns(epoch,token)||textList==null||layoutManager==null||chunks==null||isFinishing()||isDestroyed()||liveTranslation!=null||translationOpening)return;
+        if(userScrolling||attempt>=12||!positionController.blocksDraw(epoch,SystemClock.uptimeMillis())){
+            if(ReaderDiagnosticLog.enabled())ReaderDiagnosticLog.event("NAVIGATION","POSITION_LIMIT word="+word+" attempts="+attempt);
+            finishPosition(epoch,token);return;
         }
-        textList.setAlpha(1f);restoringScroll=false;
-        {if(ReaderDiagnosticLog.enabled()) ReaderDiagnosticLog.event("READER_STARTUP","RESTORE_APPLIED word="+clamped+
-            " row="+row+" remaining_px="+remaining+" attempts="+attempt);}
-        if(reveal){if(ReaderDiagnosticLog.enabled()) ReaderDiagnosticLog.event("READER_STARTUP","RESTORE_COMPLETED word="+clamped);}
-        if(smoothFinish&&mode!=CURSOR&&!viewPages&&Math.abs(remaining)>dp(2)&&Math.abs(remaining)<dp(120))
-            textList.smoothScrollBy(0,remaining);
+        final ReaderPageList list=textList;
+        int target=map.clamp(word),chunk=chunks.chunkForWord(target),row=chunk+1;
+        if(list.getHeight()>list.getPaddingTop()+list.getPaddingBottom()&&!list.isComputingLayout()){
+            final int destination=anchor==Integer.MIN_VALUE?defaultPositionAnchor():anchor;
+            RecyclerView.ViewHolder raw=list.findViewHolderForAdapterPosition(row);
+            int[] line=wordLineBounds(target);
+            if(raw instanceof ChunkAdapter.Holder&&line!=null&&!list.isLayoutRequested()){
+                int actual=lineTop||leadingIllustration?line[0]:(line[0]+line[1])/2;
+                if(leadingIllustration&&target==chunks.get(chunk).startWord&&imagesBeforeChunk.containsKey(chunk))actual=raw.itemView.getTop();
+                int remaining=actual-destination;
+                boolean visible=!viewPages||ReaderPositionController.fullyVisible(line[0],line[1],list.getPaddingTop(),list.pageBottom());
+                // A page must not clip the requested line merely because its centre is visible.
+                boolean aligned=viewPages&&lineTop&&!leadingIllustration&&anchor==Integer.MIN_VALUE?remaining==0:Math.abs(remaining)<=dp(2);
+                if(aligned||(!list.canScrollVertically(remaining>0?1:-1)&&attempt>0&&(!viewPages||visible||leadingIllustration))){
+                    finishPosition(epoch,token);
+                    if(ReaderDiagnosticLog.enabled())ReaderDiagnosticLog.event("NAVIGATION","POSITION_COMMITTED word="+target+" remaining_px="+remaining+" attempts="+attempt);
+                    return;
+                }
+                int innerCenter=actual-raw.itemView.getTop();
+                layoutManager.scrollToPositionWithOffset(row,readerOffset(destination-innerCenter));
+            }else if(!list.isLayoutRequested()||attempt==0)layoutManager.scrollToPositionWithOffset(row,readerOffset(destination));
+        }
+        list.postOnAnimation(()->{if(list==textList)alignPosition(word,epoch,token,attempt+1,anchor,leadingIllustration,lineTop);});
     }
     /** Shared frame controller for live TTS and cursor; ordinary/RSVP explicit navigation is direct. */
     private void ensureWordVisible(boolean explicitReturn){
@@ -2464,6 +2497,7 @@ public class ReaderActivity extends NavigationActivity {
         if(!explicitReturn&&followSuspended)return;
         if(mode==TTS||mode==CURSOR){
             if(readerWasPaused||(!explicitReturn&&mode==CURSOR&&!cursorFollows()))return;
+            if(restoringScroll)return;
             if(viewPages){followReaderPage(explicitReturn);return;}
             if(ttsScrollController!=null)ttsScrollController.follow(index,explicitReturn);
             return;
@@ -2518,7 +2552,8 @@ public class ReaderActivity extends NavigationActivity {
     }
     private void abandonViewportPreview(){
         if(textList!=null)textList.resetPages();
-        tocPreviewGeneration++;viewportNavigationEpoch++;
+        viewportNavigationEpoch++;
+        initialPositionPending=false;positionController.cancel();
         resumeTtsFollowEpoch=-1L;
         restoringScroll=false;
         viewportWord=-1;followSuspended=false;userScrolling=false;manualViewportMovement=false;
@@ -2526,28 +2561,11 @@ public class ReaderActivity extends NavigationActivity {
     }
     private void returnToActiveWord(){
         if(liveTranslation!=null||translationOpening)return;
-        abandonViewportPreview(); // Explicit Play or caption tap returns to the live cursor.
+        abandonViewportPreview();
         if(ttsFloatingCaption!=null)ttsFloatingCaption.setVisibility(View.GONE);
-        final long epoch=viewportNavigationEpoch;
-        if(textList!=null){
-            // Explicit return also ends any RecyclerView fling; a fling is not
-            // allowed to race the new word-follow animation.
-            textList.stopScroll();
-            if(ttsScrollController!=null)ttsScrollController.cancel("EXPLICIT_RETURN");
-            textList.post(()->{
-                if(epoch==viewportNavigationEpoch&&!followSuspended&&selectionFrom<0
-                        &&(mode!=TTS||!readerWasPaused)){
-                    ReaderTtsScrollController.WordLocation loc=ttsWordLocation(index);
-                    if(viewPages){followReaderPage(true);return;}
-                    if(mode==TTS&&(loc==null||!loc.hasPosition||
-                        ReaderTtsScrollPolicy.needsFastReturn(loc.centerY-textList.getHeight()/2,textList.getHeight()))){
-                        {if(ReaderDiagnosticLog.enabled()) ReaderDiagnosticLog.event("TTS_SCROLL","RETURN_FAST_POSITION word="+index+
-                            " epoch="+epoch);}
-                        positionReaderAtWord(index,epoch,0,false,true);
-                    }else ensureWordVisible(true);
-                }
-            });
-        }
+        if(textList==null||textList.getVisibility()!=View.VISIBLE||selectionFrom>=0||readerWasPaused)return;
+        textList.stopScroll();if(ttsScrollController!=null)ttsScrollController.cancel("EXPLICIT_RETURN");
+        if(textList.isLayoutRequested()||!isActiveWordVisible())positionReaderAtWord(index,viewportNavigationEpoch,0,false,false);
     }
     private void openEdgeDictionary(){
         Intent intent=new Intent(this,EdgeDictionaryActivity.class);
@@ -2596,9 +2614,12 @@ public class ReaderActivity extends NavigationActivity {
                     int at=holder.getBindingAdapterPosition();
                     if(at<0||at>=offsets.size())return;
                     int position=offsets.get(at),previous=index;
-                    index=map.atCharacter(position);selectedWordActive=true;
-                    abandonViewportPreview();refreshHighlight(previous);
-                    updateProgress();ensureWordVisible(true);saveLight(true);dialogRef[0].dismiss();
+                    int target=map.atCharacter(position);
+                    if(mode==CURSOR&&playing||mode==TTS&&ttsCurrentlyPlaying())browseToWord(target);
+                    else {index=target;selectedWordActive=true;
+                        abandonViewportPreview();refreshHighlight(previous);
+                        updateProgress();ensureWordVisible(true);saveLight(true);}
+                    dialogRef[0].dismiss();
                 });
             }
             @Override public int getItemCount(){return contexts.size();}
@@ -2669,15 +2690,14 @@ public class ReaderActivity extends NavigationActivity {
      * the spoken word/index, Edge anchor, audio state and highlights intact.
      * The floating caption follows the speech while the viewport stays here.
      */
-    private void browseToWord(int word){
+    private void browseToWord(int word){browseToWord(word,false);}
+    private void browseToWord(int word,boolean chapter){
         if(liveTranslation!=null||translationOpening)return;
         if(textList==null||layoutManager==null||chunks==null||words.length==0)return;
         // RSVP hides the text viewport during playback: show it for TOC browsing,
         // but NEVER change the saved playing word until an explicit tap.
         if(mode==RSVP&&playing){Toast.makeText(this,"Сначала поставьте скорочтение на паузу",Toast.LENGTH_SHORT).show();return;}
-        if(mode==CURSOR&&cursorFollows()&&playing)stop();
         int target=map.clamp(word),chunk=chunks.chunkForWord(target);
-        final long generation=++tocPreviewGeneration;
         if(textList!=null)textList.resetPages();
         viewportNavigationEpoch++;
         if(ttsScrollController!=null)ttsScrollController.cancel("TOC_BROWSE");
@@ -2687,42 +2707,10 @@ public class ReaderActivity extends NavigationActivity {
         if(viewPages&&mode==NORMAL)updateProgress();
         {if(ReaderDiagnosticLog.enabled()) ReaderDiagnosticLog.event("NAVIGATION","TOC_VIEW_ONLY target="+target+
             " playing="+index+" chapter="+chapterForWord(target));}
-        layoutManager.scrollToPositionWithOffset(chunk+1,readerOffset(readerTop()));
-        // RecyclerView may not have laid out the destination when a first post()
-        // executes. Retry across actual frames, without seeking the audio clock.
-        textList.postOnAnimation(()->alignTocPreview(target,chunk,generation,0));
-    }
-    private void alignTocPreview(int target,int chunk,long generation,int attempt){
-        if(textList==null||layoutManager==null||chunks==null
-            ||generation!=tocPreviewGeneration||!followSuspended){restoringScroll=false;return;}
-        RecyclerView.ViewHolder holder=textList.findViewHolderForAdapterPosition(chunk+1);
-        if(!(holder instanceof ChunkAdapter.Holder)||
-                ((ChunkAdapter.Holder)holder).value.getLayout()==null){
-            if(attempt<12){
-                layoutManager.scrollToPositionWithOffset(chunk+1,readerOffset(readerTop()));
-                textList.postOnAnimation(()->alignTocPreview(target,chunk,generation,attempt+1));
-            }else{restoringScroll=false;updateFloatingCaption();
-                {if(ReaderDiagnosticLog.enabled()) ReaderDiagnosticLog.event("NAVIGATION","TOC_LAYOUT_TIMEOUT word="+target);}}
-            return;
-        }
-        TextView value=((ChunkAdapter.Holder)holder).value;
-        android.text.Layout lines=value.getLayout();
-        int offset=Math.max(0,Math.min(value.length(),map.starts[target]-chunks.get(chunk).startChar));
-        int line=lines.getLineForOffset(offset);
-        int lineY=((ChunkAdapter.Holder)holder).inlineFrame.getTop()+value.getTop()+value.getTotalPaddingTop()+lines.getLineTop(line)+ReaderInlineFrame.shift(value,line);
-        if(target==chunks.get(chunk).startWord&&imagesBeforeChunk.containsKey(chunk))lineY=0;
-        int top=holder.itemView.getTop()+lineY;
-        int delta=top-readerTop();
-        if(Math.abs(delta)>dp(2)){
-            // Offset inside the chunk is essential for chapters starting mid-block.
-            layoutManager.scrollToPositionWithOffset(chunk+1,readerOffset(readerTop()-lineY));
-            if(attempt<12){
-                textList.postOnAnimation(()->alignTocPreview(target,chunk,generation,attempt+1));return;
-            }
-        }
-        restoringScroll=false;
-        {if(ReaderDiagnosticLog.enabled()) ReaderDiagnosticLog.event("NAVIGATION","TOC_LANDED word="+target+" offset="+delta);}
-        updateFloatingCaption();
+        final long epoch=viewportNavigationEpoch;
+        final long token=positionController.begin(epoch,SystemClock.uptimeMillis(),500);
+        initialPositionPending=false;
+        alignPosition(target,epoch,token,0,readerTop(),chapter,true);
     }
     /** A genuine gesture can move the viewport but cannot seek the reading engine. */
     private int visiblePageWord(){
@@ -2753,7 +2741,7 @@ public class ReaderActivity extends NavigationActivity {
             if(word<0||word>=words.length)return;
             // TOC always browses the visible text. It never stops playback,
             // selects the first sentence, touches index, or saves a new reading cursor.
-            browseToWord(word);
+            browseToWord(word,true);
         });
     }
     private void setToolbarExpanded(boolean show){
@@ -3038,9 +3026,8 @@ public class ReaderActivity extends NavigationActivity {
                 actualChapters=parsedChapters==null?BookChapterIndex.empty():parsedChapters;
                 chapters=parsedChapters!=null&&parsedChapters.size()>0?parsedChapters:BookChapterIndex.empty();
                 bookSession=session;docUri=uri.toString();lastLoggedHighlight=-1;
-                // Index illustrations independently after the first frame; no text/cache migration.
-                final int imageSerial=loadSerial;
-                handler.postDelayed(()->{if(!isFinishing()&&!isDestroyed()&&imageSerial==bookLoadSerial)prepareBookImages(session);},350);
+                // Start geometry indexing before first reader layout; the startup gate is bounded.
+                handler.post(()->{if(!isFinishing()&&!isDestroyed()&&loadSerial==bookLoadSerial)prepareBookImages(session);});
                 bookmarkItems=preparedBookmarks;
                 prefs.edit().putString("book_title:"+docUri,title)
                     .putString("book_author:"+docUri,author)
@@ -3768,6 +3755,7 @@ public class ReaderActivity extends NavigationActivity {
             if(localStateReceiverRegistered){try{this.unregisterReceiver(localStateReceiver);}catch(Exception ignored){}localStateReceiverRegistered=false;}
             applySystemBars(fullscreenPagesActive);super.onPause();return;}
         readerWasPaused=true;
+        initialPositionPending=false;positionController.cancel();restoringScroll=false;
         resumeTtsFollowEpoch=-1L;
         flushChteicoWords();
         if(ttsScrollController!=null)ttsScrollController.cancel("ACTIVITY_PAUSED");

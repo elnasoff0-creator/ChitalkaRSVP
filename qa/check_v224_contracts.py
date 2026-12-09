@@ -3,7 +3,7 @@ import xml.etree.ElementTree as ET
 root=Path(__file__).resolve().parents[1]
 j=root/'app/src/main/java/ru/reader/rsvp'; read=lambda n:(j/(n+'.java')).read_text()
 r=read('ReaderActivity'); p=read('ReaderPageList'); s=read('SettingsActivity'); bars=read('SafeSystemBars'); menu=read('ReaderSheets')
-assert "versionCode 22800; versionName '1.11.228-beta'" in (root/'app/build.gradle').read_text()
+assert "versionCode 22900; versionName '1.11.229-beta'" in (root/'app/build.gradle').read_text()
 assert 'prefs.getBoolean(ReaderFullscreen.ENABLED,false)' in r and 'prefs.getBoolean(ReaderFullscreen.ENABLED,false)' in s
 assert 'prefs.edit().putBoolean(ReaderFullscreen.ENABLED,enabled).apply()' in s
 assert 'prefs.edit().putBoolean(ReaderFullscreen.ENABLED,preferredFullscreen).apply()' in r
@@ -14,7 +14,7 @@ assert 'fullscreen=enabled;stopScroll();resetPages();updateInsets();invalidate()
 sync=r.split('private void syncPageFullscreen(boolean preserveAnchor){',1)[1].split('private void setFullscreenPanels',1)[0]
 assert 'if(target==fullscreenPagesActive)return;' in sync and 'textList.configureFullscreen(target)' in sync and 'applySystemBars(target)' in sync
 assert 'visiblePageWord()' in sync and 'layoutManager.scrollToPositionWithOffset(row,relative)' in sync and 'list.getWidth()!=oldWidth' in sync
-assert 'positionReaderAtWord(' in sync and 'viewportNavigationEpoch' in sync and 'prefs.edit().putInt(ReaderPageMath.POSITION+docUri,anchor)' in sync
+assert 'alignPosition(' in sync and 'viewportNavigationEpoch' in sync and 'prefs.edit().putInt(ReaderPageMath.POSITION+docUri,anchor)' in sync
 assert 'index=' not in sync and '.seek(' not in sync
 chrome=r.split('private void setFullscreenPanels(boolean shown,boolean animated){',1)[1].split('private void applyFullscreenUi',1)[0]
 for forbidden in ['setPadding(', 'configureFullscreen(', 'setLayoutParams(', 'notifyDataSetChanged(', 'positionReaderAtWord(', 'applySystemBars(', 'resetPages(', 'scrollToPosition']:

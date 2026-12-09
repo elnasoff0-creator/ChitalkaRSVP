@@ -33,5 +33,5 @@ for method in ('private void updateModeUI(){','private void applyFullscreenUi(){
     assert 'applyScrollControlsVisibility();' in r.split(method,1)[1].split('\n    }',1)[0],method
 assert 'scrollControlsHidden=false;' in r.split('private void setMode(int next){',1)[1].split('\n    }',1)[0]
 assert 'setScrollControlsHidden(false);' in r.split('private void changeReaderView(boolean pages){',1)[1].split('\n    }',1)[0]
-assert 'versionCode 22800; versionName \'1.11.228-beta\'' in (root/'app/build.gradle').read_text()
+assert 'versionCode 22900; versionName \'1.11.229-beta\'' in (root/'app/build.gradle').read_text()
 print('PASS: independent switches and preference reload, rightmost timer, centered play, 1361 widths, scroll/mode/translation wiring and no unconditional visibility reset (source contracts)')
