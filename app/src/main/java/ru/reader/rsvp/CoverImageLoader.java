@@ -112,8 +112,10 @@ final class CoverImageLoader {
                         if(!"https".equalsIgnoreCase(u.getScheme())||u.getUserInfo()!=null||u.getHost()==null)return;
                         HttpURLConnection c=(HttpURLConnection)u.toURL().openConnection();
                         c.setConnectTimeout(9000);c.setReadTimeout(11000);c.setInstanceFollowRedirects(true);
-                        c.setRequestProperty("User-Agent","Mozilla/5.0");
+                        c.setRequestProperty("User-Agent","Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36");
                         String host=u.getHost().toLowerCase(java.util.Locale.ROOT);
+                        if(host.equals("knigavuhe.org")||host.endsWith(".knigavuhe.org"))
+                            c.setRequestProperty("Referer","https://knigavuhe.org/");
                         if(host.endsWith(".cdnlibs.org")||host.equals("cover.lib.social")||host.equals("ranobelib.me")||host.endsWith(".ranobelib.me"))
                             c.setRequestProperty("Referer","https://ranobelib.me/");
                         try{if(c.getResponseCode()!=200||c.getContentLengthLong()>4*1024*1024)return;

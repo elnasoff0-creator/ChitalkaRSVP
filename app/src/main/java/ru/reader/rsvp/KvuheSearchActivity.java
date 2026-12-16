@@ -127,12 +127,12 @@ public final class KvuheSearchActivity extends NavigationActivity {
             new LinearLayout.LayoutParams(-1,dp(52)));
         shown.clear();shown.addAll(tab==0?books:series);adapter.notifyDataSetChanged();
         if(!pending){
-            if(books.isEmpty()&&series.isEmpty())state.setText(visitedPages.isEmpty()?"Введите название и нажмите «Найти»":"Ничего не найдено. Попробуйте другое название.");
+            if(books.isEmpty()&&series.isEmpty())state.setText(visitedPages.isEmpty()?"Введите название и нажмите «Найти»":(totalBooks>0||totalSeries>0?"Сайт сообщает о результатах, но карточки не удалось извлечь. Проверьте доступность страницы и повторите поиск.":"Ничего не найдено. Попробуйте другое название."));
             else state.setText(tab==0?("Книг в списке: "+books.size()+(totalBooks>=0?" из "+totalBooks:"")+" · выберите озвучку")
                     :("Циклов в списке: "+series.size()+(totalSeries>=0?" из "+totalSeries:"")));
         }
         more.setText(failedPage.isEmpty()?"Показать ещё":"Повторить загрузку");
-        more.setVisibility(tab==0&&!pending&&(!failedPage.isEmpty()||!next.isEmpty())?View.VISIBLE:View.GONE);
+        more.setVisibility(!pending&&(!failedPage.isEmpty()||(tab==0&&!next.isEmpty()))?View.VISIBLE:View.GONE);
     }
     private void open(KvuheSearchParser.Entry e){
         Intent i=new Intent(this,tab==0?KvuheBookActivity.class:KvuheSeriesActivity.class);

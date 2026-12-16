@@ -57,71 +57,96 @@ public final class KvuheSearchParser {
     private static String imageUrl(Element img){
         if(img==null)return "";
         for(String key:new String[]{"data-original","data-src","data-lazy-src","data-srcset","srcset","src"}){
-            String v=img.attr(key).trim();if(v.isEmpty())continue;
-            if(v.contains(","))v=v.split(",")[0].trim();
-            if(v.contains(" "))v=v.split(" ")[0].trim();
-            if(v.startsWith("data:"))continue;
-            String url=v;
-            if(!img.baseUri().isEmpty())try{url=URI.create(img.baseUri()).resolve(v).toString();}catch(Exception ignored){}
+            String value=img.attr(key).trim();if(value.isEmpty())continue;
+            if(key.endsWith("srcset"))value=value.split(",")[0].trim().split("\\s+")[0];
+            String url;
+            try{url=URI.create(img.baseUri()).resolve(value).toString();}catch(Exception ignored){continue;}
             if(url.startsWith("https://")&&!url.toLowerCase(Locale.ROOT).contains("blank.gif"))return url;
         }
         return "";
     }
+    private static String names(Element card,String selector){
+        StringBuilder result=new StringBuilder();
+        for(Element a:card.select(selector)){
+            String name=a.text().trim();if(name.isEmpty())continue;
+            if(result.length()>0)result.append(", ");result.append(name);
+        }
+        return result.toString();
+    }
     private static Entry fromCard(Element card,Element anchor,String href){
         Entry e=new Entry();e.url=href;
-        e.title=text(card,".bookkitem_name a[href*=/book/], .bookkitem_title a[href*=/book/], .book_title a[href*=/book/], h2 a[href*=/book/], h3 a[href*=/book/]");
+        e.title=text(card,"a.bookitem_name[href*=/book/], .bookkitem_name a[href*=/book/], .bookkitem_title a[href*=/book/], .book_title a[href*=/book/], h2 a[href*=/book/], h3 a[href*=/book/]");
         if(e.title.isEmpty())e.title=anchor.text().trim();
-        if(e.title.isEmpty())e.title=text(card,".bookkitem_name, .bookkitem_title, .book_title, h2, h3");
-        // The cover image can be wrapped in the same title link.
-        e.cover=imageUrl(card.selectFirst(".bookkitem_cover img, .bookkitem_img img, .bookkitem_image img, picture img, img"));
-        e.author=text(card,".bookkitem_author, .book_author, [itemprop=author], .bookkitem_autor");
-        e.reader=text(card,".bookkitem_reader, .bookkitem_executor, .book_reader, .reader, .bookkitem_speaker");
-        e.genre=text(card,".bookkitem_genre, .book_genre, .genre");
-        e.description=text(card,".bookkitem_desc, .bookkitem_description, .book_description, .bookkitem_text, .bookkitem_annotation, p");
-        e.duration=text(card,".bookkitem_duration, .book_duration, .duration, .bookkitem_time");
+        if(e.title.isEmpty())e.title=text(card,".bookitem_name, .bookkitem_name, .bookkitem_title, .book_title, h2, h3");
+        if(e.title.isEmpty()){Element img=card.selectFirst(".bookitem_cover img[alt], .bookkitem_cover img[alt]");if(img!=null)e.title=img.attr("alt").trim();}
+        e.cover=imageUrl(card.selectFirst(".bookitem_cover img, .bookitem_cover_img, .bookkitem_cover img, .bookkitem_img img, .bookkitem_image img, picture img, img"));
+        e.author=names(card,".bookitem_author a[href*=/author/], .bookkitem_author a[href*=/author/], [itemprop=author] a");
+        if(e.author.isEmpty())e.author=text(card,".bookkitem_author, .book_author, [itemprop=author], .bookkitem_autor");
+        e.reader=names(card,".bookitem_meta_block a[href*=/reader/], .bookkitem_reader a[href*=/reader/]");
+        if(e.reader.isEmpty())e.reader=text(card,".bookkitem_reader, .bookkitem_executor, .book_reader, .reader, .bookkitem_speaker");
+        e.genre=text(card,".bookitem_genre, .bookkitem_genre, .book_genre, .genre");
+        e.description=text(card,".bookitem_about, .bookkitem_desc, .bookkitem_description, .book_description, .bookkitem_text, .bookkitem_annotation, p");
+        e.duration=text(card,".bookitem_meta_time, .bookkitem_duration, .book_duration, .duration, .bookkitem_time");
         if(e.description.length()>360)e.description=e.description.substring(0,360).trim()+"…";
         return e;
     }
+    private static Element bookLink(Element card){
+        Element title=card.selectFirst("a.bookitem_name[href*=/book/], .bookkitem_name a[href*=/book/], .bookkitem_title a[href*=/book/], h2 a[href*=/book/], h3 a[href*=/book/]");
+        return title!=null?title:card.selectFirst("a[href*=/book/]");
+    }
     private static void books(Document doc,Page output,boolean includeLooseLinks){
         Set<String> seen=new HashSet<>();
-        Elements cards=doc.select("div.bookkitem, article.bookkitem, .bookkitem, div.book_item, article.book-item, .book-list-item");
+        Elements cards=doc.select(".bookitem, .bookkitem, div.book_item, article.book-item, .book-list-item, .series_book, .series-book");
         for(Element card:cards){
-            Element a=card.selectFirst(".bookkitem_name a[href*=/book/], .bookkitem_title a[href*=/book/], a[href*=/book/]");
-            if(a==null)continue;
-            String url=canonical(a.absUrl("href"),"/book/");
-            if(url.isEmpty()||!seen.add(url))continue;
-            Entry e=fromCard(card,a,url);if(!e.title.isEmpty())output.entries.add(e);
+            // Avoid processing child cards a second time for nested list layouts.
+            if(card.parent()!=null&&card.parent().closest(".bookitem, .bookkitem, .book_item, .book-list-item")!=null)continue;
+            Element a=bookLink(card);if(a==null)continue;
+            String url=canonical(a.absUrl("href"),"/book/");if(url.isEmpty()||seen.contains(url))continue;
+            Entry e=fromCard(card,a,url);
+            if(!e.title.isEmpty()){seen.add(url);output.entries.add(e);}
         }
-        // Some versions of series and search results use another container structure.
+        // Fallback for alternate search/series layouts, not an unrestricted page-wide scrape.
         if(includeLooseLinks&&output.entries.isEmpty()){
-            for(Element a:doc.select("main a[href*=/book/], .content a[href*=/book/], .books a[href*=/book/]")){
-                String url=canonical(a.absUrl("href"),"/book/");if(url.isEmpty()||!seen.add(url))continue;
-                Element card=a.closest("article, li, .book, .book_item, .book-card, .book_block, .item");
-                if(card==null)card=a.parent();
-                if(card==null)continue;
-                Entry e=fromCard(card,a,url);if(!e.title.isEmpty())output.entries.add(e);
+            for(Element a:doc.select(".page_content a[href*=/book/], .left_content a[href*=/book/], main a[href*=/book/], .content a[href*=/book/], .books a[href*=/book/]")){
+                String url=canonical(a.absUrl("href"),"/book/");if(url.isEmpty()||seen.contains(url))continue;
+                Element card=a.closest(".bookitem, .bookkitem, article, li, .book, .book_item, .book-card, .book_block, .item");
+                if(card==null)card=a.parent();if(card==null)continue;
+                Entry e=fromCard(card,a,url);if(!e.title.isEmpty()){seen.add(url);output.entries.add(e);}
             }
         }
     }
     private static void series(Document doc,Page output){
         Set<String> seen=new HashSet<>();
         for(Element a:doc.select("a[href*=/series/]")){
-            if(a.closest("header, footer, nav, .bookkitem, .book_item, .book-list-item, .book-card")!=null)continue;
-            String url=canonical(a.absUrl("href"),"/series/");if(url.isEmpty()||!seen.add(url))continue;
+            if(a.closest("header, footer, nav, .bookitem, .bookkitem, .book_item, .book-list-item, .book-card")!=null)continue;
+            String url=canonical(a.absUrl("href"),"/series/");if(url.isEmpty()||seen.contains(url))continue;
             String name=a.text().trim();if(name.isEmpty())continue;
+            Element card=a.closest(".search_series_item, .series_item, .series-item, .search-series, .seriesitem, li");
+            // Do not turn sidebar recommendations or site menu links into result cards.
+            if(card==null && a.closest(".left_content, .page_content, main, .search_results, .search_result") == null)continue;
             Entry e=new Entry();e.url=url;e.title=name;
-            Element card=a.closest(".search_series_item, .series_item, .series-item, .search-series, li");
             if(card!=null){e.cover=imageUrl(card.selectFirst("img"));e.author=text(card,".author, .series_author, .search_series_author");}
-            output.series.add(e);
+            seen.add(url);output.series.add(e);
         }
-        // Search may have unrelated sidebar series. Use site's stated count as a cap.
+        // Some result layouts expose cycle links only inside matching book cards.
+        // Use those links only when the site explicitly reports cycles and there
+        // are no dedicated cycle result cards, not as arbitrary sidebar matches.
+        if(output.series.isEmpty()&&output.totalSeries>0){
+            for(Element a:doc.select(".bookitem .bookitem_meta a[href*=/series/], .bookkitem a[href*=/series/]")){
+                String url=canonical(a.absUrl("href"),"/series/");
+                String title=a.text().trim();if(url.isEmpty()||title.isEmpty()||!seen.add(url))continue;
+                Entry entry=new Entry();entry.url=url;entry.title=title;
+                output.series.add(entry);
+                if(output.series.size()>=output.totalSeries)break;
+            }
+        }
         if(output.totalSeries>=0&&output.series.size()>output.totalSeries)
             output.series.subList(output.totalSeries,output.series.size()).clear();
     }
     private static void pagination(Document doc,Page output,String base){
         int current=KvuheSearchPaging.pageNumber(base);if(current>100)return; // avoid unbounded catalog crawling
         String candidate="";
-        for(Element a:doc.select("a[rel=next], .pagination a[href], .pages a[href], .paginator a[href], a.page-next[href], a.next[href]")){
+        for(Element a:doc.select("a[rel=next], .pagination a[href], .pn_button[href], .pages a[href], .paginator a[href], a.page-next[href], a.next[href]")){
             String url=a.absUrl("href"),label=a.text().trim();
             if(!searchPageUrl(url))continue;
             if(a.hasAttr("rel")&&a.attr("rel").contains("next")||a.hasClass("next")||a.hasClass("page-next")
