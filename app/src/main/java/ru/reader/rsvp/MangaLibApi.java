@@ -121,8 +121,7 @@ final class MangaLibApi {
                 slug=o.optLong("id")+"--"+o.optString("slug");
             try{validSlug(slug);}catch(Exception ignored){continue;}
             String title=o.optString("rus_name","");if(title.isEmpty())title=o.optString("name",slug);
-            JSONObject cover=o.optJSONObject("cover");String image=cover==null?"":cover.optString("thumbnail",cover.optString("default",""));
-            result.add(new Title(slug,title,image));
+            result.add(new Title(slug,title,coverForTitle(o,slug)));
         }
         return result;
     }
@@ -130,9 +129,28 @@ final class MangaLibApi {
         JSONObject meta=objectData(getJson(HttpUrl.parse(BASE+"/manga/"+validSlug(slug))));
         String name=meta.optString("rus_name","");
         if(name.isEmpty())name=meta.optString("name",slug);
-        JSONObject cover=meta.optJSONObject("cover");
-        String image=cover==null?"":cover.optString("thumbnail",cover.optString("default",""));
-        return new Title(slug,name,image);
+        return new Title(slug,name,coverForTitle(meta,slug));
+    }
+    /** Public CDN links can be absolute, protocol-relative or /uploads/cover/ paths.
+     * Never pass a bare filename or untrusted origin to the shared cover loader. */
+    static String coverForTitle(JSONObject obj,String slug){
+        if(obj==null)return "";
+        for(String field:new String[]{"cover","covers"}){
+            JSONObject variants=obj.optJSONObject(field);
+            if(variants!=null)for(String key:new String[]{"thumbnail","default","original","md","sm","lg"}){
+                String value=variants.optString(key,"");
+                String normalized=RanobeLibCoverUrls.normalize(value);
+                if(normalized.isEmpty())normalized=RanobeLibCoverUrls.fromCoverId(slug,value);
+                if(!normalized.isEmpty())return normalized;
+            }
+        }
+        for(String field:new String[]{"coverImage","cover_image","cover"}){
+            String raw=obj.optString(field,"");
+            String normalized=RanobeLibCoverUrls.normalize(raw);
+            if(normalized.isEmpty())normalized=RanobeLibCoverUrls.fromCoverId(slug,raw);
+            if(!normalized.isEmpty())return normalized;
+        }
+        return "";
     }
     List<Chapter> chapters(String slug) throws IOException {
         HttpUrl url=HttpUrl.parse(BASE+"/manga/"+validSlug(slug)+"/chapters");

@@ -196,7 +196,7 @@ final class RanobesApi {
     private static final Pattern CSS_IMAGE=Pattern.compile("url\\(\\s*['\\\"]?([^)'\\\"]+)['\\\"]?\\s*\\)",Pattern.CASE_INSENSITIVE);
     private static final Pattern FOUND_TOTAL=Pattern.compile("(?:found\\s+(\\d+)|(?:^|\\s)(\\d+)\\s+found)",Pattern.CASE_INSENSITIVE);
     private static String coverFromCard(Element card){
-        Element image=card.selectFirst("img[data-src],img[src]");
+        Element image=card.selectFirst(".cover img[data-src],.cover img[src],.poster img[data-src],.poster img[src],img[itemprop=image],img[data-src],img[src]");
         if(image!=null){
             String src=image.absUrl("data-src");if(src.isEmpty())src=image.absUrl("src");
             if(src.startsWith("https://"))return src;
@@ -213,12 +213,17 @@ final class RanobesApi {
     private static SearchPage parseSearchPage(String markup,String base){
         Document page=Jsoup.parse(markup,base);
         LinkedHashMap<String,Title> found=new LinkedHashMap<>();
-        for(Element card:page.select("#dle-content article.shortstory, #dle-content article.short-story")){
-            Element a=card.selectFirst("h2.title a[href],h3.title a[href]");
+        for(Element card:page.select("#dle-content article.shortstory, #dle-content article.short-story, #dle-content .shortstory, #dle-content .short-story, #dle-content .story, .search_result article.shortstory")){
+            Element a=card.selectFirst("h2.title a[href],h3.title a[href],.shortstory__title a[href],.story__title a[href],a[itemprop=url][href],a[href*=/novels/]");
             if(a==null)continue;
             String url=validBookUrl(a.absUrl("href"));if(url.isEmpty())continue;
             String id=novelId(url);if(id.isEmpty()||found.containsKey(id))continue;
-            String name=a.text().trim();if(name.length()<3||name.length()>240)continue;
+            String name=a.text().trim();
+            if(name.isEmpty()){
+                Element heading=card.selectFirst("h2.title,h3.title,.shortstory__title,.story__title");
+                if(heading!=null)name=heading.text().trim();
+            }
+            if(name.length()<3||name.length()>240)continue;
             Title title=new Title(id,url,name);
             title.cover=coverFromCard(card);
             Element author=card.selectFirst("[itemprop=author],.author,.story_author,.story-author");

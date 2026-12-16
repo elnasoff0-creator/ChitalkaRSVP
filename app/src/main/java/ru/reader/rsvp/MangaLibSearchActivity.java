@@ -98,10 +98,33 @@ public final class MangaLibSearchActivity extends NavigationActivity {
                 List<MangaLibApi.Title> found=new MangaLibApi().search(searchQuery);
                 runOnUiThread(()->{if(token!=generation||isFinishing())return;
                     if(initialLoading!=null)initialLoading.show(false);message.setText(found.isEmpty()?"По запросу ничего не найдено. Проверьте название или ссылку MangaLib":"Найдено: "+found.size()+" · MangaLib");list.removeAllViews();
-                    for(MangaLibApi.Title t:found)addRow(t.title+"\n"+t.slug,()->loadChapters(t));
+                    for(MangaLibApi.Title t:found)addTitleCard(t);
                 });
             }catch(Exception e){runOnUiThread(()->{if(token==generation)showError("Поиск: "+e.getMessage());});}
         });
+    }
+    /** Search result contains the title and cover and opens its chapter list. */
+    private void addTitleCard(MangaLibApi.Title title){
+        LinearLayout card=new LinearLayout(this);
+        card.setGravity(Gravity.CENTER_VERTICAL);
+        card.setPadding(dp(10),dp(10),dp(10),dp(10));
+        card.setBackground(panel());
+        LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2);
+        lp.bottomMargin=dp(9);list.addView(card,lp);
+        ImageView cover=new ImageView(this);
+        cover.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        card.addView(cover,new LinearLayout.LayoutParams(dp(78),dp(108)));
+        if(!title.cover.isEmpty())CoverImageLoader.show(cover,title.cover,false);
+        LinearLayout details=new LinearLayout(this);
+        details.setPadding(dp(12),0,0,0);
+        details.setOrientation(LinearLayout.VERTICAL);
+        card.addView(details,new LinearLayout.LayoutParams(0,-2,1));
+        TextView name=label(title.title,16,true);
+        name.setMaxLines(3);details.addView(name);
+        TextView id=label(title.slug,12,false);
+        id.setMaxLines(2);details.addView(id);
+        card.setContentDescription(title.title+". Открыть список глав");
+        card.setOnClickListener(v->loadChapters(title));
     }
     private void addRow(String title,Runnable action){addRow(title,action,false);}
     private void addRow(String title,Runnable action,boolean completed){TextView t=label(title,15,false);if(completed){SelectionMark.attach(t,UiColorScheme.success(this),false);t.setContentDescription(title+". Готово");}t.setPadding(dp(14),dp(14),dp(14),dp(14));t.setBackground(panel());

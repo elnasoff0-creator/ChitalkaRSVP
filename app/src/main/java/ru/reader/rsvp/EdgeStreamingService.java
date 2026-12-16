@@ -753,7 +753,7 @@ public final class EdgeStreamingService extends Service {
         }
         if(!error.isEmpty())return "Edge TTS: нажмите Play для повтора";
         if(player!=null&&player.playRequested()&&!player.isPlaying())
-            return bookReady?"Edge TTS: подготовка аудио":"Edge TTS: подготовка книги";
+            return bookReady?"Edge TTS: подготовка аудио":"Edge TTS: подготовка текста";
         return "";
     }
     public String bookUri(){return bookUri;}
@@ -902,12 +902,20 @@ public final class EdgeStreamingService extends Service {
                 int chapterCount=Math.max(1,parsedChapters.size());
                 for(int chapter=0;chapter<chapterCount;chapter++)if(EdgeReadestPolicy.sentenceLayout(saved.state(chapter),saved.readestChapters.contains(chapter)))readest.add(chapter);
                 if(experiment==2)trim.addAll(readest);
-                ArrayList<SentenceChunks.Chunk> prefix=readest.isEmpty()?session.startupEdgeGroups(groupingOptions,layout,session.translateOpeningWord(Math.max(0,initialWord))):new ArrayList<>();
+                final String groupSignature=EdgeGroupIndexCache.signature(session,groupingOptions,layout,readest,experiment);
+                ArrayList<SentenceChunks.Chunk> cachedGroups=EdgeGroupIndexCache.read(dir,groupSignature,raw,positions.size());
+                {if(ReaderDiagnosticLog.enabled()) EdgeStartupTrace.stage(cachedGroups==null?"INDEX_CACHE_MISS":"INDEX_CACHE_HIT",
+                    "groups="+(cachedGroups==null?0:cachedGroups.size()));}
+                ArrayList<SentenceChunks.Chunk> prefix=cachedGroups!=null?new ArrayList<>():
+                    readest.isEmpty()?session.startupEdgeGroups(groupingOptions,layout,session.translateOpeningWord(Math.max(0,initialWord))):
+                    readest.size()==chapterCount?session.startupEdgeGroups(groupingOptions.withoutPauseRules(),
+                        EdgeSpeechLayout.sentences(),session.translateOpeningWord(Math.max(0,initialWord))):new ArrayList<>();
                 final boolean early=!prefix.isEmpty();
-                ArrayList<SentenceChunks.Chunk> firstParts=early?prefix:readest.isEmpty()?session.edgeGroups(groupingOptions,layout):
+                ArrayList<SentenceChunks.Chunk> firstParts=cachedGroups!=null?cachedGroups:early?prefix:readest.isEmpty()?session.edgeGroups(groupingOptions,layout):
                     readest.size()==chapterCount?session.edgeGroups(groupingOptions.withoutPauseRules(),EdgeSpeechLayout.sentences()):
                     EdgeReadestChapterPlan.mix(session.edgeGroups(groupingOptions,layout),session.edgeGroups(groupingOptions.withoutPauseRules(),EdgeSpeechLayout.sentences()),parsedChapters,readest);
-                {if(ReaderDiagnosticLog.enabled()) EdgeStartupTrace.stage(early?"FIRST_GROUPS_READY":"GROUP_INDEXED","duration_ms="+
+                if(!early&&cachedGroups==null)EdgeGroupIndexCache.write(dir,groupSignature,raw,firstParts);
+                {if(ReaderDiagnosticLog.enabled()) EdgeStartupTrace.stage(early?"FIRST_GROUPS_READY":cachedGroups!=null?"INDEX_REUSED":"GROUP_INDEXED","duration_ms="+
                     (SystemClock.elapsedRealtime()-groupingStart)+" groups="+firstParts.size());}
                 // Individual saved clips are recovered on demand, without full SAF restore.
                 DownloadsRepository.storeEdgeMeta(bookDir,requested,name,positions.size());
@@ -950,6 +958,7 @@ public final class EdgeStreamingService extends Service {
                 });
                 if(early){
                     ArrayList<SentenceChunks.Chunk> all=session.edgeGroups(groupingOptions,layout);
+                    EdgeGroupIndexCache.write(dir,groupSignature,raw,all);
                     {if(ReaderDiagnosticLog.enabled()) EdgeStartupTrace.stage("GROUP_INDEXED","duration_ms="+
                         (SystemClock.elapsedRealtime()-groupingStart)+" groups="+all.size());}
                     main.post(()->{

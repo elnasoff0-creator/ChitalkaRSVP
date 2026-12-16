@@ -130,7 +130,9 @@ if(Build.VERSION.SDK_INT>=33)registerReceiver(receiver,new IntentFilter(AudioPla
         final boolean initialTts=selected==null&&initial!=null&&initial.isTtsMode();
         readPalette();drawnBackground=BACKGROUND;drawnText=TEXT;drawnAccent=primaryColor();
         root=new LinearLayout(this);root.setOrientation(1);root.setBackgroundColor(BACKGROUND);
-        root.setPadding(dp(12),dp(29),dp(12),dp(10));
+        // The content view already receives the status-bar inset from SafeSystemBars.
+        // Do not add a second 29dp top spacer on the player screen.
+        root.setPadding(dp(12),dp(6),dp(12),dp(10));
         LinearLayout top=new LinearLayout(this);top.setGravity(Gravity.CENTER_VERTICAL);
         root.addView(top,new LinearLayout.LayoutParams(-1,dp(54)));
         top.addView(topAction(R.drawable.ic_menu_lines,"Главное меню",v->UniversalDrawer.show(this)),new LinearLayout.LayoutParams(dp(44),dp(44)));

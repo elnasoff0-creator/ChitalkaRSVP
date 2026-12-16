@@ -56,14 +56,53 @@ final class UnifiedBookSession {
         }
         return edgeGroups;
     }
+    /** A local stable paragraph prefix also works for late-chapter seeks.
+     * Adaptive live groups restart at chapter/paragraph boundaries. Legacy
+     * blocks do not have this guarantee and keep their original full-index path.
+     */
     java.util.ArrayList<SentenceChunks.Chunk> startupEdgeGroups(EdgeSpeechTextTransform.Options options,
             EdgeSpeechLayout layout,int word){
         int at=sentenceIndex().atWord(word);
-        // Avoid duplicating a potentially huge prefix on a late-book seek.
-        if(at<0||at>512)return new java.util.ArrayList<>();
-        return EdgeSpeechSegments.startupPrefix(book.text,book.chapters,
+        if(at<0)return new java.util.ArrayList<>();
+        java.util.ArrayList<SentenceChunks.Chunk> sentences=speechSegments();
+        if(at>=sentences.size())return new java.util.ArrayList<>();
+        if(at<=512)return EdgeSpeechSegments.startupPrefix(book.text,book.chapters,
             text->options==null?EdgeSpeechSize.fits(text):options.fitsSpeech(text),layout,
-            speechSegments(),ttsWordPositions(),at);
+            sentences,ttsWordPositions(),at);
+        if(layout.liveMode==0)return new java.util.ArrayList<>();
+        // Sentence mode has no cross-sentence grouping, so it is safe to start
+        // at the selected sentence even without a paragraph separator.
+        if(layout.liveMode==2){
+            int count=Math.min(sentences.size(),at+65);
+            if(count==sentences.size())return new java.util.ArrayList<>();
+            java.util.ArrayList<SentenceChunks.Chunk> prefix=EdgeSpeechSegments.splitIndexed(
+                book.text,book.chapters,
+                text->options==null?EdgeSpeechSize.fits(text):options.fitsSpeech(text),layout,
+                new java.util.ArrayList<>(sentences.subList(at,count)),ttsWordPositions());
+            if(!prefix.isEmpty())prefix.remove(prefix.size()-1);
+            return prefix;
+        }
+        int from=-1;
+        int limit=Math.max(1,at-512);
+        for(int i=at;i>=limit;i--){
+            // Look for a definite layout reset, not an arbitrary cut in a sentence.
+            if(i<=0){from=0;break;}
+            SentenceChunks.Chunk previous=sentences.get(i-1),current=sentences.get(i);
+            String between=book.text.substring(previous.toChar,current.fromChar);
+            if(between.contains("\n\n")||between.contains("\r\n\r\n")||
+               book.chapters.size()>0&&book.chapters.atChar(previous.fromChar)!=book.chapters.atChar(current.fromChar)){
+                from=i;break;
+            }
+        }
+        if(from<0)return new java.util.ArrayList<>();
+        int count=Math.min(sentences.size(),at+65);
+        if(count==sentences.size())return new java.util.ArrayList<>();
+        java.util.ArrayList<SentenceChunks.Chunk> prefix=EdgeSpeechSegments.splitIndexed(
+            book.text,book.chapters,
+            text->options==null?EdgeSpeechSize.fits(text):options.fitsSpeech(text),layout,
+            new java.util.ArrayList<>(sentences.subList(from,count)),ttsWordPositions());
+        if(!prefix.isEmpty())prefix.remove(prefix.size()-1);
+        return prefix;
     }
     private UnifiedBookSession(String u,String rev,BookLoader.Book b,ReadingWordMap w){
         uri=u;revision=rev;book=b;words=w;blocks=new BookChunkIndex(b.text,w,560);
