@@ -58,6 +58,7 @@ jobs:
           bash qa/check_java_syntax.sh
           python3 qa/test_230.py
           python3 qa/test_231_kvuhe.py
+          python3 qa/test_gradle_retry_231.py
           python3 qa/check_v228_contracts.py
           bash qa/test_229.sh
           python3 qa/check_v229_contracts.py
@@ -166,8 +167,9 @@ jobs:
       - name: Prepare optional Noto Sans variable reading font
         run: python3 qa/prepare_noto_font.py
 
-      - name: Build unsigned release APK
-        run: gradle --no-daemon :app:assembleRelease --stacktrace
+      - name: Build unsigned release APK (retry transient dependency errors)
+        shell: bash
+        run: bash qa/build_release_with_retry.sh
 
       - name: Verify original EPUB, FB2 and HTML with real jsoup
         run: |

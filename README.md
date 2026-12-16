@@ -78,3 +78,7 @@ gradle --no-daemon :app:assembleRelease --stacktrace
 
 ### Вариативная гарнитура
 При сборке через GitHub Actions официальный выпуск Noto Sans v2.015 (OFL) может быть включён в APK скриптом `qa/prepare_noto_font.py`. Гарнитура доступна на Android 8+ при наличии ресурса; на старых устройствах и при отсутствии ресурса используются системные или импортированные шрифты. Исходный проект не требует файла шрифта для сборки.
+
+### Временные сбои Maven Central в GitHub Actions
+
+Если Maven Central отвечает `HTTP 429 Too Many Requests`, этап `Build unsigned release APK` автоматически повторяет попытку через `qa/build_release_with_retry.sh` (максимум 4 попытки). Сборка не повторяется при обычных ошибках компиляции. При продолжительной недоступности Maven Central workflow завершится с исходной сетевой ошибкой — тогда повторите GitHub Actions позже.
