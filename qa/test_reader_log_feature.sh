@@ -96,7 +96,11 @@ public final class TestReaderDiagnosticLog {
    yes(output.contains("index=9999"),"export missing final events");
    yes(output.indexOf("index=9999")<output.indexOf("index=9998"),"export order");
    yes(end.indexOf("index=9999")<end.indexOf("index=9998"),"snapshot order");
-   yes(exported[0].getName().startsWith("PROChitalka-v1.11.230-log-"),"dated export");
+   String gradleBuild=Files.readString(java.nio.file.Path.of("app/build.gradle"));
+   java.util.regex.Matcher versionMatch=java.util.regex.Pattern.compile("versionName +'([^']+)'").matcher(gradleBuild);
+   yes(versionMatch.find(),"versionName not found");
+   String expectedVersion=versionMatch.group(1).replaceFirst("-.*$","");
+   yes(exported[0].getName().startsWith("PROChitalka-v"+expectedVersion+"-log-"),"dated export");
    yes(old.isFile(),"rotation did not happen");
    CountDownLatch cleared=new CountDownLatch(1);
    ReaderDiagnosticLog.clear(cleared::countDown);
