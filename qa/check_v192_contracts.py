@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+import re
 """Check visible routes and safety constraints; Android Gradle build still required."""
 from pathlib import Path
 from xml.etree import ElementTree as ET
@@ -39,5 +40,6 @@ assert (root/'app/src/main/res/drawable/ic_wifi_transfer.xml').is_file()
 for x in (root/'app/src/main').rglob('*.xml'):ET.parse(x)
 md=[f for f in root.glob('*.md') if f.name != 'README.md']
 assert (root/'README.md').is_file(), 'README.md missing'
-assert len(md)==3 and all('1.11.230' in f.name for f in md),md
+current_version=re.search(r"versionName\s+'([^']+)'",(root/'app/build.gradle').read_text()).group(1)
+assert len(md)==3 and all(current_version in f.name for f in md),md
 print('PASS: v192 Web Transfer lifecycle, browser UI, SAF, tabs, TTS word settings, clean docs and XML')
