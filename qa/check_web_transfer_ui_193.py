@@ -7,7 +7,7 @@ r=Path(__file__).resolve().parents[1]
 p=r/'app/src/main/java/ru/reader/rsvp'
 read=lambda name:(p/name).read_text(encoding='utf-8')
 version=(r/'app/build.gradle').read_text()
-assert "versionCode 23300; versionName '1.11.233-beta'" in version
+assert "versionCode 23400; versionName '1.11.234-beta'" in version
 ui=read('WebTransferActivity.java')
 assert 'AppToolbar.add(this,content,"Wi-Fi облако")' in ui
 assert 'ic_web_server_start' in ui and 'ic_web_server_stop' in ui

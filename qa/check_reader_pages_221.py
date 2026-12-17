@@ -2,7 +2,7 @@ from pathlib import Path
 root=Path(__file__).resolve().parents[1];j=root/'app/src/main/java/ru/reader/rsvp'
 read=lambda n:(j/(n+'.java')).read_text()
 r=read('ReaderActivity');s=read('SettingsActivity');p=read('ReaderPageList');l=read('ReaderLiveTranslation')
-assert 'versionCode 23300; versionName \'1.11.233-beta\'' in (root/'app/build.gradle').read_text()
+assert 'versionCode 23400; versionName \'1.11.234-beta\'' in (root/'app/build.gradle').read_text()
 toolbar_actions = [
     'toolbar.addView(icon(R.drawable.ic_menu_lines,v->UniversalDrawer.show(this))',
     'toolbar.addView(toolbarModeAction,1,toolbarModeLp)',

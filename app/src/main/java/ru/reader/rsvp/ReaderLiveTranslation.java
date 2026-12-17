@@ -78,13 +78,19 @@ final class ReaderLiveTranslation {
                 int warm=0;for(int n:TranslationBlockPlan.order(plan,at,original.book.chapters)){
                     if(warm++>=64)break;TranslationHttpClient.check(cancelled::get);TranslationBlockPlan.Block b=plan.get(n);String value=TranslationManager.cached(app,settings,b.text);if(value!=null)publish(b.start,b.end,value);
                 }
+                if(whole)TranslationDownloadStore.ensure(app,original,settings);
                 TranslatedBookSession.Result chapterResult=TranslatedBookSession.build(app,original,at,true,settings,cancelled::get,(done,total)->progress(done,total,"Глава"),this::publish);
                 updateTitles(chapterResult);
+                if(whole)TranslationDownloadStore.completedChapter(app,original,settings,at,chapterResult.uri);
                 ui.post(()->{if(!alive())return;ready=chapterResult;host.liveChrome(this);});
-                TranslatedBookSession.Result complete=whole?TranslatedBookSession.build(app,original,at,false,settings,cancelled::get,(done,total)->progress(done,total,"Произведение"),this::publish):chapterResult;
-                TranslationHttpClient.check(cancelled::get);updateTitles(complete);
-                ui.post(()->{if(!alive())return;flushUpdates();finished=true;ready=complete;TranslationLinks.clearPending(app,source);status="Перевод завершён";host.liveChrome(this);if(host.mayAutoOpenLive(this))openReady(readingMode);});
-            }catch(Exception e){ui.post(()->{if(!alive())return;failed=true;status=e.getMessage()==null?"Перевод приостановлен":e.getMessage();host.liveChrome(this);});}
+                if(whole){
+                    // The durable worker continues beyond this Activity and skips the saved chapter.
+                    TranslationDownloadWorker.start(app,source);
+                    ui.post(()->{if(!alive())return;finished=true;status="Перевод продолжается в Загрузках";TranslationLinks.clearPending(app,source);host.liveChrome(this);});
+                }else{
+                    ui.post(()->{if(!alive())return;flushUpdates();finished=true;ready=chapterResult;TranslationLinks.clearPending(app,source);status="Перевод завершён";host.liveChrome(this);if(host.mayAutoOpenLive(this))openReady(readingMode);});
+                }
+            }catch(Exception e){if(whole)TranslationDownloadStore.failed(app,source,e.getMessage());ui.post(()->{if(!alive())return;failed=true;status=e.getMessage()==null?"Перевод приостановлен":e.getMessage();host.liveChrome(this);});}
         },"reader-live-translation");worker.start();
     }
     void stop(){cancelled.set(true);ui.removeCallbacksAndMessages(null);updates.clear();if(worker!=null)worker.interrupt();}

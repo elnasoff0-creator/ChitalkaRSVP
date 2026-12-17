@@ -37,7 +37,7 @@ final class TranslatedBookSession {
             JSONObject previous=read(mapping);BookLoader.Book loaded=BookLoader.load(c,Uri.fromFile(out));JSONArray r=previous.getJSONArray("ranges");
             if(events!=null)for(int i=0;i<r.length();i++){TranslationHttpClient.check(cancelled);JSONArray row=r.getJSONArray(i);events.update(row.getInt(0),row.getInt(1),loaded.text.substring(row.getInt(2),row.getInt(3)));}
             progress.update(r.length(),r.length());
-            if(loaded.chapters.size()==Math.max(1,book.book.chapters.size())){
+            if(loaded.chapters.size()==(chapterOnly?1:Math.max(1,book.book.chapters.size()))){
                 if(!chapterOnly&&previous.optInt("start",-1)==0&&previous.optInt("end",-1)==text.length()){
                     if(!previous.optBoolean("unified")){
                         previous.put("unified",true).put("chapterCount",loaded.chapters.size());
@@ -72,7 +72,7 @@ final class TranslatedBookSession {
             (section==null?doc.body():section).appendElement("p").text(translated[i]);ranges.put(new JSONArray().put(b.start).put(b.end).put(ta).put(tb));
         }
         doc.outputSettings().prettyPrint(false);String markup=doc.outerHtml();BookLoader.Book loaded=BookLoader.htmlBook(markup,name);
-        int expectedChapters=Math.max(1,book.book.chapters.size());
+        int expectedChapters=chapterOnly?1:Math.max(1,book.book.chapters.size());
         if(loaded.chapters.size()!=expectedChapters)
             throw new IOException("Неверное оглавление перевода: "+loaded.chapters.size()+" / "+expectedChapters);
         if(!loaded.text.equals(expected.toString()))throw new IOException("Структура перевода не совпала с индексом; исходник не изменён");

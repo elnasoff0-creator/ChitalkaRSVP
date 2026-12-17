@@ -20,7 +20,7 @@ import java.util.Set;
 
 /** Read-only projection of two INDEPENDENT downloader stores. Never copies downloaded MP3. */
 final class DownloadsRepository {
-    static final String AUDIO="audiobook",EDGE="edge",LINK="direct_link",MANGA="mangalib",RANOBE="ranobelib",RANOBES="ranobes",WIFI="wifi";
+    static final String TRANSLATION="translation",AUDIO="audiobook",EDGE="edge",LINK="direct_link",MANGA="mangalib",RANOBE="ranobelib",RANOBES="ranobes",WIFI="wifi";
     static final String HIDDEN_EDGE="hidden_edge_downloads_v1";
     static final class Item {
         String type="",id="",title="",sourceTitle="",cover="",source="",bookUri="",status="",description="";
@@ -326,6 +326,22 @@ final class DownloadsRepository {
             entry.status=entry.ready?"Скачано":entry.running?"Скачивается":entry.paused?"Приостановлено":entry.failed?"Ошибка глав":"Ожидает";
             entry.description="Глав: "+entry.done+" из "+entry.total+" · "+(entry.source.endsWith(":ru")?"Русский МП":"Оригинал");
             all.add(entry);
+        }
+        if(allTypes||onlyId.startsWith("translation:"))for(JSONObject j:TranslationDownloadStore.all(ctx)){
+            String source=j.optString("source");String jobId="translation:"+TranslationDownloadStore.id(source);
+            if(!allTypes&&!jobId.equals(onlyId))continue;
+            Item item=new Item();item.type=TRANSLATION;item.id=jobId;item.source=source;
+            item.bookUri=j.optString("bookUri");item.title=j.optString("title","Перевод");
+            item.author=j.optString("author");item.cover=source;item.provider=j.optString("provider","Переводчик");item.format="HTML · перевод";
+            item.total=j.optJSONArray("chapters")==null?0:j.optJSONArray("chapters").length();
+            item.done=TranslationDownloadStore.done(j);item.coveragePercent=item.total==0?0:100*item.done/item.total;
+            String status=j.optString("status",TranslationDownloadStore.PAUSED);
+            item.ready=item.total>0&&item.done==item.total&&!item.bookUri.isEmpty();
+            item.running=TranslationDownloadStore.RUNNING.equals(status)||TranslationDownloadStore.QUEUED.equals(status);
+            item.paused=TranslationDownloadStore.PAUSED.equals(status);item.failed=TranslationDownloadStore.FAILED.equals(status);
+            item.status=item.ready?"Переведено":item.running?"Переводится":item.failed?"Ошибка перевода":item.paused?"Приостановлено":"Ожидает";
+            item.description="Глав: "+item.done+" из "+item.total+" · "+j.optString("language")+" → "+j.optString("target");
+            all.add(item);
         }
         if(allTypes||onlyId.startsWith("edge:")){
         HashMap<String,JSONObject> index=new HashMap<>();

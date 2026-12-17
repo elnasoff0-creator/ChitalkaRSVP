@@ -284,15 +284,15 @@ public final class DownloadActivity extends NavigationActivity {
         ImageView archive=icon(R.drawable.ic_download_archive,"Архив загрузок",44);
         headingRow.addView(archive,new LinearLayout.LayoutParams(dp(44),dp(44)));
         archive.setOnClickListener(v->startActivity(new Intent(this,DownloadArchiveActivity.class)));
-        String[] currentFilters={"Все загрузки","В процессе","Аудиокниги","Edge TTS","По ссылке","Манга","Ранобэ","Wi-Fi"};
-        TextView filterSelect=center(currentFilters[Math.max(0,Math.min(filter,7))]+"  ▾",16);
+        String[] currentFilters={"Все загрузки","В процессе","Аудиокниги","Edge TTS","По ссылке","Манга","Ранобэ","Wi-Fi","Переводы"};
+        TextView filterSelect=center(currentFilters[Math.max(0,Math.min(filter,8))]+"  ▾",16);
         filterSelect.setGravity(Gravity.CENTER_VERTICAL|Gravity.CENTER_HORIZONTAL);
         filterSelect.setBackground(bg(ReaderButtonColors.neutral(this,PANEL),15));
         filterSelect.setTextColor(ReaderButtonColors.contrastingText(ReaderButtonColors.neutral(this,PANEL)));
         LinearLayout.LayoutParams fl=new LinearLayout.LayoutParams(-1,dp(49));fl.topMargin=dp(14);root.addView(filterSelect,fl);
         filterSelect.setOnClickListener(v->{
             PopupMenu menu=new PalettePopupMenu(this,filterSelect);
-            String[] names={"Все загрузки","В процессе","Аудиокниги","Edge TTS","По ссылке","Манга","Ранобэ","Wi-Fi"};
+            String[] names={"Все загрузки","В процессе","Аудиокниги","Edge TTS","По ссылке","Манга","Ранобэ","Wi-Fi","Переводы"};
             for(int i=0;i<names.length;i++){final int ix=i;menu.getMenu().add(names[i]).setOnMenuItemClickListener(item->{
                 filter=ix;filterSelect.setText(names[ix]+"  ▾");getSharedPreferences("reader",0).edit().putInt(FILTER_KEY,ix).apply();showCachedFilter();return true;});}
             // Full disk reconciliation is a secondary action, not another toolbar button.
@@ -500,6 +500,7 @@ public final class DownloadActivity extends NavigationActivity {
             if(filter==5&&!DownloadsRepository.MANGA.equals(item.type))continue;
             if(filter==6&&!DownloadsRepository.RANOBE.equals(item.type)&&!DownloadsRepository.RANOBES.equals(item.type))continue;
             if(filter==7&&!DownloadsRepository.WIFI.equals(item.type))continue;
+            if(filter==8&&!DownloadsRepository.TRANSLATION.equals(item.type))continue;
             (item.ready?ready:unfinished).add(item);
         }
         if(!unfinished.isEmpty()){
@@ -521,6 +522,7 @@ public final class DownloadActivity extends NavigationActivity {
         main.postDelayed(()->refreshCurrent(item.id),250);
     }
     private void open(DownloadsRepository.Item item){
+        if(DownloadsRepository.TRANSLATION.equals(item.type)){startActivity(new Intent(this,TranslationDownloadActivity.class).putExtra(TranslationDownloadActivity.EXTRA_SOURCE,item.source));return;}
         if(DownloadsRepository.WIFI.equals(item.type)){
             if(item.ready)wifiOpen(item);else wifiDetails(item);return;
         }
@@ -854,6 +856,14 @@ public final class DownloadActivity extends NavigationActivity {
         });
     }
     private void menu(View anchor,DownloadsRepository.Item item){
+        if(DownloadsRepository.TRANSLATION.equals(item.type)){
+            PopupMenu popup=new PalettePopupMenu(this,anchor).downloadIcons();
+            popup.getMenu().add("Управление главами").setOnMenuItemClickListener(m->{open(item);return true;});
+            popup.getMenu().add(item.running?"Пауза":"Продолжить").setOnMenuItemClickListener(m->{if(item.running)TranslationDownloadWorker.pause(this,item.source);else TranslationDownloadWorker.start(this,item.source);refreshCurrent(item.id);return true;});
+            popup.getMenu().add("Открыть перевод").setOnMenuItemClickListener(m->{if(!item.bookUri.isEmpty())startActivity(new Intent(this,ReaderActivity.class).putExtra("book_uri",item.bookUri));else open(item);return true;});
+            popup.show();return;
+        }
+
         if(DownloadsRepository.WIFI.equals(item.type)){
             PopupMenu popup=new PalettePopupMenu(this,anchor).downloadIcons();
             popup.getMenu().add("Подробнее").setOnMenuItemClickListener(m->{wifiDetails(item);return true;});
@@ -1245,7 +1255,7 @@ public final class DownloadActivity extends NavigationActivity {
             LinearLayout detail=new LinearLayout(DownloadActivity.this);detail.setOrientation(LinearLayout.VERTICAL);
             LinearLayout.LayoutParams d=new LinearLayout.LayoutParams(0,-2,1);d.leftMargin=dp(12);top.addView(detail,d);
             TextView title=text(item.title,17,true);title.setTypeface(Typeface.SERIF,Typeface.BOLD);title.setMaxLines(2);detail.addView(title);
-            TextView type=text(DownloadsRepository.WIFI.equals(item.type)?"◉ Wi-Fi":DownloadsRepository.LINK.equals(item.type)?"↓ По ссылке":DownloadsRepository.EDGE.equals(item.type)?"▥ Edge TTS":DownloadsRepository.MANGA.equals(item.type)?"▣ Манга · MangaLib":DownloadsRepository.RANOBE.equals(item.type)?"▤ Ранобэ · RanobeLIB":DownloadsRepository.RANOBES.equals(item.type)?"▤ Ранобэ · Ranobes.net":"▤ Аудиокнига",12,false);type.setTextColor(ACCENT);
+            TextView type=text(DownloadsRepository.WIFI.equals(item.type)?"◉ Wi-Fi":DownloadsRepository.LINK.equals(item.type)?"↓ По ссылке":DownloadsRepository.EDGE.equals(item.type)?"▥ Edge TTS":DownloadsRepository.MANGA.equals(item.type)?"▣ Манга · MangaLib":DownloadsRepository.RANOBE.equals(item.type)?"▤ Ранобэ · RanobeLIB":DownloadsRepository.RANOBES.equals(item.type)?"▤ Ранобэ · Ranobes.net":DownloadsRepository.TRANSLATION.equals(item.type)?"▤ Перевод":"▤ Аудиокнига",12,false);type.setTextColor(ACCENT);
             LinearLayout.LayoutParams tagParams=new LinearLayout.LayoutParams(-2,-2);tagParams.topMargin=dp(5);detail.addView(type,tagParams);
             StringBuilder brief=new StringBuilder();
             if(item.author!=null&&!item.author.isEmpty())brief.append(item.author);

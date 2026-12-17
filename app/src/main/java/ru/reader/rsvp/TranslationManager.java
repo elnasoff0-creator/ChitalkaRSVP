@@ -18,6 +18,12 @@ final class TranslationManager {
         if(text.trim().isEmpty()||settings.source.equals(settings.target))return text;
         return new TranslationCache(c).get(TranslationProtocol.key(settings.provider,settings.source,settings.target,settings.glossary,text));
     }
+    static void invalidate(Context c,TranslationSettings settings,String text){
+        TranslationCache cache=new TranslationCache(c);
+        cache.remove(TranslationProtocol.key(settings.provider,settings.source,settings.target,settings.glossary,text));
+        TranslationEngine engine=settings.provider.equals("yandex")?YANDEX.engine:GOOGLE.engine;
+        for(String fragment:TranslationProtocol.split(text,engine.maxChars()))cache.remove(TranslationProtocol.key(settings.provider,settings.source,settings.target,"",fragment));
+    }
     static String translate(Context context,TranslationSettings settings,String text,boolean interactive,BooleanSupplier cancel)throws Exception{
         return translate(context,settings,text,interactive,cancel,null);
     }
