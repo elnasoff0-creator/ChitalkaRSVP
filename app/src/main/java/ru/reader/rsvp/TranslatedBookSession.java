@@ -36,7 +36,19 @@ final class TranslatedBookSession {
         if(out.isFile()&&mapping.isFile()){
             JSONObject previous=read(mapping);BookLoader.Book loaded=BookLoader.load(c,Uri.fromFile(out));JSONArray r=previous.getJSONArray("ranges");
             if(events!=null)for(int i=0;i<r.length();i++){TranslationHttpClient.check(cancelled);JSONArray row=r.getJSONArray(i);events.update(row.getInt(0),row.getInt(1),loaded.text.substring(row.getInt(2),row.getInt(3)));}
-            progress.update(r.length(),r.length());return new Result(Uri.fromFile(out).toString(),ReadingWordMap.parse(loaded.text).atCharacter(map(r,character,false)));
+            progress.update(r.length(),r.length());
+            if(loaded.chapters.size()==Math.max(1,book.book.chapters.size())){
+                if(!chapterOnly&&previous.optInt("start",-1)==0&&previous.optInt("end",-1)==text.length()){
+                    if(!previous.optBoolean("unified")){
+                        previous.put("unified",true).put("chapterCount",loaded.chapters.size());
+                        write(mapping,previous.toString());
+                    }
+                    TranslationLinks.publishUnified(c,Uri.fromFile(out).toString(),previous,loaded);
+                }
+                return new Result(Uri.fromFile(out).toString(),ReadingWordMap.parse(loaded.text).atCharacter(map(r,character,false)));
+            }
+            // Legacy unstructured HTML is rebuilt using cached translated blocks.
+
         }
         List<TranslationBlockPlan.Block> blocks=TranslationBlockPlan.blocks(text,book.book.chapters,start,end);int total=blocks.size(),done=0;
         if(total==0)throw new IOException("Нет текста для перевода");String[] translated=new String[total];
@@ -47,7 +59,11 @@ final class TranslatedBookSession {
         }
         String name=book.book.title+" — "+settings.label()+" ("+settings.target+")"+(chapterOnly&&selected!=null?" · "+selected.title:"");
         Document doc=Document.createShell("");doc.title(name);doc.head().appendElement("meta").attr("name","author").attr("content",book.book.author==null?"":book.book.author);doc.head().appendElement("meta").attr("name","prochitalka-web").attr("content","translation");
-        JSONArray ranges=new JSONArray(),labels=new JSONArray();StringBuilder expected=new StringBuilder();Element section=null;BookChapterIndex.Chapter last=null;
+        JSONArray ranges=new JSONArray(),labels=new JSONArray();StringBuilder expected=new StringBuilder();
+        Element section=book.book.chapters.size()==0?
+            doc.body().appendElement("section").addClass("ranobe-chapter")
+                .attr("data-chapter-title",name).attr("data-chapter-key","translated-0"):null;
+        BookChapterIndex.Chapter last=null;
         for(int i=0;i<total;i++){
             TranslationHttpClient.check(cancelled);TranslationBlockPlan.Block b=blocks.get(i);BookChapterIndex.Chapter current=book.book.chapters.atChar(b.start);
             if(current!=null&&(section==null||current!=last)){String translatedTitle=TranslationManager.translate(c,settings,current.title,true,cancelled);section=doc.body().appendElement("section").addClass("ranobe-chapter").attr("data-chapter-title",translatedTitle);last=current;labels.put(new JSONArray().put(current.startChar).put(current.title).put(translatedTitle).put(TranslationLinks.snippet(translated[i],0)));}
@@ -56,9 +72,15 @@ final class TranslatedBookSession {
             (section==null?doc.body():section).appendElement("p").text(translated[i]);ranges.put(new JSONArray().put(b.start).put(b.end).put(ta).put(tb));
         }
         doc.outputSettings().prettyPrint(false);String markup=doc.outerHtml();BookLoader.Book loaded=BookLoader.htmlBook(markup,name);
+        int expectedChapters=Math.max(1,book.book.chapters.size());
+        if(loaded.chapters.size()!=expectedChapters)
+            throw new IOException("Неверное оглавление перевода: "+loaded.chapters.size()+" / "+expectedChapters);
         if(!loaded.text.equals(expected.toString()))throw new IOException("Структура перевода не совпала с индексом; исходник не изменён");
-        TranslationHttpClient.check(cancelled);JSONObject metadata=new JSONObject().put("source",book.uri).put("sourceHash",hash).put("sourceTitle",book.book.title).put("sourceAuthor",book.book.author==null?"":book.book.author).put("provider",settings.provider).put("sourceLanguage",settings.source).put("target",settings.target).put("glossaryHash",TranslationProtocol.hash(settings.glossary)).put("start",start).put("end",end).put("title",name).put("labels",labels).put("ranges",ranges);
+        TranslationHttpClient.check(cancelled);JSONObject metadata=new JSONObject().put("source",book.uri).put("sourceHash",hash).put("sourceTitle",book.book.title).put("sourceAuthor",book.book.author==null?"":book.book.author).put("provider",settings.provider).put("sourceLanguage",settings.source).put("target",settings.target).put("glossaryHash",TranslationProtocol.hash(settings.glossary)).put("start",start).put("end",end).put("title",name).put("unified",!chapterOnly).put("chapterCount",loaded.chapters.size()).put("labels",labels).put("ranges",ranges);
         write(out,markup);write(mapping,metadata.toString());CoverLoader.persistForTranslation(c,book.uri);TranslationLinks.markAvailable(c,book.uri);String uri=Uri.fromFile(out).toString();BookTitleStore.renameText(c,uri,name);
+        if(!chapterOnly)TranslationLinks.publishUnified(c,uri,metadata,loaded);
+        if(ReaderDiagnosticLog.enabled())ReaderDiagnosticLog.event("TRANSLATION",
+            "TRANSLATION_BOOK_BUILD_COMPLETE chapters="+loaded.chapters.size()+" blocks="+ranges.length());
         return new Result(uri,ReadingWordMap.parse(loaded.text).atCharacter(map(ranges,character,false)));
     }
 }

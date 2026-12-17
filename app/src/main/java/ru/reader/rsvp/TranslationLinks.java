@@ -58,6 +58,34 @@ final class TranslationLinks {
     static Entry choose(List<Entry> entries,int character,TranslationSettings s){Entry best=null;for(Entry e:entries)if(e.covers(character)&&(best==null||e.matches(s)&&!best.matches(s)||e.matches(s)==best.matches(s)&&e.to-e.from>best.to-best.from))best=e;return best;}
     static String preview(Context c,Entry e,int character){try{BookLoader.Book b=BookLoader.load(c,Uri.parse(e.uri));int at=TranslatedBookSession.map(e.meta.getJSONArray("ranges"),character,false);return snippet(b.text,at);}catch(Exception ignored){return "";}}
     static String snippet(String text,int at){int start=Math.max(0,Math.min(text.length(),at));int end=Math.min(text.length(),start+180);if(end<text.length()&&end>start&&Character.isHighSurrogate(text.charAt(end-1)))end--;return text.substring(start,end).replaceAll("\\s+"," ").trim();}
+    /** Full translations are independent library entries, not only a redirect
+     * on the original book. Chapter-only translations keep the old link UX. */
+    static synchronized void publishUnified(Context c,String translatedUri,JSONObject metadata,
+            BookLoader.Book translated)throws Exception{
+        if(!metadata.optBoolean("unified",false)&&
+            (metadata.optInt("start",-1)!=0||metadata.optInt("end",-1)<=0))return;
+        if(translated.chapters.size()==0)throw new java.io.IOException("Перевод не содержит оглавления");
+        SharedPreferences p=c.getSharedPreferences("reader",0);
+        JSONArray old=new JSONArray(p.getString("library","[]"));
+        JSONArray next=new JSONArray();boolean exists=false;
+        for(int i=0;i<old.length();i++){
+            JSONObject row=old.optJSONObject(i);if(row==null)continue;
+            if(translatedUri.equals(row.optString("uri"))){
+                row.put("title",translated.title).put("author",translated.author)
+                    .put("format","HTML · перевод").put("wordCount",ReadingWordMap.parse(translated.text).size());
+                exists=true;
+            }
+            next.put(row);
+        }
+        if(!exists)next.put(new JSONObject().put("uri",translatedUri)
+            .put("title",translated.title).put("author",translated.author)
+            .put("format","HTML · перевод")
+            .put("wordCount",ReadingWordMap.parse(translated.text).size())
+            .put("openedAt",System.currentTimeMillis()));
+        if(!p.edit().putString("library",next.toString())
+            .putBoolean("translation_available:"+metadata.optString("source"),true).commit())
+            throw new java.io.IOException("Не удалось добавить перевод в библиотеку");
+    }
     static void markAvailable(Context c,String source){c.getSharedPreferences("reader",0).edit().putBoolean("translation_available:"+source,true).apply();}
     static boolean hasTranslation(Context c,String source){return c.getSharedPreferences("reader",0).getBoolean("translation_available:"+source,false);}
     static void remember(Context c,String source,String variant){SharedPreferences.Editor editor=c.getSharedPreferences("reader",0).edit().putString("translation_last:"+source,variant);if(!source.equals(variant))editor.putBoolean("translation_available:"+source,true);editor.apply();}
@@ -67,7 +95,7 @@ final class TranslationLinks {
     static void clearPending(Context c,String uri){c.getSharedPreferences("translation_jobs_v214",0).edit().remove(uri).apply();}
     static TranslationSettings pendingSettings(Context c,JSONObject o){TranslationSettings live=TranslationSettings.read(c);return o==null?live:new TranslationSettings(o.optString("provider",live.provider),o.optString("source",live.source),o.optString("target",live.target),o.optString("glossary",live.glossary),live.allowed,live.wifi);}
     static synchronized void recordVariant(Context c,Entry e,String chapter){
-        SharedPreferences p=c.getSharedPreferences("reader",0);try{JSONArray old=new JSONArray(p.getString("library","[]"));JSONArray next=new JSONArray();JSONObject original=null;for(int i=0;i<old.length();i++){JSONObject o=old.optJSONObject(i);if(o==null)continue;if(e.source.equals(o.optString("uri")))original=o;else if(!e.uri.equals(o.optString("uri")))next.put(o);}
+        SharedPreferences p=c.getSharedPreferences("reader",0);try{JSONArray old=new JSONArray(p.getString("library","[]"));JSONArray next=new JSONArray();JSONObject original=null;for(int i=0;i<old.length();i++){JSONObject o=old.optJSONObject(i);if(o==null)continue;if(e.source.equals(o.optString("uri")))original=o;else next.put(o);}
             if(original==null)original=new JSONObject().put("uri",e.source).put("title",p.getString("book_title:"+e.source,e.meta.optString("sourceTitle","Книга"))).put("author",p.getString("book_author:"+e.source,e.meta.optString("sourceAuthor",""))).put("wordCount",p.getInt("book_words:"+e.source,0));
             original.put("openedAt",System.currentTimeMillis()).put("chapter",chapter);next.put(original);p.edit().putString("library",next.toString()).putString("translation_last:"+e.source,e.uri).putBoolean("translation_available:"+e.source,true).apply();
         }catch(Exception ignored){}
@@ -76,7 +104,7 @@ final class TranslationLinks {
     static synchronized void migrateLibrary(Context c){
         SharedPreferences p=c.getSharedPreferences("reader",0);
         try{String originalLibrary=p.getString("library","[]");JSONArray old=new JSONArray(originalLibrary);java.util.LinkedHashMap<String,JSONObject> records=new java.util.LinkedHashMap<>();for(int i=0;i<old.length();i++){JSONObject o=old.optJSONObject(i);if(o!=null)records.put(o.optString("uri"),o);}
-            boolean changed=false;for(int i=0;i<old.length();i++){JSONObject variant=old.optJSONObject(i);if(variant==null)continue;String u=variant.optString("uri");Entry e=entry(c,u);if(e==null||!sourceAvailable(c,e.source))continue;
+            boolean changed=false;for(int i=0;i<old.length();i++){JSONObject variant=old.optJSONObject(i);if(variant==null)continue;String u=variant.optString("uri");Entry e=entry(c,u);if(e==null||!sourceAvailable(c,e.source)||e.meta.optBoolean("unified",false))continue;
                 JSONObject original=records.get(e.source);if(original==null){original=new JSONObject().put("uri",e.source).put("title",p.getString("book_title:"+e.source,e.meta.optString("sourceTitle","Книга"))).put("author",p.getString("book_author:"+e.source,e.meta.optString("sourceAuthor",""))).put("wordCount",p.getInt("book_words:"+e.source,0));records.put(e.source,original);}
                 if(variant.optLong("openedAt")>=original.optLong("openedAt")){original.put("openedAt",variant.optLong("openedAt"));original.put("chapter",variant.optString("chapter"));remember(c,e.source,u);}
                 records.remove(u);markAvailable(c,e.source);changed=true;

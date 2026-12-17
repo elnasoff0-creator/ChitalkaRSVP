@@ -32,6 +32,51 @@ final class UnifiedBookSession {
     java.util.ArrayList<Integer> ttsWordPositions(){prepareSpeech();return speech.positions;}
     java.util.ArrayList<SentenceChunks.Chunk> speechSegments(){prepareSpeech();return speech.segments;}
     SentenceIndex sentenceIndex(){prepareSpeech();return speech.sentences;}
+    /** Bounded, seek-local grouping. Never indexes preceding chapters merely to
+     * start speech at a late bookmark. The last open group is omitted until the
+     * next window, so extending the window cannot change published clip keys. */
+    java.util.ArrayList<SentenceChunks.Chunk> edgeWindow(
+            EdgeSpeechTextTransform.Options options,EdgeSpeechLayout layout,int word){
+        int at=sentenceIndex().atWord(Math.max(0,word));
+        java.util.ArrayList<SentenceChunks.Chunk> sentences=speechSegments();
+        java.util.ArrayList<SentenceChunks.Chunk> empty=new java.util.ArrayList<>();
+        if(at<0||at>=sentences.size())return empty;
+        int from=at;
+        // Adaptive groups reset at paragraph/chapter boundaries. Include the
+        // preceding paragraph to retain the same grouping as a full book.
+        if(layout.liveMode==1){
+            int limit=Math.max(0,at-512);
+            while(from>limit){
+                SentenceChunks.Chunk before=sentences.get(from-1),here=sentences.get(from);
+                String gap=book.text.substring(before.toChar,here.fromChar);
+                boolean chapter=book.chapters.size()>0&&
+                    book.chapters.atChar(before.fromChar)!=book.chapters.atChar(here.fromChar);
+                if(chapter||gap.contains("\n\n")||gap.contains("\r\n\r\n"))break;
+                from--;
+            }
+            // No safe reset within a bounded search: use sentence grouping
+            // locally rather than blocking on earlier chapters.
+            if(from==limit&&from>0)layout=EdgeSpeechLayout.sentences();
+        }
+        int end=Math.min(sentences.size(),at+160);
+        // Finish on a stable paragraph/chapter boundary where possible.
+        if(layout.liveMode==1&&end<sentences.size()){
+            int max=Math.min(sentences.size(),end+100);
+            for(int i=end;i<max;i++){
+                SentenceChunks.Chunk before=sentences.get(i-1),here=sentences.get(i);
+                String gap=book.text.substring(before.toChar,here.fromChar);
+                boolean chapter=book.chapters.size()>0&&
+                    book.chapters.atChar(before.fromChar)!=book.chapters.atChar(here.fromChar);
+                if(chapter||gap.contains("\n\n")||gap.contains("\r\n\r\n")){end=i;break;}
+            }
+        }
+        java.util.ArrayList<SentenceChunks.Chunk> result=EdgeSpeechSegments.splitIndexed(
+            book.text,book.chapters,
+            value->options==null?EdgeSpeechSize.fits(value):options.fitsSpeech(value),
+            layout,new java.util.ArrayList<>(sentences.subList(from,end)),ttsWordPositions());
+        if(end<sentences.size()&&!result.isEmpty())result.remove(result.size()-1);
+        return result;
+    }
     private volatile ReaderTextReanchor openingMigration;
     int translateOpeningWord(int old){ReaderTextReanchor m=openingMigration;return m==null?old:m.word(old); }
     void finishOpeningMigration(){openingMigration=null;}

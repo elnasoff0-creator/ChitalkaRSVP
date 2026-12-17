@@ -856,6 +856,8 @@ public class ReaderActivity extends NavigationActivity {
                     }
                     if(mode==RSVP){scrollWordAccumulator=0;setRsvpContextVisible(!playing);}
                     saveLight(true);
+                    if(mode==TTS&&ttsStreamer!=null&&viewportWord>=0)
+                        ttsStreamer.warmViewport(viewportWord);
                     if(selectionMenuAfterScroll&&!selectionDragging&&selectionFrom>=0){
                         selectionMenuAfterScroll=false;
                         rv.post(()->{if(!selectionDragging&&selectionFrom>=0)showSelectionMenu();});
@@ -1367,7 +1369,10 @@ public class ReaderActivity extends NavigationActivity {
     private void liveMenu(View anchor){ReaderLiveTranslation live=liveTranslation;if(live==null)return;
         java.util.ArrayList<String> labels=new java.util.ArrayList<>();java.util.ArrayList<Runnable> actions=new java.util.ArrayList<>();java.util.ArrayList<Integer> icons=new java.util.ArrayList<>();
         labels.add("Читать оригинал");actions.add(live::back);icons.add(R.drawable.ic_book);
-        if(live.ready()){labels.add("Открыть готовую главу");actions.add(()->live.openReady(live.readingMode));icons.add(R.drawable.ic_book);}
+        if(live.ready()){
+            labels.add(live.complete()&&live.whole?"Открыть переведённую книгу":"Открыть готовую главу");
+            actions.add(()->live.openReady(live.readingMode));icons.add(R.drawable.ic_book);
+        }
         if(live.failed()){labels.add("Продолжить перевод");actions.add(live::start);icons.add(R.drawable.ic_translate);}
         labels.add("Настройки переводчика");actions.add(()->startActivity(new Intent(this,TranslationSettingsActivity.class)));icons.add(R.drawable.ic_settings);
         if(viewPages){labels.add(fullscreenPagesActive?"Выйти из полноэкранного режима":"Полноэкранный режим");actions.add(this::togglePageFullscreen);icons.add(fullscreenPagesActive?R.drawable.ic_reader_fullscreen_exit:R.drawable.ic_reader_fullscreen);}

@@ -66,6 +66,13 @@ public final class EdgeStreamingService extends Service {
     }
     private final Handler main=new Handler(Looper.getMainLooper());
     private final ExecutorService io=Executors.newSingleThreadExecutor();
+    // Urgent seeks cannot wait behind optional background indexing jobs.
+    private final ExecutorService rangeUrgentIo=Executors.newSingleThreadExecutor(r->{
+        Thread t=new Thread(r,"EdgeRangeSeek");t.setPriority(Thread.NORM_PRIORITY);return t;
+    });
+    private final ExecutorService rangeBackgroundIo=Executors.newSingleThreadExecutor(r->{
+        Thread t=new Thread(r,"EdgeRangeBackground");t.setPriority(Thread.MIN_PRIORITY);return t;
+    });
     // Speech-only, bounded verification never blocks Media3, the active synthesis lane or disk IO.
     private final ExecutorService dictionaryScan=Executors.newSingleThreadExecutor(r->{
         Thread t=new Thread(r,"EdgeDictionaryRefresh");t.setPriority(Thread.MIN_PRIORITY);return t;
@@ -412,7 +419,89 @@ public final class EdgeStreamingService extends Service {
     private File directory;
     private boolean bookReady,active,destroyed,playerBound,idlePrefetchRequested;
     private boolean loadingBook,partialGroups;
-    private long bookLoadGeneration;
+    private volatile long bookLoadGeneration;
+    // Range-index jobs are independent of MP3 synthesis and never retain an Activity.
+    private UnifiedBookSession rangeSession;
+    private EdgeSpeechTextTransform.Options rangeOptions;
+    private EdgeSpeechLayout rangeLayout;
+    private String rangeSignature="";
+    private final java.util.HashSet<Integer> rangePending=new java.util.HashSet<>();
+    private volatile int rangePriorityEpoch;
+    private boolean rangeEnabled;
+
+
+    private void requestEdgeRange(int target,boolean urgent){
+        if(!rangeEnabled||rangeSession==null||directory==null||destroyed||!bookReady)return;
+        int word=Math.max(0,Math.min(offsets.size()-1,target));
+        if(baseClipAt(word)!=null)return;
+        final int sentence=rangeSession.sentenceIndex().atWord(word);
+        if(sentence<0||rangePending.contains(sentence)||(!urgent&&rangePending.size()>=4))return;
+        rangePending.add(sentence);
+        final long generation=bookLoadGeneration;
+        final int epoch=rangePriorityEpoch;
+        final String uri=bookUri,signature=rangeSignature;
+        final File folder=directory;
+        final UnifiedBookSession session=rangeSession;
+        final EdgeSpeechTextTransform.Options options=rangeOptions;
+        final EdgeSpeechLayout layout=rangeLayout;
+        if(ReaderDiagnosticLog.enabled())ReaderDiagnosticLog.event("EDGE_STARTUP",
+            "INDEX_RANGE_REQUESTED word="+word+" priority="+(urgent?"seek":"background"));
+        work(urgent?rangeUrgentIo:rangeBackgroundIo,uri,()->{
+            try{
+                if(!urgent)Thread.sleep(150);
+                if(generation!=bookLoadGeneration||epoch!=rangePriorityEpoch)return;
+                long start=SystemClock.elapsedRealtime();
+                File cache=new File(new File(new File(folder,"edge-ranges-v233"),signature),"s"+sentence);
+                ArrayList<SentenceChunks.Chunk> parts=EdgeGroupIndexCache.read(cache,signature,
+                    session.book.text,session.words.size());
+                boolean reused=parts!=null;
+                if(parts==null){parts=session.edgeWindow(options,layout,word);
+                    if(!parts.isEmpty()&&(cache.isDirectory()||cache.mkdirs()))
+                        EdgeGroupIndexCache.write(cache,signature,session.book.text,parts);}
+                final ArrayList<SentenceChunks.Chunk> ready=parts;
+                final boolean cacheHit=reused;
+                main.post(()->{
+                    rangePending.remove(sentence);
+                    if(destroyed||generation!=bookLoadGeneration||!uri.equals(bookUri)||
+                        !rangeEnabled||epoch!=rangePriorityEpoch)return;
+                    addEdgeRange(ready);
+                    if(ReaderDiagnosticLog.enabled())ReaderDiagnosticLog.event("EDGE_STARTUP",
+                        "INDEX_RANGE_READY word="+word+" groups="+ready.size()+
+                        " cached="+cacheHit+" duration_ms="+(SystemClock.elapsedRealtime()-start));
+                    if(deferredSelectedWord>=0 && baseClipAt(deferredSelectedWord)!=null){
+                        int pending=deferredSelectedWord;deferredSelectedWord=-1;setAnchor(pending,true);
+                    }
+                    warmCurrent();pump();changed();
+                });
+            }catch(InterruptedException stopped){Thread.currentThread().interrupt();}
+            catch(Exception failure){main.post(()->{
+                rangePending.remove(sentence);
+                if(generation==bookLoadGeneration&&uri.equals(bookUri)){
+                    error="Ошибка индексации текущего фрагмента: "+failure.getMessage();changed();
+                }
+            });}
+        });
+    }
+    private void addEdgeRange(ArrayList<SentenceChunks.Chunk> parts){
+        if(parts==null||parts.isEmpty())return;
+        int added=0;
+        for(SentenceChunks.Chunk part:parts){
+            boolean intersects=false;
+            for(SentenceChunks.Chunk prior:sentenceParts){
+                if(prior.fromWord<part.toWord&&part.fromWord<prior.toWord){intersects=true;break;}
+            }
+            if(intersects)continue;
+            sentenceParts.add(part);
+            Clip clip=newClip(part);archive.add(clip);byStart.put(clip.start,clip);added++;
+        }
+        if(added>0){
+            java.util.Comparator<SentenceChunks.Chunk> byWord=
+                java.util.Comparator.comparingInt(part->part.fromWord);
+            sentenceParts.sort(byWord);
+            archive.sort(java.util.Comparator.comparingInt(clip->clip.start));
+        }
+    }
+
     private int anchorWord;
     private EdgePlaybackService player;
     // Initialized after active/player: Java rejects field reads of later declarations
@@ -853,6 +942,7 @@ public final class EdgeStreamingService extends Service {
         // Flush the previous book's pending index before switching its directory.
         main.removeCallbacks(saveIndex);persistNow();
         releaseClipPreparation();publicationPending.clear();publicationDone.clear();publicationDirty.clear();publicationProbe.clear();playlistEpoch++;cancelLiveExcept(null);liveJobs.clear();bookUri=uri;bookReady=false;anchorWord=Math.max(0,initialWord);
+        rangeEnabled=false;rangeSession=null;rangeOptions=null;rangeLayout=null;rangePending.clear();rangePriorityEpoch++;
         loadingBook=true;partialGroups=false;lastHttp429=false;final long loadGeneration=++bookLoadGeneration;
         dictionaryGeneration.incrementAndGet();previousChaptersPending=false;
         invalidateSpeech();trackReadyLoggedAt=-1L;restoreStartedAt=SystemClock.elapsedRealtime();
@@ -906,22 +996,47 @@ public final class EdgeStreamingService extends Service {
                 ArrayList<SentenceChunks.Chunk> cachedGroups=EdgeGroupIndexCache.read(dir,groupSignature,raw,positions.size());
                 {if(ReaderDiagnosticLog.enabled()) EdgeStartupTrace.stage(cachedGroups==null?"INDEX_CACHE_MISS":"INDEX_CACHE_HIT",
                     "groups="+(cachedGroups==null?0:cachedGroups.size()));}
-                ArrayList<SentenceChunks.Chunk> prefix=cachedGroups!=null?new ArrayList<>():
-                    readest.isEmpty()?session.startupEdgeGroups(groupingOptions,layout,session.translateOpeningWord(Math.max(0,initialWord))):
-                    readest.size()==chapterCount?session.startupEdgeGroups(groupingOptions.withoutPauseRules(),
-                        EdgeSpeechLayout.sentences(),session.translateOpeningWord(Math.max(0,initialWord))):new ArrayList<>();
-                final boolean early=!prefix.isEmpty();
-                ArrayList<SentenceChunks.Chunk> firstParts=cachedGroups!=null?cachedGroups:early?prefix:readest.isEmpty()?session.edgeGroups(groupingOptions,layout):
+                // v233: seek-local range for adaptive/sentence layouts. The
+                // historical block mode retains its old full index to protect
+                // existing MP3 identities. A valid v232 full cache is reused.
+                final boolean dynamic=cachedGroups==null&&layout.liveMode!=0&&readest.isEmpty();
+                int opening=session.translateOpeningWord(Math.max(0,initialWord));
+                ArrayList<SentenceChunks.Chunk> prefix=new ArrayList<>();
+                if(dynamic){
+                    int openingSentence=session.sentenceIndex().atWord(opening);
+                    File range=new File(new File(new File(dir,"edge-ranges-v233"),groupSignature),
+                        "s"+openingSentence);
+                    ArrayList<SentenceChunks.Chunk> saved=EdgeGroupIndexCache.read(
+                        range,groupSignature,raw,positions.size());
+                    if(saved!=null){
+                        prefix=saved;
+                        if(ReaderDiagnosticLog.enabled())ReaderDiagnosticLog.event("EDGE_STARTUP",
+                            "INDEX_RANGE_CACHE_HIT word="+opening+" groups="+prefix.size());
+                    }else{
+                        if(ReaderDiagnosticLog.enabled())ReaderDiagnosticLog.event("EDGE_STARTUP",
+                            "INDEX_RANGE_CACHE_MISS word="+opening);
+                        prefix=session.edgeWindow(groupingOptions,layout,opening);
+                        if(!prefix.isEmpty()&&(range.isDirectory()||range.mkdirs()))
+                            EdgeGroupIndexCache.write(range,groupSignature,raw,prefix);
+                    }
+                }
+                final boolean early=dynamic&&!prefix.isEmpty();
+                ArrayList<SentenceChunks.Chunk> firstParts=cachedGroups!=null?cachedGroups:dynamic?prefix:
+                    readest.isEmpty()?session.edgeGroups(groupingOptions,layout):
                     readest.size()==chapterCount?session.edgeGroups(groupingOptions.withoutPauseRules(),EdgeSpeechLayout.sentences()):
-                    EdgeReadestChapterPlan.mix(session.edgeGroups(groupingOptions,layout),session.edgeGroups(groupingOptions.withoutPauseRules(),EdgeSpeechLayout.sentences()),parsedChapters,readest);
-                if(!early&&cachedGroups==null)EdgeGroupIndexCache.write(dir,groupSignature,raw,firstParts);
+                    EdgeReadestChapterPlan.mix(session.edgeGroups(groupingOptions,layout),
+                        session.edgeGroups(groupingOptions.withoutPauseRules(),EdgeSpeechLayout.sentences()),parsedChapters,readest);
+                if(!dynamic&&cachedGroups==null)EdgeGroupIndexCache.write(dir,groupSignature,raw,firstParts);
                 {if(ReaderDiagnosticLog.enabled()) EdgeStartupTrace.stage(early?"FIRST_GROUPS_READY":cachedGroups!=null?"INDEX_REUSED":"GROUP_INDEXED","duration_ms="+
                     (SystemClock.elapsedRealtime()-groupingStart)+" groups="+firstParts.size());}
                 // Individual saved clips are recovered on demand, without full SAF restore.
                 DownloadsRepository.storeEdgeMeta(bookDir,requested,name,positions.size());
                 main.post(()->{
                     if(destroyed||loadGeneration!=bookLoadGeneration||!requested.equals(bookUri))return;
-                    loadingBook=early;partialGroups=early;experimentSignature=experiment;readestChapters=readest;trimChapters=trim;liveGroupingMode=layout.liveMode;sessionSynthesisRate=fixedRate;invalidateSpeech();
+                    rangeEnabled=dynamic;rangeSession=dynamic?session:null;
+                    rangeOptions=dynamic?groupingOptions:null;rangeLayout=dynamic?layout:null;
+                    rangeSignature=dynamic?groupSignature:"";
+                    loadingBook=false;partialGroups=dynamic;experimentSignature=experiment;readestChapters=readest;trimChapters=trim;liveGroupingMode=layout.liveMode;sessionSynthesisRate=fixedRate;invalidateSpeech();
                     bookText=raw;title=name;chapters=parsedChapters;publicationOffsets=new ArrayList<>(positions);offsets.addAll(positions);sentenceParts.addAll(firstParts);sentenceIndex=session.sentenceIndex();sentenceHistory.bind(sentenceIndex);directory=dir;
                     if(anchorWord==Math.max(0,initialWord))anchorWord=session.translateOpeningWord(anchorWord);
                     session.finishOpeningMigration();
@@ -956,34 +1071,8 @@ public final class EdgeStreamingService extends Service {
                     warmCurrent();
                     pump();
                 });
-                if(early){
-                    ArrayList<SentenceChunks.Chunk> all=session.edgeGroups(groupingOptions,layout);
-                    EdgeGroupIndexCache.write(dir,groupSignature,raw,all);
-                    {if(ReaderDiagnosticLog.enabled()) EdgeStartupTrace.stage("GROUP_INDEXED","duration_ms="+
-                        (SystemClock.elapsedRealtime()-groupingStart)+" groups="+all.size());}
-                    main.post(()->{
-                        if(destroyed||loadGeneration!=bookLoadGeneration||!requested.equals(bookUri))return;
-                        // Retain active Clip objects and their live/ready audio when the tail arrives.
-                        ArrayList<Clip> full=new ArrayList<>(all.size());
-                        for(SentenceChunks.Chunk part:all){
-                            Clip old=byStart.get(part.fromWord);
-                            if(old==null||old.end!=part.toWord||!old.text.equals(part.text))
-                                old=newClip(part);
-                            full.add(old);
-                        }
-                        boolean missingBefore=baseClipAt(anchorWord)==null;
-                        sentenceParts.clear();sentenceParts.addAll(all);
-                        archive.clear();archive.addAll(full);byStart.clear();
-                        for(Clip c:archive)byStart.put(c.start,c);
-                        partialGroups=false;loadingBook=false;
-                        if(deferredSelectedWord>=0){int selected=deferredSelectedWord;
-                            deferredSelectedWord=-1;setAnchor(selected,true);}
-                        else if(missingBefore&&(player==null||player.currentStartWord()<0)){
-                            if(selectedOverrides.isEmpty())restoreStartPosition();
-                        }
-                        warmCurrent();pump();changed();
-                    });
-                }
+                // Do not schedule a complete-book index on this worker. Subsequent
+                // windows are requested only around playback/scroll/seek.
             }catch(Exception ex){main.post(()->{if(loadGeneration==bookLoadGeneration&&requested.equals(bookUri)){
                 loadingBook=false;partialGroups=false;bookReady=false;
                 error="Ошибка чтения книги: "+ex.getMessage();
@@ -1332,6 +1421,10 @@ public final class EdgeStreamingService extends Service {
         }else if(deferredSelectedWord>=0||selectedSeekWord>=0){setAnchor(0,true);}
         else setAnchor(0,false);
     }
+    /** A viewport hint is not a seek and must never move playback. */
+    public void warmViewport(int word){
+        if(rangeEnabled&&bookReady&&word>=0)requestEdgeRange(word,false);
+    }
     public void setAnchor(int word,boolean selected){
         // An explicit replay always starts at the first word of its sentence.
         // The original tap can land anywhere inside the sentence.
@@ -1347,6 +1440,8 @@ public final class EdgeStreamingService extends Service {
             return;
         }
         int requested=Math.max(0,Math.min(offsets.size()-1,word));
+        if(rangeEnabled&&selected){rangePriorityEpoch++;rangePending.clear();}
+        if(rangeEnabled&&baseClipAt(requested)==null)requestEdgeRange(requested,selected);
         if(selected){sentenceHistory.manuallySelect(requested);
             {if(ReaderDiagnosticLog.enabled()) ReaderDiagnosticLog.event("NAVIGATION","PLAY_TARGET selected_word="+requested+" source=manual");}}
         if(!selected){
@@ -1470,6 +1565,7 @@ public final class EdgeStreamingService extends Service {
             cancelTimingRepair();{if(ReaderDiagnosticLog.enabled()) ReaderDiagnosticLog.event("TTS_REPAIR","DEFERRED_LOW_BUFFER");}
         }
         if(!bookReady||directory==null||destroyed||!active){EdgeSpeechQueue.setReaderHeadroom(false);return;}
+        if(rangeEnabled&&baseClipAt(anchorWord)==null)requestEdgeRange(anchorWord,true);
         Clip current=skipIgnored(clipAt(anchorWord));
         if(current==null){EdgeSpeechQueue.setReaderHeadroom(false);if(partialGroups)changed();return;}
         if(ReaderDiagnosticLog.enabled()&&player!=null && player.playRequested() && player.isAtEnd() &&
@@ -1482,6 +1578,8 @@ public final class EdgeStreamingService extends Service {
             }
         }
         if(lazyRestore(current)){EdgeSpeechQueue.setReaderHeadroom(false);changed();return;}
+        if(rangeEnabled&&current.end<offsets.size()&&baseClipAt(current.end)==null)
+            requestEdgeRange(current.end,false);
         Clip ahead=nextPlayable(current.end);
         if(player!=null){
             player.setAutoContinue(true);

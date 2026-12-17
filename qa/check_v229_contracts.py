@@ -1,7 +1,7 @@
 from pathlib import Path
 root=Path(__file__).resolve().parents[1]; j=root/'app/src/main/java/ru/reader/rsvp'
 r=(j/'ReaderActivity.java').read_text(); m=(j/'MainActivity.java').read_text(); h=(j/'LongPressFillDrawable.java').read_text()
-assert 'versionCode 23200; versionName \'1.11.232-beta\'' in (root/'app/build.gradle').read_text()
+assert 'versionCode 23300; versionName \'1.11.233-beta\'' in (root/'app/build.gradle').read_text()
 assert 'alignTocPreview(' not in r and 'restoreIllustrationPosition(' not in r
 assert 'positionController.owns(epoch,token)' in r and 'positionController.finish(epoch,token)' in r
 assert 'positionController.blocksDraw(viewportNavigationEpoch,SystemClock.uptimeMillis())' in r

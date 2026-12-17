@@ -53,6 +53,7 @@ final class ReaderLiveTranslation {
     private boolean alive(){return !cancelled.get()&&host.isLiveTranslation(this);}
     private int dp(int n){return Math.round(n*host.getResources().getDisplayMetrics().density);}
     boolean ready(){return ready!=null;}
+    boolean complete(){return finished;}
     boolean waitingForFirstText(){return results.isEmpty()&&!finished&&!failed&&!cancelled.get();}
     boolean failed(){return failed;}
     String status(){return status;}

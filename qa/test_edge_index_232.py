@@ -50,7 +50,7 @@ activity=(src/'AudioPlayerActivity.java').read_text()
 assert 'root.setPadding(dp(12),dp(6),dp(12),dp(10));' in activity
 assert 'SafeSystemBars.matchBackground(this,BACKGROUND)' in activity
 service=(src/'EdgeStreamingService.java').read_text()
-assert 'session.startupEdgeGroups(' in service and 'EdgeGroupIndexCache.read(' in service
+assert 'session.edgeWindow(' in service and 'EdgeGroupIndexCache.read(' in service
 assert 'EdgeGroupIndexCache.write(' in service and 'INDEX_CACHE_HIT' in service
 assert 'Edge TTS: подготовка текста' in service
 print('PASS: startup, player insets and status integration checks')
