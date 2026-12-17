@@ -38,3 +38,11 @@
 - PASS: `qa/check_v192_contracts.py`, `qa/check_v190_contracts.py`, `qa/check_v188_contracts.py`, `qa/check_v186_contracts.py`, `qa/test_dynamic_translation_233.py`, `qa/test_231_kvuhe.py`, `qa/test_edge_index_232.py`.
 - The complete CI battery was not finished in this environment; full Android APK compilation remains unverified.
 - App versionName/versionCode and functionality are unchanged by this build fix.
+
+## Buildfix 3 (logs_135561381414.zip)
+
+- CI прошёл проверки перед сборкой, но остановился на `:app:compileReleaseJavaWithJavac`: `EdgeStreamingService.java:1009: variable saved is already defined in method openBook(String,int)`.
+- Исправлено объявление локальной переменной кэша диапазона: `saved` → `savedRange`; чтение прежнего снимка глав не меняется.
+- Добавлена регрессионная проверка идентификаторов в `openBook()`, подключена в `.github/workflows/release.yml`.
+- PASS локально: `qa/test_edge_openbook_shadow_233.py`, `qa/test_dynamic_translation_233.py`, `qa/test_edge_index_232.py`, `qa/test_reader_cache_227.py`, `qa/check_v192_contracts.py`, `qa/check_java_syntax.sh`.
+- Полная Android-компиляция остаётся непроверенной локально: нет SDK/Gradle. Это исправление устраняет конкретную ошибку, а не гарантирует, что javac не обнаружит другую после её устранения.

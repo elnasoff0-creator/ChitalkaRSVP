@@ -12,3 +12,7 @@
 ### Buildfix 2
 - Archived three obsolete v1.11.232-beta root documents into `docs/v1.11.232-beta/` to satisfy clean-documentation contracts in GitHub Actions.
 - No changes to application source or version identifiers.
+
+### Buildfix 3
+- Исправлена ошибка компиляции Java: локальная переменная `saved` в `EdgeStreamingService.openBook()` конфликтовала с ранее объявленной переменной снимка архива глав. Переименована в `savedRange`.
+- Добавлена регрессионная проверка `qa/test_edge_openbook_shadow_233.py` в GitHub Actions. Функциональность и версия приложения не менялись.

@@ -1006,10 +1006,10 @@ public final class EdgeStreamingService extends Service {
                     int openingSentence=session.sentenceIndex().atWord(opening);
                     File range=new File(new File(new File(dir,"edge-ranges-v233"),groupSignature),
                         "s"+openingSentence);
-                    ArrayList<SentenceChunks.Chunk> saved=EdgeGroupIndexCache.read(
+                    ArrayList<SentenceChunks.Chunk> savedRange=EdgeGroupIndexCache.read(
                         range,groupSignature,raw,positions.size());
-                    if(saved!=null){
-                        prefix=saved;
+                    if(savedRange!=null){
+                        prefix=savedRange;
                         if(ReaderDiagnosticLog.enabled())ReaderDiagnosticLog.event("EDGE_STARTUP",
                             "INDEX_RANGE_CACHE_HIT word="+opening+" groups="+prefix.size());
                     }else{
