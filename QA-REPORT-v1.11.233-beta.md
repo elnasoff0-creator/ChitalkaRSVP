@@ -21,3 +21,12 @@
 - versionName: 1.11.233-beta
 - versionCode: 23300
 - MP3-ключи и классическая раскладка не менялись.
+
+## Buildfix после GitHub Actions (logs_135551728983.zip)
+
+- Ошибка: `qa/test_reader_cache_227.py` → `javac cannot find symbol EdgeSpeechLayout.sentences()` при компиляции `UnifiedBookSession.java` с тестовыми двойниками.
+- Причина: тестовый двойник `EdgeSpeechLayout` не содержал метода `sentences()`, который уже определён в рабочем классе. Код приложения не изменён.
+- Исправление: метод `sentences()` добавлен в двойник в `qa/test_reader_cache_227.py` с `liveMode=2`.
+- PASS: `qa/test_reader_cache_227.py` — 13 проверок; `qa/test_dynamic_translation_233.py`, `qa/test_edge_index_232.py`, `qa/test_translation_storage_214.py`, `qa/test_231_kvuhe.py`, `qa/test_other_sources_231.py`, `qa/check_java_syntax.sh`.
+- Вдобавок прошли девять последовательных тестов после проблемного шага, включая `qa/typecheck_reader_migration_197.py`, `qa/test_readest_217.sh`, `qa/test_218.sh`–`qa/test_221.sh` и страницы читалки.
+- Дальнейший общий прогон прерван лимитом времени на этапе `qa/check_timing_hotfix_204.py`; это не подтверждает успешность всего CI. APK не собирался.
