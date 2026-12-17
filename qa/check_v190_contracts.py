@@ -6,7 +6,7 @@ from xml.etree import ElementTree as ET
 root=Path(__file__).resolve().parents[1]
 src=root/'app/src/main/java/ru/reader/rsvp'
 read=lambda fn:(src/fn).read_text(encoding='utf-8')
-assert "versionCode 23400; versionName '1.11.234-beta'" in (root/'app/build.gradle').read_text()
+assert "versionCode 23500; versionName '1.11.235-beta'" in (root/'app/build.gradle').read_text()
 policy=read('ReaderTtsScrollPolicy.java')
 controller=read('ReaderTtsScrollController.java')
 assert 'movingShift(int wordCenterY' in policy

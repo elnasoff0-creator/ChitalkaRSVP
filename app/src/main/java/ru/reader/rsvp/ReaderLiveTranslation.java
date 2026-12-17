@@ -81,7 +81,8 @@ final class ReaderLiveTranslation {
                 if(whole)TranslationDownloadStore.ensure(app,original,settings);
                 TranslatedBookSession.Result chapterResult=TranslatedBookSession.build(app,original,at,true,settings,cancelled::get,(done,total)->progress(done,total,"Глава"),this::publish);
                 updateTitles(chapterResult);
-                if(whole)TranslationDownloadStore.completedChapter(app,original,settings,at,chapterResult.uri);
+                if(whole){TranslationDownloadStore.completedChapter(app,original,settings,at,chapterResult.uri);
+                    TranslationDownloadStore.rebuild(app,original,settings);}
                 ui.post(()->{if(!alive())return;ready=chapterResult;host.liveChrome(this);});
                 if(whole){
                     // The durable worker continues beyond this Activity and skips the saved chapter.

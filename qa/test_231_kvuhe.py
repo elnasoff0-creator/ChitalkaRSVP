@@ -16,7 +16,7 @@ assert '.bookitem_meta_block a[href*=/reader/]' in code
 assert 'header, footer, nav, .bookitem,' in code
 assert 'totalBooks>0||totalSeries>0' in activity
 assert 'if(host.equals("knigavuhe.org")||host.endsWith(".knigavuhe.org"))' in cover
-assert 'versionCode 23400; versionName \'1.11.234-beta\'' in (r/'app/build.gradle').read_text()
+assert 'versionCode 23500; versionName \'1.11.235-beta\'' in (r/'app/build.gradle').read_text()
 # No optional Python dependencies: exercise extracted cards from the real supplied HTML.
 home_path=Path(os.environ.get('KVUHE_HOME_HTML','/mnt/data/Вставленный текст (2)(5).txt'))
 book_path=Path(os.environ.get('KVUHE_BOOK_HTML','/mnt/data/Вставленный текст(20261216-145127).txt'))

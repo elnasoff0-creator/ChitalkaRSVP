@@ -522,7 +522,7 @@ public final class DownloadActivity extends NavigationActivity {
         main.postDelayed(()->refreshCurrent(item.id),250);
     }
     private void open(DownloadsRepository.Item item){
-        if(DownloadsRepository.TRANSLATION.equals(item.type)){startActivity(new Intent(this,TranslationDownloadActivity.class).putExtra(TranslationDownloadActivity.EXTRA_SOURCE,item.source));return;}
+        
         if(DownloadsRepository.WIFI.equals(item.type)){
             if(item.ready)wifiOpen(item);else wifiDetails(item);return;
         }
@@ -861,6 +861,23 @@ public final class DownloadActivity extends NavigationActivity {
             popup.getMenu().add("Управление главами").setOnMenuItemClickListener(m->{open(item);return true;});
             popup.getMenu().add(item.running?"Пауза":"Продолжить").setOnMenuItemClickListener(m->{if(item.running)TranslationDownloadWorker.pause(this,item.source);else TranslationDownloadWorker.start(this,item.source);refreshCurrent(item.id);return true;});
             popup.getMenu().add("Открыть перевод").setOnMenuItemClickListener(m->{if(!item.bookUri.isEmpty())startActivity(new Intent(this,ReaderActivity.class).putExtra("book_uri",item.bookUri));else open(item);return true;});
+            popup.getMenu().add("Открыть оригинал").setOnMenuItemClickListener(m->{startActivity(new Intent(this,ReaderActivity.class).putExtra("book_uri",item.source));return true;});
+            popup.getMenu().add("Пересобрать единую книгу").setOnMenuItemClickListener(m->{
+                runMutation(item,()->{TranslationDownloadStore.rebuildFromSource(getApplicationContext(),item.source);},null);return true;});
+            popup.getMenu().add("Удалить задание (сохранить перевод)").setOnMenuItemClickListener(m->{
+                new SwipeDialogs.Builder(this).setTitle("Убрать задание перевода?")
+                    .setMessage("Готовые переводы останутся в библиотеке.")
+                    .setNegativeButton("Отмена",null).setPositiveButton("Убрать",(d,w)->runMutation(item,()->{
+                        TranslationDownloadWorker.pause(getApplicationContext(),item.source);
+                        TranslationDownloadStore.forget(getApplicationContext(),item.source,false);
+                    },null)).show();return true;});
+            popup.getMenu().add("Удалить задание и все переводы").setOnMenuItemClickListener(m->{
+                new SwipeDialogs.Builder(this).setTitle("Удалить все переводы?")
+                    .setMessage("Исходное произведение не будет затронуто.")
+                    .setNegativeButton("Отмена",null).setPositiveButton("Удалить",(d,w)->runMutation(item,()->{
+                        TranslationDownloadWorker.pause(getApplicationContext(),item.source);
+                        TranslationDownloadStore.forget(getApplicationContext(),item.source,true);
+                    },null)).show();return true;});
             popup.show();return;
         }
 
@@ -1251,7 +1268,7 @@ public final class DownloadActivity extends NavigationActivity {
             top.addView(coverFrame,new LinearLayout.LayoutParams(dp(item.ready?75:92),dp(item.ready?106:124)));
             TextView placeholder=text(DownloadsRepository.MANGA.equals(item.type)?"▣":(DownloadsRepository.RANOBE.equals(item.type)||DownloadsRepository.RANOBES.equals(item.type))?"▤":"♫",27,true);placeholder.setGravity(Gravity.CENTER);coverFrame.addView(placeholder,new FrameLayout.LayoutParams(-1,-1));
             ImageView cover=new ImageView(DownloadActivity.this);cover.setScaleType(ImageView.ScaleType.CENTER_CROP);coverFrame.addView(cover,new FrameLayout.LayoutParams(-1,-1));
-            CoverImageLoader.show(cover,item.cover,DownloadsRepository.EDGE.equals(item.type)||DownloadsRepository.WIFI.equals(item.type));
+            CoverImageLoader.show(cover,item.cover,DownloadsRepository.EDGE.equals(item.type)||DownloadsRepository.WIFI.equals(item.type)||DownloadsRepository.TRANSLATION.equals(item.type));
             LinearLayout detail=new LinearLayout(DownloadActivity.this);detail.setOrientation(LinearLayout.VERTICAL);
             LinearLayout.LayoutParams d=new LinearLayout.LayoutParams(0,-2,1);d.leftMargin=dp(12);top.addView(detail,d);
             TextView title=text(item.title,17,true);title.setTypeface(Typeface.SERIF,Typeface.BOLD);title.setMaxLines(2);detail.addView(title);

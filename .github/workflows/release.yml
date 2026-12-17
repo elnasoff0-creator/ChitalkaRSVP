@@ -61,6 +61,7 @@ jobs:
           python3 qa/test_edge_index_232.py
           python3 qa/test_dynamic_translation_233.py
           python3 qa/test_translation_downloads_234.py
+          python3 qa/test_translation_unified_235.py
           python3 qa/test_edge_openbook_shadow_233.py
           python3 qa/test_other_sources_231.py
           python3 qa/test_gradle_retry_231.py

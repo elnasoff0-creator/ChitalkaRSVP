@@ -231,7 +231,7 @@ public final class UnifiedDownloadManagerActivity extends NavigationActivity {
         TextView remove=text("Удалить",12,true);remove.setPadding(dp(7),dp(10),dp(7),dp(10));remove.setOnClickListener(v->selectedRows("delete"));selectionBar.addView(remove);
         TextView cancel=text("×",20,true);cancel.setPadding(dp(8),dp(7),dp(7),dp(7));cancel.setOnClickListener(v->{checked.clear();adapter.notifyDataSetChanged();updateSelectionBar();});selectionBar.addView(cancel);
         if(!hintCover.isEmpty()){
-            lastCoverUri=hintCover;CoverImageLoader.show(artwork,hintCover,"edge".equals(hintType));
+            lastCoverUri=hintCover;CoverImageLoader.show(artwork,hintCover,"edge".equals(hintType)||"translation".equals(hintType));
         }
         showTabs();
         appliedRevision=DownloadChangeBus.revision();
@@ -296,6 +296,11 @@ public final class UnifiedDownloadManagerActivity extends NavigationActivity {
         disk.execute(()->{
             Snapshot snapshot=new Snapshot();
             try{
+                if(id.startsWith("translation:")){
+                    DownloadsRepository.Item prior=DownloadsRepository.loadOne(getApplicationContext(),id);
+                    if(prior!=null&&(prior.bookUri==null||prior.bookUri.isEmpty())&&prior.done>0)
+                        TranslationDownloadStore.rebuildFromSource(getApplicationContext(),prior.source);
+                }
                 snapshot.item=DownloadsRepository.loadOne(getApplicationContext(),id);
                 if(snapshot.item!=null){
                     readRows(snapshot);
@@ -360,6 +365,20 @@ public final class UnifiedDownloadManagerActivity extends NavigationActivity {
                 }
                 FileRow row=new FileRow("audio:"+job.source+":"+n,job.chapters.get(n).name,
                     state,Math.max(0,st),savedBytes,n,job);
+                s.files.add(row);
+            }
+        }else if(DownloadsRepository.TRANSLATION.equals(item.type)){
+            org.json.JSONObject job=TranslationDownloadStore.get(this,item.source);
+            org.json.JSONArray chapters=job==null?null:job.optJSONArray("chapters");
+            if(chapters!=null)for(int n=0;n<chapters.length();n++){
+                org.json.JSONObject chapter=chapters.optJSONObject(n);if(chapter==null)continue;
+                String status=chapter.optString("status",TranslationDownloadStore.QUEUED);
+                int completed=chapter.optInt("blockDone",0),total=chapter.optInt("blockTotal",0);
+                int value=TranslationDownloadStore.COMPLETE.equals(status)?100:
+                    total>0?Math.min(99,completed*100/total):0;
+                FileRow row=new FileRow("translation:"+n,chapter.optString("title","Глава "+(n+1)),
+                    status,value,0,n,null);
+                row.detail=chapter.optString("error");
                 s.files.add(row);
             }
         }else if(DownloadsRepository.MANGA.equals(item.type)){
@@ -462,7 +481,7 @@ public final class UnifiedDownloadManagerActivity extends NavigationActivity {
         if(!i.narrator.isEmpty())append(details,"Читает: "+i.narrator);
         metadata.setText(details.toString());
         if(!i.cover.isEmpty()&&!i.cover.equals(lastCoverUri)){
-            lastCoverUri=i.cover;CoverImageLoader.show(artwork,i.cover,DownloadsRepository.EDGE.equals(i.type));
+            lastCoverUri=i.cover;CoverImageLoader.show(artwork,i.cover,DownloadsRepository.EDGE.equals(i.type)||DownloadsRepository.TRANSLATION.equals(i.type));
         }
         int value=cachedOverallPercent>=0?cachedOverallPercent:i.coveragePercent;
         if(i.total>0&&value<=0)value=(int)Math.min(100,100L*i.done/i.total);
@@ -573,6 +592,8 @@ public final class UnifiedDownloadManagerActivity extends NavigationActivity {
     private DownloadInfoSnapshot.Entry buildInfo(DownloadsRepository.Item i){
         DownloadInfoSnapshot.Entry data=new DownloadInfoSnapshot.Entry();
         data.id=i.id;data.type=i.type;data.status=i.status;data.description=i.description;
+        if(DownloadsRepository.TRANSLATION.equals(i.type)){org.json.JSONObject job=TranslationDownloadStore.get(this,i.source);
+            if(job!=null)data.description=i.description+" · "+job.optString("provider")+" · "+job.optString("language")+" → "+job.optString("target");}
         data.done=i.done;data.total=i.total;data.bytes=i.downloadedBytes;
         String key=category(i);data.folderCategory=key==null?"":key;
         if(key!=null){
@@ -638,6 +659,8 @@ public final class UnifiedDownloadManagerActivity extends NavigationActivity {
                 startDownloadService(app,new Intent(app,DirectLinkDownloadService.class)
                     .setAction(start?DirectLinkDownloadService.START:DirectLinkDownloadService.PAUSE)
                     .putExtra(DirectLinkDownloadService.EXTRA_ID,i.id.replaceFirst("^link:","")),start);
+            }else if(DownloadsRepository.TRANSLATION.equals(i.type)){
+                if(start)TranslationDownloadWorker.start(app,i.source);else TranslationDownloadWorker.pause(app,i.source);
             }else if(DownloadsRepository.EDGE.equals(i.type)){
                 startDownloadService(app,new Intent(app,EdgeFullBookService.class)
                     .setAction(start?EdgeFullBookService.RESUME:EdgeFullBookService.PAUSE)
@@ -679,6 +702,7 @@ public final class UnifiedDownloadManagerActivity extends NavigationActivity {
         });
     }
     private void downloadAll(DownloadsRepository.Item i){
+        if(DownloadsRepository.TRANSLATION.equals(i.type)){TranslationDownloadWorker.start(this,i.source);reload();return;}
         if(allPreparationPending)return;
         if(DownloadsRepository.EDGE.equals(i.type)){
             // Service takes ownership immediately; its progress is displayed below.
@@ -750,6 +774,8 @@ public final class UnifiedDownloadManagerActivity extends NavigationActivity {
             next=new Intent(this,ReaderActivity.class).putExtra("book_uri",RanobeLibStorage.bookUri(this,i.source));
         else if(DownloadsRepository.RANOBES.equals(i.type)&&RanobesStorage.hasBook(this,i.source))
             next=new Intent(this,ReaderActivity.class).putExtra("book_uri",RanobesStorage.bookUri(this,i.source));
+        else if(DownloadsRepository.TRANSLATION.equals(i.type)&&i.bookUri!=null&&!i.bookUri.isEmpty())
+            next=new Intent(this,ReaderActivity.class).putExtra("book_uri",i.bookUri);
         else if(DownloadsRepository.EDGE.equals(i.type))next=new Intent(this,ReaderActivity.class)
             .putExtra("book_uri",i.bookUri).putExtra("reading_mode_override",3);
         else if(DownloadsRepository.MANGA.equals(i.type))next=new Intent(this,ComicReaderActivity.class)
@@ -796,6 +822,19 @@ public final class UnifiedDownloadManagerActivity extends NavigationActivity {
     }
     private boolean applyFileAction(FileRow row,String action,DownloadsRepository.Item item)throws Exception{
         if(row==null||item==null||!id.equals(item.id))return false;
+        if(DownloadsRepository.TRANSLATION.equals(item.type)){
+            if(!row.key.equals("translation:"+row.ordinal))return false;
+            org.json.JSONObject job=TranslationDownloadStore.get(this,item.source);
+            org.json.JSONArray arr=job==null?null:job.optJSONArray("chapters");
+            if(arr==null||row.ordinal<0||row.ordinal>=arr.length())return false;
+            org.json.JSONObject chapter=arr.optJSONObject(row.ordinal);
+            if(chapter==null||!row.name.equals(chapter.optString("title")))return false;
+            TranslationDownloadWorker.pause(this,item.source);
+            TranslationDownloadStore.resetChapter(this,item.source,row.ordinal,true);
+            TranslationDownloadStore.rebuildFromSource(this,item.source);
+            if(!"delete".equals(action))TranslationDownloadWorker.start(this,item.source);
+            return true;
+        }
         if(DownloadsRepository.AUDIO.equals(item.type)){
             BookImportManager.Job job=null;
             for(BookImportManager.Job candidate:BookImportManager.load(this))if(item.source.equals(candidate.source)){job=candidate;break;}
@@ -909,6 +948,15 @@ public final class UnifiedDownloadManagerActivity extends NavigationActivity {
                     selected=loaded;openFinishedFile(row);});});
             return;
         }
+        if(DownloadsRepository.TRANSLATION.equals(book.type)){
+            org.json.JSONObject job=TranslationDownloadStore.get(this,book.source);
+            org.json.JSONArray chapters=job==null?null:job.optJSONArray("chapters");
+            org.json.JSONObject ch=chapters==null?null:chapters.optJSONObject(row.ordinal);
+            String uri=ch==null?"":ch.optString("uri");
+            if(uri.isEmpty())notifyUser("Перевод главы пока не готов");
+            else startActivity(new Intent(this,ReaderActivity.class).putExtra("book_uri",uri));
+            return;
+        }
         if(DownloadsRepository.LINK.equals(book.type)){
             String batchId=book.id.replaceFirst("^link:","");
             LinkDownloadStore.Batch batch=LinkDownloadStore.get(this,batchId);
@@ -987,6 +1035,19 @@ public final class UnifiedDownloadManagerActivity extends NavigationActivity {
         // A row restored from DownloadRowsSnapshot deliberately has source=null.
         // Menu creation must NEVER depend on a background reload or an active Edge Task.
         PopupMenu menu=new PalettePopupMenu(this,anchor).downloadIcons();
+        if(id.startsWith("translation:")&&row.key.equals("translation:"+row.ordinal)){
+            menu.getMenu().add("Открыть перевод главы").setOnMenuItemClickListener(m->{openFinishedFile(row);return true;});
+            menu.getMenu().add("Открыть оригинал").setOnMenuItemClickListener(m->{if(selected!=null)startActivity(new Intent(this,ReaderActivity.class).putExtra("book_uri",selected.source));return true;});
+            menu.getMenu().add("Перевести заново").setOnMenuItemClickListener(m->{
+                new SwipeDialogs.Builder(this).setTitle("Перевести главу заново?")
+                    .setMessage("Перевод этой главы будет заменён. Остальные главы сохранятся.")
+                    .setNegativeButton("Отмена",null).setPositiveButton("Повторить",(d,w)->workerAction(()->applyFileAction(row,"retry")?"Глава поставлена в очередь":"Глава недоступна")).show();return true;});
+            menu.getMenu().add("Удалить перевод главы").setOnMenuItemClickListener(m->{
+                new SwipeDialogs.Builder(this).setTitle("Удалить перевод главы?")
+                    .setMessage("Исходный текст и остальные переводы сохранятся.")
+                    .setNegativeButton("Отмена",null).setPositiveButton("Удалить",(d,w)->workerAction(()->applyFileAction(row,"delete")?"Перевод удалён":"Глава недоступна")).show();return true;});
+            menu.show();return;
+        }
         menu.getMenu().add("В очередь / повторить").setOnMenuItemClickListener(m->{
             workerAction(()->{boolean ok=applyFileAction(row,"retry");return ok?"Задача добавлена":"Уже готово или выполняется";});return true;});
         if(row.percent==100){menu.getMenu().add("Открыть готовое").setOnMenuItemClickListener(m->{openFinishedFile(row);return true;});}

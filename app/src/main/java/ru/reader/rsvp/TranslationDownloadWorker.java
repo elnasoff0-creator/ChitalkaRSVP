@@ -41,6 +41,7 @@ public final class TranslationDownloadWorker extends Worker {
             final int chapterIndex=i;
             try{TranslatedBookSession.Result result=TranslatedBookSession.build(c,book,character,true,settings,()->isStopped()||Thread.currentThread().isInterrupted()||!TranslationDownloadStore.RUNNING.equals(TranslationDownloadStore.get(c,source).optString("status")),(n,total)->TranslationDownloadStore.progress(c,source,chapterIndex,n,total));
                 TranslationDownloadStore.completedChapter(c,book,settings,character,result.uri);
+                TranslationDownloadStore.rebuild(c,book,settings);
                 // WorkManager may cap a single execution; commit one chapter and chain
                 // the next durable work item instead of holding a worker for a novel.
                 if(i<chapters.length()-1){if(!isStopped()&&TranslationDownloadStore.RUNNING.equals(TranslationDownloadStore.get(c,source).optString("status")))next(c,source);return Result.success();}
@@ -48,8 +49,8 @@ public final class TranslationDownloadWorker extends Worker {
         }
         if(isStopped())return Result.success();
         // All chapter translations use the same persistent per-block translation cache.
-        TranslatedBookSession.Result full=TranslatedBookSession.build(c,book,0,false,settings,()->isStopped()||Thread.currentThread().isInterrupted(),(done,total)->{});
-        if(!isStopped())TranslationDownloadStore.complete(c,book,settings,full.uri);
+        String full=TranslationDownloadStore.rebuild(c,book,settings);
+        if(!isStopped()&&!full.isEmpty())TranslationDownloadStore.complete(c,book,settings,full);
         return Result.success();
     }catch(Exception e){if(!isStopped())TranslationDownloadStore.failed(c,source,e.getMessage());return Result.failure();}}
 }

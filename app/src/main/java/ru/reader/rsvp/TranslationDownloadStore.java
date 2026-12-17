@@ -30,6 +30,29 @@ final class TranslationDownloadStore {
     static synchronized void status(Context c,String source,String status,String error){JSONObject j=get(c,source);if(j==null)return;try{j.put("status",status).put("error",error==null?"":error);update(c,source,j);}catch(Exception ignored){}}
     static synchronized void failed(Context c,String source,String message){status(c,source,FAILED,message);}
     static synchronized void completedChapter(Context c,UnifiedBookSession book,TranslationSettings settings,int character,String uri){ensure(c,book,settings);JSONObject j=get(c,book.uri);if(j==null)return;JSONArray arr=j.optJSONArray("chapters");if(arr==null)return;for(int i=0;i<arr.length();i++){JSONObject chapter=arr.optJSONObject(i);if(chapter!=null&&character>=chapter.optInt("start")&&character<chapter.optInt("end")){try{chapter.put("uri",uri).put("status",COMPLETE).put("error","");update(c,book.uri,j);}catch(Exception ignored){}break;}}}
+    /** Reconcile the stable unified book after each completed/deleted chapter. */
+    static synchronized String rebuild(Context c,UnifiedBookSession book,TranslationSettings settings)throws Exception{
+        JSONObject j=get(c,book.uri);if(j==null)return "";
+        String uri=TranslationUnifiedBook.rebuild(c,book,j);
+        if(!uri.isEmpty()){
+            j.put("bookUri",uri);
+            update(c,book.uri,j);
+        }else{
+            String old=j.optString("bookUri");
+            if(!old.isEmpty()){
+                removeFromLibrary(c,old);
+                File map=TranslatedBookSession.meta(c,old);
+                if(map!=null){new File(map.getParentFile(),"book.html").delete();map.delete();map.getParentFile().delete();}
+            }
+            j.put("bookUri","");update(c,book.uri,j);
+        }
+        return uri;
+    }
+    static synchronized void rebuildFromSource(Context c,String source)throws Exception{
+        JSONObject j=get(c,source);if(j==null)return;
+        UnifiedBookSession book=UnifiedBookSession.open(c,Uri.parse(source));
+        rebuild(c,book,settings(c,j));
+    }
     static synchronized void complete(Context c,UnifiedBookSession book,TranslationSettings settings,String uri){JSONObject j=ensure(c,book,settings);if(j==null)return;try{j.put("bookUri",uri).put("status",COMPLETE).put("error","");update(c,book.uri,j);}catch(Exception ignored){}}
     static synchronized int done(JSONObject j){int count=0;JSONArray a=j.optJSONArray("chapters");if(a!=null)for(int i=0;i<a.length();i++){JSONObject row=a.optJSONObject(i);if(row!=null&&COMPLETE.equals(row.optString("status"))&&!row.optString("uri").isEmpty())count++;}return count;}
     static synchronized void progress(Context c,String source,int index,int done,int total){
@@ -39,7 +62,7 @@ final class TranslationDownloadStore {
         JSONObject row=rows.optJSONObject(index);if(row==null)return;
         try{row.put("blockDone",done).put("blockTotal",total);update(c,source,j);}catch(Exception ignored){}
     }
-    static synchronized void resetChapter(Context c,String source,int index,boolean removeFile){JSONObject j=get(c,source);if(j==null)return;JSONArray a=j.optJSONArray("chapters");if(a==null||index<0||index>=a.length())return;JSONObject row=a.optJSONObject(index);if(row==null)return;try{if(removeFile){String uri=row.optString("uri");File meta=TranslatedBookSession.meta(c,uri);if(meta!=null){File folder=meta.getParentFile();new File(folder,"book.html").delete();meta.delete();folder.delete();}}row.put("status",QUEUED).put("uri","").put("error","").put("refresh",true).put("blockDone",0).put("blockTotal",0);String oldBook=j.optString("bookUri");if(!oldBook.isEmpty())removeFromLibrary(c,oldBook);j.put("bookUri","").put("status",PAUSED);update(c,source,j);}catch(Exception ignored){}}
+    static synchronized void resetChapter(Context c,String source,int index,boolean removeFile){JSONObject j=get(c,source);if(j==null)return;JSONArray a=j.optJSONArray("chapters");if(a==null||index<0||index>=a.length())return;JSONObject row=a.optJSONObject(index);if(row==null)return;try{if(removeFile){String uri=row.optString("uri");File meta=TranslatedBookSession.meta(c,uri);if(meta!=null){File folder=meta.getParentFile();new File(folder,"book.html").delete();meta.delete();folder.delete();}}row.put("status",QUEUED).put("uri","").put("error","").put("refresh",true).put("blockDone",0).put("blockTotal",0);j.put("status",PAUSED);update(c,source,j);}catch(Exception ignored){}}
     static synchronized void forget(Context c,String source,boolean files){JSONObject j=get(c,source);if(files&&j!=null){JSONArray a=j.optJSONArray("chapters");if(a!=null)for(int i=0;i<a.length();i++){JSONObject row=a.optJSONObject(i);if(row==null)continue;File m=TranslatedBookSession.meta(c,row.optString("uri"));if(m!=null){new File(m.getParentFile(),"book.html").delete();m.delete();m.getParentFile().delete();}}File m=TranslatedBookSession.meta(c,j.optString("bookUri"));if(m!=null){new File(m.getParentFile(),"book.html").delete();m.delete();m.getParentFile().delete();}}file(c,source).delete();DownloadChangeBus.publish("translation:"+id(source));}
     private static void removeFromLibrary(Context c,String uri){if(uri==null||uri.isEmpty())return;try{android.content.SharedPreferences prefs=c.getSharedPreferences("reader",0);JSONArray old=new JSONArray(prefs.getString("library","[]"));JSONArray next=new JSONArray();for(int i=0;i<old.length();i++){JSONObject row=old.optJSONObject(i);if(row!=null&&!uri.equals(row.optString("uri")))next.put(row);}prefs.edit().putString("library",next.toString()).apply();}catch(Exception ignored){}}
     static TranslationSettings settings(Context c,JSONObject j){TranslationSettings current=TranslationSettings.read(c);return new TranslationSettings(j.optString("provider",current.provider),j.optString("language",current.source),j.optString("target",current.target),j.optString("glossary",current.glossary),current.allowed,current.wifi);}

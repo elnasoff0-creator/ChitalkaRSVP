@@ -7,7 +7,7 @@ comic=java('ComicReaderActivity.java')
 lib=java('ComicLibrary.java')
 manga=java('MangaLibStorage.java')
 config=(r/'app/build.gradle').read_text()
-assert "versionCode 23400; versionName '1.11.234-beta'" in config
+assert "versionCode 23500; versionName '1.11.235-beta'" in config
 # On the General tab typography must not appear; on Reading tab the whole block is first.
 general=settings.split('if(currentTab==4){drawChteicoSettings();return;}',1)[1].split('private void drawTypographySettings',1)[0]
 assert 'preview=new TextView(this)' not in general
