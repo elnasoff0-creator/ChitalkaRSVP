@@ -23,9 +23,10 @@ class ReaderDiagnosticLog{static boolean enabled(){return false;}static void eve
 class BookLoader{static int parsed;static boolean fail;static class Book{String title,author,text;BookChapterIndex chapters;int[] legacyOffsets;Book(String t,String a,String x,BookChapterIndex ch){title=t;author=a;text=x;chapters=ch;}}
 static Book load(Context c,Uri u,String previous)throws Exception{parsed++;if(fail)throw new java.io.IOException("unavailable");String raw="Alpha\\n\\n\\nBeta. Gamma nn.";ReaderTextNormalization.Result n=ReaderTextNormalization.fb2(raw);Book b=new Book("Title","Author",n.text,BookChapterIndex.empty());b.legacyOffsets=n.legacyOffsets(raw,previous);return b;}}
 class ReaderTextMigration{static int calls;static ReaderTextReanchor migrate(Context c,String u,ReaderBookCache.CachedBook before,BookLoader.Book b,ReadingWordMap after){if(before==null||before.text.equals(b.text))return null;calls++;return new ReaderTextReanchor(before.map,after,before.chapters,b.chapters,b.legacyOffsets);}}
-class EdgeSpeechTextTransform{static class Options{String fingerprint(){return "";}boolean fitsSpeech(String t){return true;}}}
+class EdgeSpeechTextTransform{static class Options{String fingerprint(){return "";}boolean fitsSpeech(String t){return true;}Options withoutPauseRules(){return this;}}}
 class EdgeSpeechLayout{int first,normal;boolean legacyParagraphs;int liveMode=0;static EdgeSpeechLayout current(){return new EdgeSpeechLayout();}static EdgeSpeechLayout sentences(){EdgeSpeechLayout x=new EdgeSpeechLayout();x.liveMode=2;return x;}}
 class EdgeSpeechSize{static boolean fits(String s){return true;}}
+class EdgeReadestChapterPlan{static ArrayList<SentenceChunks.Chunk> mix(ArrayList<SentenceChunks.Chunk> a,ArrayList<SentenceChunks.Chunk> b,BookChapterIndex c,Set<Integer> d){return a;}}
 class EdgeSpeechSegments{static ArrayList<SentenceChunks.Chunk> splitIndexed(String s,BookChapterIndex c,java.util.function.Predicate<String> fits,EdgeSpeechLayout l,ArrayList<SentenceChunks.Chunk> chunks,ArrayList<Integer> w){return chunks;}static ArrayList<SentenceChunks.Chunk> startupPrefix(String s,BookChapterIndex c,java.util.function.Predicate<String> fits,EdgeSpeechLayout l,ArrayList<SentenceChunks.Chunk> chunks,ArrayList<Integer> w,int at){return chunks;}}
 ''',
 'ru/reader/rsvp/Cache227.java': '''package ru.reader.rsvp;

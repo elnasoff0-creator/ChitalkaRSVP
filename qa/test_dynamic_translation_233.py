@@ -11,13 +11,13 @@ session=read('UnifiedBookSession.java')
 translated=read('TranslatedBookSession.java')
 links=read('TranslationLinks.java')
 reader=read('ReaderActivity.java')
-assert 'versionCode 23500' in (r/'app/build.gradle').read_text()
-assert 'edgeWindow(' in session and 'new java.util.ArrayList<>(sentences.subList(from,end))' in session
-assert 'if(end<sentences.size()&&!result.isEmpty())result.remove(result.size()-1)' in session
-assert 'new File(folder,"edge-ranges-v233")' in service
-assert 'session.edgeWindow(options,layout,word)' in service
-assert 'final boolean dynamic=cachedGroups==null&&layout.liveMode!=0&&readest.isEmpty()' in service
-assert 'if(!dynamic&&cachedGroups==null)EdgeGroupIndexCache.write(' in service
+assert 'versionCode 23600' in (r/'app/build.gradle').read_text()
+assert 'edgeWindow(' in session and 'index.atWordRange(next.toWord)' in session
+assert 'result.remove(result.size()-1)' in session
+assert 'new File(folder,"edge-ranges-v236")' in service
+assert 'session.edgeWindow(options,layout,word,readest)' in service
+assert 'final boolean dynamic=layout.liveMode!=0||readest.size()==chapterCount' in service
+assert 'if(!dynamic&&cachedGroups==null)work(indexWriter,' in service
 assert 'session.edgeGroups(groupingOptions,layout)' in service  # legacy layouts remain supported
 assert 'if(rangeEnabled&&selected){rangePriorityEpoch++;rangePending.clear();}' in service
 assert 'requestEdgeRange(current.end,false)' in service

@@ -10,9 +10,36 @@ import java.util.regex.Pattern;
 final class SentenceIndex {
     private final ArrayList<SentenceChunks.Chunk> sentences;
     private final ArrayList<Integer> wordOffsets;
+    private final String lazyText;
+    private final java.util.TreeMap<Integer,SentenceChunks.Chunk> recent=new java.util.TreeMap<>();
+    private final java.util.LinkedHashMap<Integer,Boolean> lru=new java.util.LinkedHashMap<>(128,.75f,true);
+    private static final int MAX_RECENT=768;
     private SentenceIndex(ArrayList<SentenceChunks.Chunk> items,ArrayList<Integer> words){
-        sentences=items;wordOffsets=words;
+        sentences=items;wordOffsets=words;lazyText=null;
     }
+    private SentenceIndex(String text,ArrayList<Integer> words){
+        sentences=null;wordOffsets=words;lazyText=text;
+    }
+    static SentenceIndex lazy(String text,ArrayList<Integer> words){
+        return new SentenceIndex(text==null?"":text,words);
+    }
+    boolean isEmpty(){return lazyText==null?sentences.isEmpty():wordOffsets.isEmpty();}
+    /** Cache only nearby exact source ranges. A late seek needs no earlier index. */
+    private SentenceChunks.Chunk local(int word){
+        if(wordOffsets.isEmpty())return null;
+        int wanted=Math.max(0,Math.min(word,wordOffsets.size()-1));
+        synchronized(recent){
+            java.util.Map.Entry<Integer,SentenceChunks.Chunk> hit=recent.floorEntry(wanted);
+            if(hit!=null&&wanted<hit.getValue().toWord){lru.get(hit.getKey());return hit.getValue();}
+        }
+        SentenceChunks.Chunk value=EdgeSentenceBoundary.aroundWord(lazyText,wordOffsets,wanted);
+        if(value!=null)synchronized(recent){
+            recent.put(value.fromWord,value);lru.put(value.fromWord,true);
+            if(lru.size()>MAX_RECENT){Integer first=lru.keySet().iterator().next();lru.remove(first);recent.remove(first);}
+        }
+        return value;
+    }
+    int wordCount(){return wordOffsets.size();}
     /** Compatibility with already-segmented clients. Prefer fromText(source). */
     static SentenceIndex fromChunks(List<SentenceChunks.Chunk> source){
         ArrayList<SentenceChunks.Chunk> values=new ArrayList<>();
@@ -26,8 +53,9 @@ final class SentenceIndex {
         if(text==null)text="";
         return new SentenceIndex(EdgeSentenceBoundary.split(text),SentenceChunks.wordPositions(text));
     }
-    int size(){return sentences.size();}
+    int size(){return lazyText==null?sentences.size():EdgeSentenceBoundary.splitIndexed(lazyText,wordOffsets).size();}
     int atWord(int word){
+        if(lazyText!=null){SentenceChunks.Chunk c=local(word);return c==null?-1:c.fromWord;}
         if(sentences.isEmpty())return -1;
         int low=0,high=sentences.size()-1;
         while(low<=high){int middle=(low+high)>>>1;
@@ -46,10 +74,11 @@ final class SentenceIndex {
         return i;
     }
     SentenceChunks.Chunk atWordRange(int word){
+        if(lazyText!=null)return local(word);
         int id=atWord(word);return id<0?null:sentences.get(id);
     }
-    int startAt(int id){return sentences.isEmpty()?0:sentences.get(Math.max(0,Math.min(id,sentences.size()-1))).fromWord;}
-    int beginning(int word){return sentences.isEmpty()?Math.max(0,word):startAt(atWord(word));}
-    int previous(int word){return sentences.isEmpty()?0:startAt(atWord(word)-1);}
-    int next(int word){return sentences.isEmpty()?0:startAt(atWord(word)+1);}
+    int startAt(int id){if(lazyText!=null){SentenceChunks.Chunk c=local(id);return c==null?0:c.fromWord;}return sentences.isEmpty()?0:sentences.get(Math.max(0,Math.min(id,sentences.size()-1))).fromWord;}
+    int beginning(int word){return isEmpty()?Math.max(0,word):startAt(atWord(word));}
+    int previous(int word){if(lazyText!=null){SentenceChunks.Chunk c=local(word);return c==null?0:beginning(Math.max(0,c.fromWord-1));}return sentences.isEmpty()?0:startAt(atWord(word)-1);}
+    int next(int word){if(lazyText!=null){SentenceChunks.Chunk c=local(word);return c==null?0:c.toWord>=wordOffsets.size()?c.fromWord:beginning(c.toWord);}return sentences.isEmpty()?0:startAt(atWord(word)+1);}
 }

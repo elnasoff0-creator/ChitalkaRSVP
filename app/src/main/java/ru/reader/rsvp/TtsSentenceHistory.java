@@ -15,10 +15,10 @@ final class TtsSentenceHistory {
     void capturePause(int word){
         observe(word);pausedCurrent=current;
         // A jump may have skipped sentences; the previous *text* sentence wins.
-        pausedPrevious=current<0?-1:Math.max(0,current-1);
+        pausedPrevious=current<0?-1:index.atWord(index.previous(index.startAt(current)));
     }
     int previousOnResume(int fallbackWord){
-        int id=pausedPrevious>=0?pausedPrevious:index.atWord(fallbackWord)-1;
+        int id=pausedPrevious>=0?pausedPrevious:index.atWord(index.previous(fallbackWord));
         return index.startAt(Math.max(0,id));
     }
     int currentOnResume(int fallbackWord){
@@ -26,7 +26,7 @@ final class TtsSentenceHistory {
         return index.startAt(Math.max(0,id));
     }
     void clearPause(){pausedCurrent=-1;pausedPrevious=-1;}
-    void manuallySelect(int word){current=index.atWord(word);previous=current<0?-1:Math.max(0,current-1);clearPause();}
+    void manuallySelect(int word){current=index.atWord(word);previous=current<0?-1:index.atWord(index.previous(index.startAt(current)));clearPause();}
     int currentSentence(){return current;}
     int previousSentence(){return previous;}
 }

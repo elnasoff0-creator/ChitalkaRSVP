@@ -961,7 +961,7 @@ public class AudioPlaybackService extends Service implements TextToSpeech.OnInit
     }
     private int currentSpokenTtsWord(){
         int[] range=currentTtsWordRange();
-        return sentenceIndex.size()>0?sentenceIndex.wordAtChar(range[0]):getTtsAnchorWord();
+        return !sentenceIndex.isEmpty()?sentenceIndex.wordAtChar(range[0]):getTtsAnchorWord();
     }
     public int getTtsAnchorWord(){return chunkWordPositions.isEmpty()?0:chunkWordPositions.get(Math.max(0,Math.min(ttsPosition,chunkWordPositions.size()-1)));}
     public int getTtsTotalWords(){return ttsWordCount;}

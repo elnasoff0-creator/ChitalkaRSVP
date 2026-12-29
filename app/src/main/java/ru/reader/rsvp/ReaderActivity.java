@@ -44,7 +44,6 @@ public class ReaderActivity extends NavigationActivity {
     private BookChapterIndex actualChapters=BookChapterIndex.empty();
     private UnifiedBookSession bookSession;
     private final SentenceIndex emptySentences=SentenceIndex.fromText("");
-    private Thread speechWarmup;
     private SentenceIndex sentences(){return bookSession==null?emptySentences:bookSession.sentenceIndex();}
     private View openingOverlay;
     private boolean shellAwaitingBook;
@@ -2777,7 +2776,7 @@ public class ReaderActivity extends NavigationActivity {
         if(liveTranslation!=null){if(next!=NORMAL)liveTranslation.openReady(next);return;}if(translationOpening)return;
         final int request=++modeRequestSerial;
         if(next<0||next>TTS||next==mode)return;
-        if(next==TTS&&bookSession!=null&&!bookSession.speechReady()){
+        if(next==TTS&&ttsLocal&&bookSession!=null&&!bookSession.speechReady()){
             UnifiedBookSession session=bookSession;
             Thread worker=new Thread(()->{session.prepareSpeech();runOnUiThread(()->{if(!isDestroyed()&&!isFinishing()&&bookSession==session&&request==modeRequestSerial)setMode(TTS);});},"reader-tts-index");
             worker.start();return;
@@ -2980,9 +2979,8 @@ public class ReaderActivity extends NavigationActivity {
         if(liveTranslation!=null){ReaderLiveTranslation live=liveTranslation;live.persistPosition();live.stop();liveTranslation=null;mode=live.readingMode;translationOpening=true;applyFullscreenUi();}
         cancelInlineTasks();
         if(bookLoadThread!=null)bookLoadThread.interrupt();
-        if(speechWarmup!=null)speechWarmup.interrupt();
         applyEffectivePages();if(liveLoading!=null){liveLoading.setVisibility(View.GONE);liveLoading=null;}
-        final boolean initialSpeech=mode==TTS;
+        final boolean initialSpeech=mode==TTS&&ttsLocal;
         final int fallbackIndex=index;
         final boolean legacyPosition=!reset&&!getIntent().hasExtra("word_index")
             &&!prefs.contains("book_shared_word:"+uri.toString())&&!prefs.contains("position:"+uri.toString());
@@ -3070,12 +3068,6 @@ public class ReaderActivity extends NavigationActivity {
                 if(shellAwaitingBook&&sceneRoot!=null)buildReaderContent();else draw();saveLight(true);resolveNextTextWork();
                 if(returningFromLive&&!readerWasPaused){chteicoResumed=true;handler.removeCallbacks(chteicoReadTick);handler.postDelayed(chteicoReadTick,10000);
                     if(!localStateReceiverRegistered){IntentFilter stateFilter=new IntentFilter(AudioPlaybackService.ACTION_STATE);if(Build.VERSION.SDK_INT>=33)this.registerReceiver(localStateReceiver,stateFilter,Context.RECEIVER_NOT_EXPORTED);else this.registerReceiver(localStateReceiver,stateFilter);localStateReceiverRegistered=true;}}
-                if(!session.speechReady()&&sceneRoot!=null){
-                    final View frame=sceneRoot;
-                    frame.post(()->{if(isDestroyed()||isFinishing()||loadSerial!=bookLoadSerial)return;
-                        speechWarmup=new Thread(()->{if(!Thread.currentThread().isInterrupted())session.prepareSpeech();},"reader-speech-index");
-                        speechWarmup.setPriority(Thread.MIN_PRIORITY);speechWarmup.start();});
-                }
                 initialSpeechCatchUp=mode==TTS&&!reset;
                 if(initialSpeechCatchUp&&ttsLocal){AudioPlaybackService local=AudioPlaybackService.instance;
                     if(local!=null&&local.isTtsMode()&&docUri.equals(local.getTtsBookUri()))resumeTtsFollowEpoch=viewportNavigationEpoch;}
@@ -3563,7 +3555,7 @@ public class ReaderActivity extends NavigationActivity {
                         if(shouldResume){if(ReaderDiagnosticLog.enabled()) EdgeStartupTrace.begin("force_edge");}
                     }else if(ttsPlayer!=null)ttsPlayer.pause();
                     releaseTts();ttsLocal=localChoice;
-                    if(!localChoice&&sentences().size()>0){
+                    if(!localChoice&&!sentences().isEmpty()){
                         // Force-switch always restarts at the complete sentence.
                         // A later service bind must not reset the anchor to word #2.
                         int first=sentences().beginning(index);
@@ -3813,7 +3805,7 @@ public class ReaderActivity extends NavigationActivity {
         if(localStateReceiverRegistered){try{this.unregisterReceiver(localStateReceiver);}catch(Exception ignored){}localStateReceiverRegistered=false;}
         if(translationWorker!=null)translationWorker.interrupt();
         cancelInlineTasks();inlineExecutor.shutdownNow();
-        bookLoadSerial++;modeRequestSerial++;if(bookLoadThread!=null)bookLoadThread.interrupt();if(speechWarmup!=null)speechWarmup.interrupt();
+        bookLoadSerial++;modeRequestSerial++;if(bookLoadThread!=null)bookLoadThread.interrupt();
         if(!pinnedWebUri.isEmpty())WebPageImporter.unpin(pinnedWebUri);
         if(ttsScrollController!=null){ttsScrollController.dispose();ttsScrollController=null;}
         dismissSelectionMenu();

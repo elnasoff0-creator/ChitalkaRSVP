@@ -16,66 +16,105 @@ final class UnifiedBookSession {
     private volatile SpeechIndexes speech;
     private volatile String contentHash;
     String contentHash(){String ready=contentHash;if(ready!=null)return ready;synchronized(this){if(contentHash==null)contentHash=TranslationProtocol.hash(book.text);return contentHash;}}
+    private final Object positionsLock=new Object();
+    private volatile java.util.ArrayList<Integer> positions;
+    private volatile SentenceIndex localSentences;
     private static final class SpeechIndexes {
-        final java.util.ArrayList<Integer> positions;
         final java.util.ArrayList<SentenceChunks.Chunk> segments;
-        final SentenceIndex sentences;
-        SpeechIndexes(BookLoader.Book book,ReadingWordMap words){
-            positions=new java.util.ArrayList<>(words.starts.length);
-            for(int value:words.starts)positions.add(value);
-            segments=EdgeSentenceBoundary.splitIndexed(book.text,positions);
-            sentences=SentenceIndex.fromSourceChunks(segments,positions);
+        SpeechIndexes(BookLoader.Book book,java.util.ArrayList<Integer> words){
+            segments=EdgeSentenceBoundary.splitIndexed(book.text,words);
         }
     }
-    synchronized void prepareSpeech(){if(speech==null)speech=new SpeechIndexes(book,words);}
+    // Local Android TTS / explicit whole-book work still need a full list.
+    synchronized void prepareSpeech(){if(speech==null)speech=new SpeechIndexes(book,ttsWordPositions());}
     boolean speechReady(){return speech!=null;}
-    java.util.ArrayList<Integer> ttsWordPositions(){prepareSpeech();return speech.positions;}
+    java.util.ArrayList<Integer> ttsWordPositions(){
+        java.util.ArrayList<Integer> ready=positions;if(ready!=null)return ready;
+        synchronized(positionsLock){
+            if(positions==null){
+                ready=new java.util.ArrayList<>(words.starts.length);
+                for(int value:words.starts)ready.add(value);
+                positions=ready;
+            }
+            return positions;
+        }
+    }
     java.util.ArrayList<SentenceChunks.Chunk> speechSegments(){prepareSpeech();return speech.segments;}
-    SentenceIndex sentenceIndex(){prepareSpeech();return speech.sentences;}
-    /** Bounded, seek-local grouping. Never indexes preceding chapters merely to
-     * start speech at a late bookmark. The last open group is omitted until the
-     * next window, so extending the window cannot change published clip keys. */
+    SentenceIndex sentenceIndex(){
+        SentenceIndex ready=localSentences;if(ready!=null)return ready;
+        // A separate short lock: never wait for the full speech/group index.
+        synchronized(words){
+            if(localSentences==null)localSentences=SentenceIndex.lazy(book.text,ttsWordPositions());
+            return localSentences;
+        }
+    }
+    private boolean resetBetween(SentenceChunks.Chunk before,SentenceChunks.Chunk after){
+        String gap=book.text.substring(before.toChar,after.fromChar);
+        return gap.contains("\n\n")||gap.contains("\r\n\r\n")||
+            (book.chapters.size()>0&&book.chapters.atChar(before.fromChar)!=book.chapters.atChar(after.fromChar));
+    }
+    /** Seek-local natural sentence window, irrespective of total book length. */
     java.util.ArrayList<SentenceChunks.Chunk> edgeWindow(
             EdgeSpeechTextTransform.Options options,EdgeSpeechLayout layout,int word){
-        int at=sentenceIndex().atWord(Math.max(0,word));
-        java.util.ArrayList<SentenceChunks.Chunk> sentences=speechSegments();
-        java.util.ArrayList<SentenceChunks.Chunk> empty=new java.util.ArrayList<>();
-        if(at<0||at>=sentences.size())return empty;
-        int from=at;
-        // Adaptive groups reset at paragraph/chapter boundaries. Include the
-        // preceding paragraph to retain the same grouping as a full book.
+        SentenceIndex index=sentenceIndex();
+        java.util.ArrayList<SentenceChunks.Chunk> sentences=new java.util.ArrayList<>();
+        SentenceChunks.Chunk target=index.atWordRange(word);
+        if(target==null)return sentences;
+        SentenceChunks.Chunk first=target;
         if(layout.liveMode==1){
-            int limit=Math.max(0,at-512);
-            while(from>limit){
-                SentenceChunks.Chunk before=sentences.get(from-1),here=sentences.get(from);
-                String gap=book.text.substring(before.toChar,here.fromChar);
-                boolean chapter=book.chapters.size()>0&&
-                    book.chapters.atChar(before.fromChar)!=book.chapters.atChar(here.fromChar);
-                if(chapter||gap.contains("\n\n")||gap.contains("\r\n\r\n"))break;
-                from--;
+            // Preserve the established adaptive grouping from a real paragraph
+            // reset, with the same bounded fallback as v233.
+            int steps=0;
+            while(first.fromWord>0&&steps<512){
+                SentenceChunks.Chunk prior=index.atWordRange(first.fromWord-1);
+                if(prior==null||prior.fromWord>=first.fromWord||resetBetween(prior,first))break;
+                first=prior;steps++;
             }
-            // No safe reset within a bounded search: use sentence grouping
-            // locally rather than blocking on earlier chapters.
-            if(from==limit&&from>0)layout=EdgeSpeechLayout.sentences();
+            if(steps==512&&first.fromWord>0){layout=EdgeSpeechLayout.sentences();first=target;}
         }
-        int end=Math.min(sentences.size(),at+160);
-        // Finish on a stable paragraph/chapter boundary where possible.
-        if(layout.liveMode==1&&end<sentences.size()){
-            int max=Math.min(sentences.size(),end+100);
-            for(int i=end;i<max;i++){
-                SentenceChunks.Chunk before=sentences.get(i-1),here=sentences.get(i);
-                String gap=book.text.substring(before.toChar,here.fromChar);
-                boolean chapter=book.chapters.size()>0&&
-                    book.chapters.atChar(before.fromChar)!=book.chapters.atChar(here.fromChar);
-                if(chapter||gap.contains("\n\n")||gap.contains("\r\n\r\n")){end=i;break;}
-            }
+        SentenceChunks.Chunk next=first;
+        int following=0;
+        while(next!=null){
+            sentences.add(next);
+            if(next.fromWord>=target.fromWord)following++;
+            if(next.toWord>=index.wordCount()){next=null;break;}
+            SentenceChunks.Chunk after=index.atWordRange(next.toWord);
+            if(after==null||after.fromWord<=next.fromWord){next=null;break;}
+            next=after;
+            if(following>=21&&(layout.liveMode!=1||resetBetween(sentences.get(sentences.size()-1),next)||following>=121))break;
         }
-        java.util.ArrayList<SentenceChunks.Chunk> result=EdgeSpeechSegments.splitIndexed(
-            book.text,book.chapters,
+        java.util.ArrayList<SentenceChunks.Chunk> result=EdgeSpeechSegments.splitIndexed(book.text,book.chapters,
             value->options==null?EdgeSpeechSize.fits(value):options.fitsSpeech(value),
-            layout,new java.util.ArrayList<>(sentences.subList(from,end)),ttsWordPositions());
-        if(end<sentences.size()&&!result.isEmpty())result.remove(result.size()-1);
+            layout,sentences,ttsWordPositions());
+        // Sentence layout is stable even at a window edge. Adaptive grouping
+        // drops its possibly open tail only if there is another sentence.
+        if(layout.liveMode==1&&next!=null&&!result.isEmpty()&&!resetBetween(sentences.get(sentences.size()-1),next))
+            result.remove(result.size()-1);
         return result;
+    }
+    java.util.ArrayList<SentenceChunks.Chunk> edgeWindow(EdgeSpeechTextTransform.Options options,
+            EdgeSpeechLayout layout,int word,java.util.Set<Integer> readest){
+        if(readest.isEmpty())return edgeWindow(options,layout,word);
+        java.util.ArrayList<SentenceChunks.Chunk> sentence=edgeWindow(options.withoutPauseRules(),EdgeSpeechLayout.sentences(),word);
+        if(readest.size()==Math.max(1,book.chapters.size()))return sentence;
+        return EdgeReadestChapterPlan.mix(edgeWindow(options,layout,word),sentence,book.chapters,readest);
+    }
+    /** A complete single chapter plan, only for background publication. */
+    java.util.ArrayList<SentenceChunks.Chunk> readestChapterGroups(EdgeSpeechTextTransform.Options options,int chapter){
+        java.util.ArrayList<Integer> offsets=ttsWordPositions();
+        int start=chapter==0?0:SentenceChunks.lowerBound(offsets,book.chapters.get(chapter).startChar);
+        int end=chapter+1<book.chapters.size()?SentenceChunks.lowerBound(offsets,book.chapters.get(chapter+1).startChar):offsets.size();
+        java.util.ArrayList<SentenceChunks.Chunk> parts=new java.util.ArrayList<>();
+        SentenceIndex index=sentenceIndex();
+        for(int word=start;word<end;){
+            SentenceChunks.Chunk part=index.atWordRange(word);
+            if(part==null||part.toWord<=word)break;
+            parts.add(part);
+            word=part.toWord;
+        }
+        java.util.ArrayList<SentenceChunks.Chunk> groups=EdgeSpeechSegments.splitIndexed(book.text,book.chapters,options::fitsSpeech,EdgeSpeechLayout.sentences(),parts,offsets);
+        groups.removeIf(part->part.fromWord<start||part.fromWord>=end);
+        return groups;
     }
     private volatile ReaderTextReanchor openingMigration;
     int translateOpeningWord(int old){ReaderTextReanchor m=openingMigration;return m==null?old:m.word(old); }
@@ -100,54 +139,6 @@ final class UnifiedBookSession {
             edgeGroupsRevision=revision;
         }
         return edgeGroups;
-    }
-    /** A local stable paragraph prefix also works for late-chapter seeks.
-     * Adaptive live groups restart at chapter/paragraph boundaries. Legacy
-     * blocks do not have this guarantee and keep their original full-index path.
-     */
-    java.util.ArrayList<SentenceChunks.Chunk> startupEdgeGroups(EdgeSpeechTextTransform.Options options,
-            EdgeSpeechLayout layout,int word){
-        int at=sentenceIndex().atWord(word);
-        if(at<0)return new java.util.ArrayList<>();
-        java.util.ArrayList<SentenceChunks.Chunk> sentences=speechSegments();
-        if(at>=sentences.size())return new java.util.ArrayList<>();
-        if(at<=512)return EdgeSpeechSegments.startupPrefix(book.text,book.chapters,
-            text->options==null?EdgeSpeechSize.fits(text):options.fitsSpeech(text),layout,
-            sentences,ttsWordPositions(),at);
-        if(layout.liveMode==0)return new java.util.ArrayList<>();
-        // Sentence mode has no cross-sentence grouping, so it is safe to start
-        // at the selected sentence even without a paragraph separator.
-        if(layout.liveMode==2){
-            int count=Math.min(sentences.size(),at+65);
-            if(count==sentences.size())return new java.util.ArrayList<>();
-            java.util.ArrayList<SentenceChunks.Chunk> prefix=EdgeSpeechSegments.splitIndexed(
-                book.text,book.chapters,
-                text->options==null?EdgeSpeechSize.fits(text):options.fitsSpeech(text),layout,
-                new java.util.ArrayList<>(sentences.subList(at,count)),ttsWordPositions());
-            if(!prefix.isEmpty())prefix.remove(prefix.size()-1);
-            return prefix;
-        }
-        int from=-1;
-        int limit=Math.max(1,at-512);
-        for(int i=at;i>=limit;i--){
-            // Look for a definite layout reset, not an arbitrary cut in a sentence.
-            if(i<=0){from=0;break;}
-            SentenceChunks.Chunk previous=sentences.get(i-1),current=sentences.get(i);
-            String between=book.text.substring(previous.toChar,current.fromChar);
-            if(between.contains("\n\n")||between.contains("\r\n\r\n")||
-               book.chapters.size()>0&&book.chapters.atChar(previous.fromChar)!=book.chapters.atChar(current.fromChar)){
-                from=i;break;
-            }
-        }
-        if(from<0)return new java.util.ArrayList<>();
-        int count=Math.min(sentences.size(),at+65);
-        if(count==sentences.size())return new java.util.ArrayList<>();
-        java.util.ArrayList<SentenceChunks.Chunk> prefix=EdgeSpeechSegments.splitIndexed(
-            book.text,book.chapters,
-            text->options==null?EdgeSpeechSize.fits(text):options.fitsSpeech(text),layout,
-            new java.util.ArrayList<>(sentences.subList(from,count)),ttsWordPositions());
-        if(!prefix.isEmpty())prefix.remove(prefix.size()-1);
-        return prefix;
     }
     private UnifiedBookSession(String u,String rev,BookLoader.Book b,ReadingWordMap w){
         uri=u;revision=rev;book=b;words=w;blocks=new BookChunkIndex(b.text,w,560);
