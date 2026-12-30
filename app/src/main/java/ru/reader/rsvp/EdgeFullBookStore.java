@@ -58,7 +58,14 @@ final class EdgeFullBookStore {
             if(j.uri.isEmpty())return null;
             j.title=o.optString("title","Книга");j.voice=o.optString("voice","ru-RU-SvetlanaNeural");
             j.rate=o.optString("rate","+0%");j.chars=o.optInt("chars",EdgeSpeechSegments.MAX);
-            String work=o.optString("mp3Dir","");if(!work.isEmpty())j.mp3Dir=new File(work);
+            String work=o.optString("mp3Dir","");if(!work.isEmpty()){
+                j.mp3Dir=new File(work);
+                if(!j.mp3Dir.isDirectory()&&j.mp3Dir.getParentFile()!=null&&folder.getParentFile()!=null){
+                    File filesRoot=folder.getParentFile().getParentFile();
+                    File migrated=new File(new File(new File(filesRoot,"PROChitalka/EdgeWork/Books"),j.mp3Dir.getParentFile().getName()),"EdgeTTS");
+                    if(migrated.isDirectory())j.mp3Dir=migrated;
+                }
+            }
             j.autoContinue=o.optBoolean("autoContinue",false);
             j.modified=o.optLong("modified",0);
             JSONArray list=o.optJSONArray("tasks");

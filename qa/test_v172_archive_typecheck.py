@@ -27,6 +27,14 @@ STUBS['ru/reader/rsvp/EdgeReadestChapterPlan.java']='package ru.reader.rsvp; cla
 STUBS['ru/reader/rsvp/EdgeReadestAudio.java']='package ru.reader.rsvp; class EdgeReadestAudio {static void rememberArchived(java.io.File f,org.json.JSONObject row){}}'
 STUBS['ru/reader/rsvp/EdgeDictionaryStore.java']='package ru.reader.rsvp; class EdgeDictionaryStore {static EdgeDictionaryStore get(android.content.Context c){return new EdgeDictionaryStore();} int revisionNumber(){return 0;}}'
 STUBS['ru/reader/rsvp/DownloadOperationCoordinator.java']='package ru.reader.rsvp; class DownloadOperationCoordinator {static boolean blocked(String s){return false;}}'
+STUBS['ru/reader/rsvp/EdgeReadestAudio.java']=STUBS['ru/reader/rsvp/EdgeReadestAudio.java'].replace('class EdgeReadestAudio {','class EdgeReadestAudio {static void annotate(java.io.File f,org.json.JSONObject row,int gap){ }')
+STUBS['ru/reader/rsvp/UnifiedBookSession.java']='package ru.reader.rsvp; class UnifiedBookSession {static UnifiedBookSession open(android.content.Context c,android.net.Uri u){return null;} Book book; static class Book {BookChapterIndex chapters;} java.util.ArrayList<Integer> ttsWordPositions(){return null;}}'
+STUBS['ru/reader/rsvp/EdgeDictionaryStore.java']=STUBS['ru/reader/rsvp/EdgeDictionaryStore.java'].replace('class EdgeDictionaryStore {','class EdgeDictionaryStore {EdgeSpeechTextTransform.Options options(){return null;}')
+STUBS['ru/reader/rsvp/EdgeSpeechTextTransform.java']='package ru.reader.rsvp; class EdgeSpeechTextTransform {static class Options {Options withoutPauseRules(){return this;} Result apply(String s){return null;}} static class Result {String spoken="";String mapHash(){return "";} EdgeWordTimings.TimingRead readTimings(java.io.File f){return null;}}}'
+STUBS['ru/reader/rsvp/EdgeWordTimings.java']=STUBS['ru/reader/rsvp/EdgeWordTimings.java'].replace('class EdgeWordTimings {','class EdgeWordTimings {static class TimingRead {java.util.List<Word> words;}')
+STUBS['ru/reader/rsvp/SentenceChunks.java']='package ru.reader.rsvp; class SentenceChunks {static class Chunk {int fromChar,fromWord;}}'
+STUBS['ru/reader/rsvp/EdgeSentenceBoundary.java']='package ru.reader.rsvp; class EdgeSentenceBoundary {static java.util.ArrayList<SentenceChunks.Chunk> split(String s){return null;}}'
+STUBS['ru/reader/rsvp/EdgeSentenceSeek.java']='package ru.reader.rsvp; class EdgeSentenceSeek {static long at(int c,String s,java.util.List<EdgeWordTimings.Word> words){return 0;}}'
 project = Path(__file__).resolve().parents[1]
 actual = project / "app/src/main/java/ru/reader/rsvp/EdgeChapterArchive.java"
 with tempfile.TemporaryDirectory(prefix="edge-archive-javac-") as tmp:

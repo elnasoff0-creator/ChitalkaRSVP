@@ -17,7 +17,7 @@ public final class TestTranslationAndAdaptive213 {
         yes(TranslationGlossary.parse("\uFEFFОригинал;Замена\r\n\"a;b\";\"c\"\"d\"\n").get(0)[1].equals("c\"d"),"CSV quotes");
         try{TranslationGlossary.parse("\"unclosed;bad");throw new AssertionError("accepted invalid CSV");}catch(IllegalArgumentException expected){}
         List<SelectionMenuStore.Item> menu=SelectionMenuStore.decode("quote:0,copy:1,quote:1,unknown:1");
-        yes(menu.size()==7&&menu.get(0).id==5&&!menu.get(0).enabled&&menu.get(1).id==1,"stable preference merge");
+        yes(menu.size()==8&&menu.get(7).id==7&&menu.get(7).enabled&&menu.get(0).id==5&&!menu.get(0).enabled&&menu.get(1).id==1,"stable preference merge");
         for(SelectionMenuStore.Item item:menu)item.enabled=false;
         yes(SelectionMenuStore.decode(SelectionMenuStore.encode(menu)).stream().noneMatch(i->i.enabled),"all off persists");
         yes(SelectionMenuStore.decode("").stream().allMatch(i->i.enabled),"reset");

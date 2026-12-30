@@ -34,6 +34,7 @@ public final class EdgeFullBookService extends Service {
     static final String EXTRA_URI="book_uri",EXTRA_TITLE="book_title",EXTRA_VOICE="edge_voice";
     static final String EXTRA_RATE="edge_rate",EXTRA_CHARS="edge_chars",EXTRA_CHAPTER="edge_chapter";
     static final String EXTRA_FORCE="edge_force_reload";
+    static final String EXTRA_CHAPTERS="edge_dictionary_chapters";
     private static final String CHANNEL="edge_full_book";
     private static final int NOTIFICATION_ID=1472;
     private final ExecutorService worker=Executors.newSingleThreadExecutor();
@@ -114,7 +115,7 @@ public final class EdgeFullBookService extends Service {
             EdgeSpeechTextTransform.Result converted=speech.apply(part.text);
             if(converted.skipSynthesis()||EdgeReadestPolicy.decorative(part.text))continue;
             JSONObject row=new JSONObject();row.put("start",part.fromWord).put("end",part.toWord);
-            row.put("text",part.text).put("key",converted.cacheKey(job.voice,"+0%")).put("readest",true).put("rate","+0%");
+            row.put("text",part.text).put("key",converted.cacheKey(job.voice,"+0%")).put("readest",true).put("rate","+0%").put("mapHash",converted.mapHash());
             int chapter=EdgeReadestChapterPlan.chapter(book.chapters,part.fromChar);
             row.put("gapMs",EdgeReadestPolicy.gapAfter(raw,part.toChar,part.text,chapter+1<book.chapters.size()&&part.toChar>=book.chapters.get(chapter+1).startChar-1));
             index.put(row);
@@ -163,7 +164,9 @@ public final class EdgeFullBookService extends Service {
                 int chars=EdgeSegmentSettings.clamp(intent.getIntExtra(EXTRA_CHARS,EdgeSegmentSettings.DEFAULT));
                 EdgeFullBookStore.Job created=EdgeFullBookStore.create(this,uri,title==null?"Книга":title,
                     voice==null?"ru-RU-SvetlanaNeural":voice,rate==null?"+0%":rate,chars);
-                EdgeFullBookStore.chooseChapter(created,intent.getIntExtra(EXTRA_CHAPTER,-1),
+                int[] selected=intent.getIntArrayExtra(EXTRA_CHAPTERS);
+                if(selected!=null){for(int number:selected)if(number>=0)EdgeFullBookStore.chooseChapter(created,number,false);}
+                else EdgeFullBookStore.chooseChapter(created,intent.getIntExtra(EXTRA_CHAPTER,-1),
                     intent.getBooleanExtra(EXTRA_FORCE,false));
                 // Multiple chapter taps append independent durable tasks.
                 // Never interrupt another chapter simply because it shares a book URI.
@@ -232,6 +235,7 @@ public final class EdgeFullBookService extends Service {
         }
     }
     private void runJob(EdgeFullBookStore.Job job){
+        job.mp3Dir=new File(EdgeBookStorage.bookFolder(this,job.uri,job.title),"EdgeTTS");job.mp3Dir.mkdirs();
         if(job.chapter==EdgeFullBookStore.PLAN){
             try{
                 BookLoader.Book book=prepared(job).book;
@@ -271,6 +275,11 @@ public final class EdgeFullBookService extends Service {
                 JSONObject row=index.getJSONObject(k);
                 if(only!=null&&EdgeChapterArchive.chapterFor(book.chapters,wordOffsets,row.optInt("start",0))!=job.chapter)continue;
                 eligible++;
+            }
+            if(!job.forceReload&&eligible>0&&EdgeChapterArchive.acceptUnchangedPacked(this,job.uri,job.title,index,
+                    book.chapters,wordOffsets,job.chapter,speechOptions.revision)){
+                EdgeFullBookStore.progress(job,eligible,eligible,null);EdgeFullBookStore.status(job,EdgeFullBookStore.DONE);
+                DownloadChangeBus.progress(this,"edge:"+job.uri,"edge:"+job.chapter,100,100,true);return;
             }
             // Restoring every existing chapter for each individual job is expensive.
             // Read SAF only if a clip needed for THIS chapter is actually absent.
@@ -423,8 +432,7 @@ public final class EdgeFullBookService extends Service {
                     "edge:"+job.chapter,completed,eligible,false);
                 notifyProgress(job.title,completed,eligible);
             }
-            // Commit the original MP3 fragments and WordBoundary timings without merging.
-            // One MP3 per CHAPTER is created only during explicit audiobook export.
+            // Completed Edge chapters now use one packed MP3 and one timing manifest.
             if(!EdgeFullBookStore.running(job))return;
             if(EdgeDictionaryStore.get(this).revisionNumber()!=speechOptions.revision){
                 lastPrepared=null;EdgeFullBookStore.status(job,EdgeFullBookStore.QUEUED);return;

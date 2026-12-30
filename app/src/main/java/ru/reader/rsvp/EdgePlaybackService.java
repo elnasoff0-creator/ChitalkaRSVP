@@ -342,6 +342,7 @@ public final class EdgePlaybackService extends Service {
     public void setListener(Listener value) {listeners.clear();addListener(value);}
     public String currentBookId(){return activeBookId;}
     public void prepareBook(String id) {
+        if(!java.util.Objects.equals(id,activeBookId))++previewToken;
         String requested=id==null?"":id;
         if(requestedPlay&&!requested.equals(activeBookId)){
             pendingBookId=requested; // OPEN/PREPARE never interrupts an audible Edge session.
@@ -631,7 +632,22 @@ public final class EdgePlaybackService extends Service {
         player.pause();updateNotification();updateSession();notifyState();
         // Keep focus registered so the call-end monitor can restore playback.
     }
+    private long previewToken=0;
+    private String previewBook="";
+    /** Unlike a user Pause, preview does not arm sentence rewind. */
+    long pauseForPreview(){
+        if(!requestedPlay||player==null)return -1;
+        long token=++previewToken;previewBook=activeBookId;rewindAfterUserPause=false;
+        if(ttsSleepClock!=null)ttsSleepClock.freeze();
+        requestedPlay=false;requestedPlayAtMs=0;player.pause();focus.release();
+        updateNotification();updateSession();notifyState();return token;
+    }
+    void finishPreview(long token){
+        if(token!=previewToken||requestedPlay||player==null||!previewBook.equals(activeBookId))return;
+        rewindAfterUserPause=false;play();
+    }
     public void play() {
+        ++previewToken;
         if(!requestedPlay && rewindAfterUserPause){
             rewindAfterUserPause=false;
             if(resumeSelection!=null)resumeSelection.selectResumeSentence();
@@ -658,6 +674,7 @@ public final class EdgePlaybackService extends Service {
         notifyState();
     }
     public void pause() {
+        ++previewToken;
         pausedForTelephone=false;
         if(requestedPlay){
             if(pauseSelection!=null)pauseSelection.run();
@@ -672,6 +689,7 @@ public final class EdgePlaybackService extends Service {
         notifyState();
     }
     public void stopAudio() {
+        ++previewToken;
         rewindAfterUserPause=false;
         if(ttsSleepClock!=null)ttsSleepClock.freeze();
         requestedPlay=false;requestedPlayAtMs=0;

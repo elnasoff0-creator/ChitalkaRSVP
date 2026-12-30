@@ -1140,6 +1140,25 @@ public class ReaderActivity extends NavigationActivity {
         textList.scrollBy(0,delta);
         return true;
     }
+    private ReaderSpeechPreview speechPreview;
+    private void speakSelection(){
+        if(speechPreview!=null&&speechPreview.active()){speechPreview.stop();return;}
+        String selected=selectedText();if(selected.trim().isEmpty())return;
+        if(speechPreview==null)speechPreview=new ReaderSpeechPreview(this);
+        final EdgePlaybackService playback=ttsPlayer;
+        final long token=playback!=null?playback.pauseForPreview():-1;
+        final AudioPlaybackService local=AudioPlaybackService.instance;
+        final long localToken=token<0&&local!=null&&local.isTtsMode()&&docUri.equals(local.getTtsBookUri())?local.pauseForPreview():-1;
+        int from=selectedStartChar(),to=selectedEndChar(),contextStart=from,contextEnd=to;
+        SentenceChunks.Chunk first=sentences().atWordRange(selectionFrom),last=sentences().atWordRange(selectionTo);
+        if(first!=null)contextStart=Math.min(from,first.fromChar);
+        if(last!=null)contextEnd=Math.max(to,last.toChar);
+        contextStart=Math.max(0,contextStart);contextEnd=Math.min(body.length(),contextEnd);
+        speechPreview.start(body.substring(contextStart,contextEnd),from-contextStart,to-contextStart,()->{
+            if(playback!=null&&token>=0)playback.finishPreview(token);
+            if(local!=null&&localToken>=0&&AudioPlaybackService.instance==local)local.finishPreview(localToken);
+        });
+    }
     private void showSelectionMenu(){
         dismissSelectionMenu();if(selectionFrom<0||sceneRoot==null)return;
         LinearLayout actions=new LinearLayout(this);actions.setOrientation(LinearLayout.HORIZONTAL);
@@ -1148,7 +1167,7 @@ public class ReaderActivity extends NavigationActivity {
         final int[] icons=SelectionMenuStore.ICONS;
         final String[] names=SelectionMenuStore.NAMES;
         final Runnable[] callbacks={this::pickSelectionColor,this::copySelectedText,this::editSelectedNote,
-            this::dictionarySelected,this::bookmarkSelection,this::saveSelectionQuote,this::translateSelection};
+            this::dictionarySelected,this::bookmarkSelection,this::saveSelectionQuote,this::translateSelection,this::speakSelection};
         int visible=0;
         for(SelectionMenuStore.Item item:SelectionMenuStore.load(this)){
             if(!item.enabled)continue;int i=item.id;
@@ -3159,6 +3178,7 @@ public class ReaderActivity extends NavigationActivity {
             &&("edge:"+docUri).equals(ttsPlayer.currentBookId());
     }
     private void toggleTtsPlayback(){
+        if(speechPreview!=null&&speechPreview.active()){speechPreview.stop();return;}
         final boolean launchingEdge=!ttsLocal&&!backupTtsForThisBook()&&!ttsCurrentlyPlaying();
         if(launchingEdge){if(ReaderDiagnosticLog.enabled()) EdgeStartupTrace.begin("play_button");}
         long permissionStart=ReaderDiagnosticLog.diagnosticTime();
@@ -3773,6 +3793,7 @@ public class ReaderActivity extends NavigationActivity {
         resolveNextTextWork();
     }
     @Override protected void onPause(){
+        if(speechPreview!=null)speechPreview.stop();
         if(mode==TTS&&!readerWasPaused)refreshTtsPosition();
         // Save the visible page, not an earlier playback cursor, before layout changes.
         if(fullscreenPagesActive&&mode==NORMAL&&liveTranslation==null&&!translationOpening&&!restoringScroll&&textList!=null&&textList.getVisibility()==View.VISIBLE){
@@ -3799,6 +3820,7 @@ public class ReaderActivity extends NavigationActivity {
         chteicoCompleteIfReachedEnd();save();stop();applySystemBars(fullscreenPagesActive);super.onPause();
     }
     @Override protected void onDestroy(){
+        if(speechPreview!=null)speechPreview.stop();
         imageGallery.clear();illustrationLoader.close();
         handler.removeCallbacks(readerSleepTick);if(textList!=null)textList.resetPages();
         if(liveTranslation!=null){liveTranslation.persistPosition();liveTranslation.stop();liveTranslation=null;}

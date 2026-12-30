@@ -9,9 +9,9 @@ import java.util.List;
 /** Stable IDs; old preferences never lose new actions or reorder existing ones. */
 final class SelectionMenuStore {
     static final String KEY="selection_menu_v213";
-    static final String[] IDS={"color","copy","note","dictionary","bookmark","quote","translate"};
-    static final String[] NAMES={"Цвет","Копировать","Заметка","Словарь","Закладка","Цитата","Перевести"};
-    static final int[] ICONS={R.drawable.ic_reader_selection_color,R.drawable.ic_reader_selection_copy,R.drawable.ic_reader_selection_note,R.drawable.ic_reader_selection_dictionary,R.drawable.ic_bookmark,R.drawable.ic_reader_quote,R.drawable.ic_translate};
+    static final String[] IDS={"color","copy","note","dictionary","bookmark","quote","translate","speak"};
+    static final String[] NAMES={"Цвет","Копировать","Заметка","Словарь","Закладка","Цитата","Перевести","Озвучить"};
+    static final int[] ICONS={R.drawable.ic_reader_selection_color,R.drawable.ic_reader_selection_copy,R.drawable.ic_reader_selection_note,R.drawable.ic_reader_selection_dictionary,R.drawable.ic_bookmark,R.drawable.ic_reader_quote,R.drawable.ic_translate,R.drawable.ic_reader_selection_speak};
     static final class Item { final int id; boolean enabled; Item(int id,boolean enabled){this.id=id;this.enabled=enabled;} }
     private static SharedPreferences prefs(Context c){return c.getSharedPreferences("reader",0);}
     static ArrayList<Item> decode(String value){

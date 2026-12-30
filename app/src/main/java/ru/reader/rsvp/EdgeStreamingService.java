@@ -106,8 +106,73 @@ public final class EdgeStreamingService extends Service {
         if(destroyed||generation!=bookLoadGeneration||!bookReady||archiveScanGeneration==generation)return;
         archiveScanGeneration=generation;
         final String uri=bookUri,name=title;
-        work(archiveScan,uri,()->EdgeChapterArchive.refreshLayout(this,uri,name,
-            ()->generation==bookLoadGeneration&&!Thread.currentThread().isInterrupted()));
+        work(archiveScan,uri,()->{
+            EdgeChapterArchive.refreshLayout(this,uri,name,
+                ()->generation==bookLoadGeneration&&!Thread.currentThread().isInterrupted());
+            main.post(()->{if(!destroyed&&generation==bookLoadGeneration){
+                migrateNextChapter(generation,new java.util.HashSet<>());
+                scheduleArchivedDictionaryUpdate();
+            }});
+        });
+    }
+    /** Convert one old chapter at a time, only while Edge playback is idle.
+     * Live playback always retains priority; stop when the book changes.
+     */
+    private void migrateNextChapter(long generation,java.util.Set<Integer> attempted){
+        if(destroyed||generation!=bookLoadGeneration||!bookReady)return;
+        if(interactiveListening||player!=null&&player.playRequested()){
+            main.postDelayed(()->migrateNextChapter(generation,attempted),10000L);return;
+        }
+        final String uri=bookUri,name=title;final File local=directory;
+        final BookChapterIndex toc=chapters;final ArrayList<Integer> starts=publicationOffsets;
+        java.util.Map<Integer,EdgeArchiveLayoutIndex.Entry> hints=EdgeChapterArchive.layoutIndex(this,uri).entries();
+        int candidate=-1;
+        for(int number:new java.util.TreeSet<>(hints.keySet()))
+            if(hints.get(number).state==1&&!attempted.contains(number)){candidate=number;break;}
+        if(candidate<0)return;
+        final int number=candidate;
+        work(chapterWriter,uri,()->{
+            boolean migrated=EdgeChapterArchive.migratePackedChapter(this,uri,name,local,toc,starts,number,
+                ()->generation==bookLoadGeneration&&!interactiveListening&&!Thread.currentThread().isInterrupted());
+            main.post(()->{
+                if(destroyed||generation!=bookLoadGeneration)return;
+                if(migrated||!interactiveListening)attempted.add(number);
+                main.postDelayed(()->migrateNextChapter(generation,attempted),1500L);
+            });
+        });
+    }
+    private int archivedDictionaryGeneration=-1;
+    /** Queue only already-saved Readest chapters that have an outdated dictionary.
+     * Existing durable bulk jobs restore matching keys and synthesize only misses.
+     */
+    private void scheduleArchivedDictionaryUpdate(){
+        if(destroyed||!bookReady||directory==null||EdgeFolderPicker.selected(this)==null)return;
+        final int revision=EdgeDictionaryStore.get(this).revisionNumber();
+        final int generation=dictionaryGeneration.get();
+        if(archivedDictionaryGeneration==generation)return;
+        archivedDictionaryGeneration=generation;
+        final long bookGeneration=bookLoadGeneration;
+        final String uri=bookUri,name=title,voiceName=voice();
+        final int chapter=EdgeChapterArchive.chapterFor(chapters,offsets,anchorWord);
+        work(archiveScan,uri,()->{
+            java.util.Map<Integer,Integer> revisions=EdgeChapterArchive.savedReadestRevisions(this,uri,name,
+                ()->bookGeneration==bookLoadGeneration&&generation==dictionaryGeneration.get());
+            java.util.ArrayList<Integer> changed=new java.util.ArrayList<>();
+            for(java.util.Map.Entry<Integer,Integer> entry:revisions.entrySet())if(entry.getValue()!=revision)changed.add(entry.getKey());
+            changed.sort((a,b)->Integer.compare(a==chapter?-1:a<chapter?Integer.MAX_VALUE/2+a:a,
+                b==chapter?-1:b<chapter?Integer.MAX_VALUE/2+b:b));
+            main.post(()->{
+                if(destroyed||generation!=dictionaryGeneration.get()||bookGeneration!=bookLoadGeneration||changed.isEmpty())return;
+                try{
+                    int[] requested=new int[changed.size()];for(int i=0;i<requested.length;i++)requested[i]=changed.get(i);
+                    Intent intent=new Intent(this,EdgeFullBookService.class).setAction(EdgeFullBookService.ADD)
+                        .putExtra(EdgeFullBookService.EXTRA_URI,uri).putExtra(EdgeFullBookService.EXTRA_TITLE,name)
+                        .putExtra(EdgeFullBookService.EXTRA_VOICE,voiceName).putExtra(EdgeFullBookService.EXTRA_RATE,"+0%")
+                        .putExtra(EdgeFullBookService.EXTRA_CHAPTERS,requested);
+                    if(android.os.Build.VERSION.SDK_INT>=26)startForegroundService(intent);else startService(intent);
+                }catch(Exception e){if(ReaderDiagnosticLog.enabled())Log.w("EdgeChapterArchive","Dictionary update deferred",e);}
+            });
+        });
     }
     // MP3 decode must never hold the queue responsible for producing playable files.
     private final ExecutorService tailAnalysis=Executors.newSingleThreadExecutor(r->{
@@ -1240,7 +1305,7 @@ public final class EdgeStreamingService extends Service {
             // Keep currently playing MP3, but cancel any queued candidate that is no
             // longer valid when the bounded nearby refresh recalculates its key.
         }
-        if(bookReady)scheduleDictionaryScan(false);
+        if(bookReady){scheduleDictionaryScan(false);scheduleArchivedDictionaryUpdate();}
         pump();
     }
     private static final class SpeechCheck {
@@ -1740,6 +1805,14 @@ public final class EdgeStreamingService extends Service {
             warmCurrent();if(active)pump();
         }
     }
+    private boolean offlineForRestore(){
+        try{
+            android.net.ConnectivityManager cm=(android.net.ConnectivityManager)getSystemService(CONNECTIVITY_SERVICE);
+            if(cm==null)return false;
+            android.net.NetworkCapabilities caps=cm.getNetworkCapabilities(cm.getActiveNetwork());
+            return caps==null||!caps.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_INTERNET);
+        }catch(Exception ignored){return false;}
+    }
     private boolean lazyRestore(Clip clip){
         if(clip==null||directory==null||clip.ready()||clip.ignored)return false;
         prepareClip(clip);
@@ -1748,7 +1821,9 @@ public final class EdgeStreamingService extends Service {
         String identity=bookUri+"|"+clip.key;
         final boolean foreground=active&&player!=null&&player.playRequested()&&
             clip==clipAt(anchorWord);
+        final boolean offline=offlineForRestore();
         if(lazyPending.contains(identity)){
+            if(offline)return true;
             if(!EdgeFirstAudioPolicy.bypassPendingRestore(
                     foreground,lazyForeground.contains(identity)))return true;
             // A paused warmup might already be waiting 9 seconds for SAF.
@@ -1762,7 +1837,7 @@ public final class EdgeStreamingService extends Service {
         }
         if(!lazyAttempted.add(identity))return false;
         if(WebPageImporter.temporary(this,bookUri)||EdgeFolderPicker.selected(this)==null)return false;
-        final long waitMs=EdgeFirstAudioPolicy.restoreWaitMs(foreground);
+        final long waitMs=offline?30000L:EdgeFirstAudioPolicy.restoreWaitMs(foreground);
         final java.util.concurrent.atomic.AtomicBoolean commitAllowed=
             new java.util.concurrent.atomic.AtomicBoolean(true);
         final long restoreCallAt=SystemClock.elapsedRealtime();
@@ -2156,7 +2231,7 @@ public final class EdgeStreamingService extends Service {
                     File words=new File(dir,key+".mp3.words.json");
                     if(!EdgeAudioManager.ready(audio)||EdgeTimingRepair.pending(audio)||!words.isFile()||words.length()==0)return;
                     int gap=EdgeReadestPolicy.gapAfter(raw,part.toChar,part.text,chapter+1<toc.size()&&part.toChar>=toc.get(chapter+1).startChar-1);
-                    rows.put(new org.json.JSONObject().put("key",key).put("start",part.fromWord).put("end",part.toWord).put("text",part.text).put("readest",true).put("rate","+0%").put("gapMs",gap));
+                    rows.put(new org.json.JSONObject().put("key",key).put("start",part.fromWord).put("end",part.toWord).put("text",part.text).put("readest",true).put("rate","+0%").put("gapMs",gap).put("mapHash",result.mapHash()));
                 }
                 if(rows.length()==0)return;
                 for(int i=0;i<rows.length();i++){

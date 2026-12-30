@@ -12,10 +12,17 @@ import java.util.Map;
 /** Stable folder identity and cache-file identity for Edge TTS. */
 public final class EdgeBookStorage {
     private EdgeBookStorage() {}
-    static File booksRoot(Context context) {
-        // Only temporary synthesis fragments remain in the application's private CACHE.
-        // Completed audio is published to the explicit SAF tree selected by the user.
-        return new File(context.getCacheDir(),"PROChitalka/EdgeWork/Books");
+    static synchronized File booksRoot(Context context) {
+        // Unfinished chapters must survive system cache eviction. Rename the
+        // previous private cache root as one directory; never copy/delete audio
+        // as part of opening a book.
+        File old=new File(context.getCacheDir(),"PROChitalka/EdgeWork/Books");
+        File root=new File(context.getFilesDir(),"PROChitalka/EdgeWork/Books");
+        if(old.isDirectory()&&!root.exists()){
+            File parent=root.getParentFile();if(parent!=null)parent.mkdirs();
+            if(!old.renameTo(root))return old; // preserve the existing cache on migration failure
+        }
+        return root;
     }
     private static String sha256(String value, int bytes) {
         try {

@@ -634,7 +634,19 @@ public class AudioPlaybackService extends Service implements TextToSpeech.OnInit
     }
     private void releasePlayer(){playerReady=false;seekPending=false;if(player!=null){try{player.reset();player.release();}catch(Exception ignored){}player=null;}}
     private void applySpeed(){if(player!=null&&!paused)try{player.setPlaybackParams(player.getPlaybackParams().setSpeed(speed));}catch(Exception ignored){}}
+    private long auditionToken;
+    private String auditionBook="";
+    long pauseForPreview(){
+        if(paused||!ttsMode)return -1;
+        pausePlayback();ttsRewindOnNextPlay=false;
+        auditionBook=currentBook;return ++auditionToken;
+    }
+    void finishPreview(long token){
+        if(token!=auditionToken||!paused||!ttsMode||!auditionBook.equals(currentBook))return;
+        ttsRewindOnNextPlay=false;resume();
+    }
     private void resume(){
+        ++auditionToken;
         interruptedByExternalAudio=false;
         if(ttsMode){
             // All play sources (Activity, notification, lock screen and headset)
@@ -681,6 +693,7 @@ public class AudioPlaybackService extends Service implements TextToSpeech.OnInit
     /** Used only on another real Play; no stopSelf and no queue destruction. */
     void pauseForAnotherSource(){if(!paused)pausePlayback();}
     private void pausePlayback(){
+        ++auditionToken;
         pausedForTelephone=false;
         if(fallbackSession)cancelEdgeRecovery();
         PlaybackSleepCountdown clock=ttsMode?ttsSleepClock:audiobookSleepClock;
