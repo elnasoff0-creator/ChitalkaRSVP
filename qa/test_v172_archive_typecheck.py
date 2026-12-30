@@ -13,6 +13,20 @@ STUBS = {'android/content/ContentResolver.java': 'package android.content; publi
  'ru/reader/rsvp/CoverLoader.java':'package ru.reader.rsvp;public class CoverLoader{static java.io.File target(android.content.Context c,String s){return null;}}',
  'ru/reader/rsvp/ReaderDiagnosticLog.java': 'package ru.reader.rsvp; public class ReaderDiagnosticLog {static boolean enabled(){return true;} static long generation(){return 1L;} static long diagnosticTime(){return System.nanoTime()/1000000L;}static void event(String a,String b){} }'}
 
+# v237: standard Android SAF bulk listings and advisory preferences index.
+STUBS['android/content/Context.java']=STUBS['android/content/Context.java'].replace('public class Context {','public class Context {public static final int MODE_PRIVATE=0;')
+STUBS['android/content/SharedPreferences.java']=STUBS['android/content/SharedPreferences.java'].replace('boolean getBoolean','java.util.Map<String,?> getAll(); boolean getBoolean').replace('Editor putString','Editor clear(); Editor remove(String key); Editor putString')
+STUBS['android/content/ContentResolver.java']=STUBS['android/content/ContentResolver.java'].replace('public class ContentResolver {','public class ContentResolver {public android.database.Cursor query(android.net.Uri u,String[] p,String s,String[] a,String order){return null;}')
+STUBS['android/provider/DocumentsContract.java']=STUBS['android/provider/DocumentsContract.java'].replace('public class DocumentsContract {','public class DocumentsContract {public static String getTreeDocumentId(android.net.Uri u){return "";} public static android.net.Uri buildChildDocumentsUriUsingTree(android.net.Uri u,String id){return null;} public static android.net.Uri buildDocumentUriUsingTree(android.net.Uri u,String id){return null;}')
+STUBS['android/database/Cursor.java']='package android.database; public interface Cursor extends AutoCloseable {boolean moveToNext(); String getString(int n); long getLong(int n); boolean isNull(int n); void close();}'
+STUBS['ru/reader/rsvp/EdgeWordTimings.java']=STUBS['ru/reader/rsvp/EdgeWordTimings.java'].replace('class EdgeWordTimings {','class EdgeWordTimings {static String hash(String s){return s;}')
+STUBS['org/json/JSONObject.java']=STUBS['org/json/JSONObject.java'].replace('public class JSONObject {','public class JSONObject {public boolean optBoolean(String k,boolean d){return d;} public boolean has(String k){return false;} public Object get(String k){return null;}')
+STUBS['ru/reader/rsvp/EdgeWordTimings.java']=STUBS['ru/reader/rsvp/EdgeWordTimings.java'].replace('class EdgeWordTimings {','class EdgeWordTimings {static java.io.File sidecar(java.io.File f){return f;}')
+STUBS['ru/reader/rsvp/EdgeTimingRepair.java']='package ru.reader.rsvp; class EdgeTimingRepair {static boolean pending(java.io.File f){return false;} static boolean repairedLocal(java.io.File f){return false;}}'
+STUBS['ru/reader/rsvp/EdgeReadestChapterPlan.java']='package ru.reader.rsvp; class EdgeReadestChapterPlan {static void remember(android.content.Context c,String u,int n){} static void forget(android.content.Context c,String u,int n){} static void forgetAll(android.content.Context c,String u){}}'
+STUBS['ru/reader/rsvp/EdgeReadestAudio.java']='package ru.reader.rsvp; class EdgeReadestAudio {static void rememberArchived(java.io.File f,org.json.JSONObject row){}}'
+STUBS['ru/reader/rsvp/EdgeDictionaryStore.java']='package ru.reader.rsvp; class EdgeDictionaryStore {static EdgeDictionaryStore get(android.content.Context c){return new EdgeDictionaryStore();} int revisionNumber(){return 0;}}'
+STUBS['ru/reader/rsvp/DownloadOperationCoordinator.java']='package ru.reader.rsvp; class DownloadOperationCoordinator {static boolean blocked(String s){return false;}}'
 project = Path(__file__).resolve().parents[1]
 actual = project / "app/src/main/java/ru/reader/rsvp/EdgeChapterArchive.java"
 with tempfile.TemporaryDirectory(prefix="edge-archive-javac-") as tmp:
@@ -25,6 +39,6 @@ with tempfile.TemporaryDirectory(prefix="edge-archive-javac-") as tmp:
     classes = root / "classes"
     classes.mkdir()
     cmd = ["javac", "-encoding", "UTF-8", "--release", "17", "-d", str(classes)]
-    cmd += [str(p) for p in sorted(source.rglob("*.java"))] + [str(actual),str(actual.with_name("EdgeMp3ChapterExport.java"))]
+    cmd += [str(p) for p in sorted(source.rglob("*.java"))] + [str(actual),str(actual.with_name("EdgeMp3ChapterExport.java")),str(actual.with_name("EdgeArchiveLayoutIndex.java"))]
     subprocess.run(cmd, check=True)
 print("PASS: EdgeChapterArchive Java 17 semantic compile against API stubs")

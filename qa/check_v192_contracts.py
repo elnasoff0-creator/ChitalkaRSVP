@@ -6,7 +6,7 @@ from xml.etree import ElementTree as ET
 root=Path(__file__).resolve().parents[1]
 src=root/'app/src/main/java/ru/reader/rsvp'
 read=lambda n:(src/n).read_text(encoding='utf-8')
-assert "versionCode 23600; versionName '1.11.236-beta'" in (root/'app/build.gradle').read_text()
+assert "versionCode 23700; versionName '1.11.237-beta'" in (root/'app/build.gradle').read_text()
 assert 'com.google.zxing:core:' in (root/'app/build.gradle').read_text()
 assert 'Wi-Fi облако' in read('DownloadActivity.java') and 'R.drawable.ic_wifi_transfer' in read('DownloadActivity.java')
 assert 'Подготовить книгу Edge' not in read('DownloadActivity.java')

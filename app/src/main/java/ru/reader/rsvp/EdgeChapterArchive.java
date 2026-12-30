@@ -41,16 +41,15 @@ final class EdgeChapterArchive {
     private static final Map<String,Long> chapterCacheAt=new HashMap<>();
     private static final class LazyChapter {
         final JSONObject index;final java.util.Map<String,JSONObject> rows=new HashMap<>();
-        final java.util.Map<String,DocumentFile> files=new HashMap<>();
-        LazyChapter(JSONObject data,DocumentFile clips){
+        final java.util.Map<String,SafMember> files=new HashMap<>();
+        LazyChapter(JSONObject data,ArrayList<SafMember> clips){
             index=data;
             JSONArray segments=data.optJSONArray("segments");
             if(segments!=null)for(int i=0;i<segments.length();i++){
                 JSONObject item=segments.optJSONObject(i);
                 if(item!=null)rows.put(item.optString("key"),item);
             }
-            if(clips!=null)for(DocumentFile file:clips.listFiles())
-                if(file!=null&&file.getName()!=null)files.put(file.getName(),file);
+            if(clips!=null)for(SafMember file:clips)if(!file.directory)files.put(file.name,file);
         }
     }
     private static final java.util.HashSet<String> lazyMissingChapters=new java.util.HashSet<>();
@@ -61,7 +60,7 @@ final class EdgeChapterArchive {
             }
         };
     private static final java.util.Map<String,DocumentFile> locatedBooks=new java.util.concurrent.ConcurrentHashMap<>();
-    private static long cacheEpoch;
+    private static volatile long cacheEpoch;
     private static final Object[] SNAPSHOT_LOCKS=new Object[32];
     static {for(int i=0;i<SNAPSHOT_LOCKS.length;i++)SNAPSHOT_LOCKS[i]=new Object();}
     static synchronized void invalidate(){cacheEpoch++;bookCache=null;bookCacheAt=0;chapterCache.clear();chapterCacheAt.clear();lazyChapters.clear();lazyMissingChapters.clear();locatedBooks.clear();}
@@ -98,7 +97,7 @@ final class EdgeChapterArchive {
                     int number=row.optInt("chapter",0)-1;
                     if(number<0)continue;
                     boolean merged=mergedPresent(c,chapter,row);
-                    boolean clips=fragmentsPresent(chapter,row);
+                    boolean clips=fragmentsPresent(c,chapter,row);
                     if(merged||clips){
                         result.states.put(number,merged?2:1);
                         result.dictionaryRevisions.put(number,row.optInt("dictionaryRevision",-1));
@@ -114,6 +113,109 @@ final class EdgeChapterArchive {
                 return chapterCache.getOrDefault(key,result);
             }
         }
+    }
+    static EdgeArchiveLayoutIndex layoutIndex(Context c,String uri){
+        return EdgeArchiveLayoutIndex.open(c,EdgeFolderPicker.selected(c),hash(BookUriMigration.legacy(c,uri)));
+    }
+    /** One provider query per directory, not per-file isFile/getName/length. */
+    private static final class SafMember {
+        final Uri uri;final String name;final boolean directory;final long size,modified;
+        SafMember(Uri uri,String name,boolean directory,long size,long modified){
+            this.uri=uri;this.name=name;this.directory=directory;this.size=size;this.modified=modified;
+        }
+    }
+    private static ArrayList<SafMember> members(Context c,Uri dir)throws Exception{
+        ArrayList<SafMember> result=new ArrayList<>();
+        Uri children=android.provider.DocumentsContract.buildChildDocumentsUriUsingTree(
+            dir,android.provider.DocumentsContract.getDocumentId(dir));
+        String[] columns={"document_id","_display_name","mime_type","_size","last_modified"};
+        try(android.database.Cursor cursor=c.getContentResolver().query(children,columns,null,null,null)){
+            if(cursor==null)throw new IOException("SAF directory unavailable");
+            while(cursor.moveToNext()){
+                String id=cursor.getString(0),name=cursor.getString(1);
+                if(id==null||name==null)continue;
+                result.add(new SafMember(android.provider.DocumentsContract.buildDocumentUriUsingTree(dir,id),name,
+                    "vnd.android.document/directory".equals(cursor.getString(2)),
+                    cursor.isNull(3)?-1:cursor.getLong(3),cursor.isNull(4)?0:cursor.getLong(4)));
+            }
+        }
+        return result;
+    }
+    private static SafMember member(ArrayList<SafMember> list,String name){
+        for(SafMember f:list)if(name.equals(f.name))return f;return null;
+    }
+    private static JSONObject manifest(Context c,SafMember f)throws Exception{
+        if(f==null||f.directory||f.size>16*1024*1024)throw new IOException("Invalid chapter manifest");
+        ByteArrayOutputStream buf=new ByteArrayOutputStream();
+        try(InputStream in=c.getContentResolver().openInputStream(f.uri)){
+            if(in==null)throw new IOException("SAF manifest unavailable");
+            byte[] b=new byte[8192];int n;
+            while((n=in.read(b))!=-1){if(buf.size()+n>16*1024*1024)throw new IOException("Manifest too large");buf.write(b,0,n);}
+        }
+        return new JSONObject(buf.toString("UTF-8"));
+    }
+    private static EdgeArchiveLayoutIndex.Entry entry(JSONObject row,String identity,int number,String ref,long changed,long bytes){
+        if(!identity.equals(row.optString("bookId"))||row.optInt("chapter",0)!=number+1)return null;
+        int state=row.optInt("version")==1?2:row.optInt("version")==2&&"fragments".equals(row.optString("mode"))?1:0;
+        return state==0?null:new EdgeArchiveLayoutIndex.Entry(state,row.optBoolean("readest",false),changed,bytes,ref);
+    }
+    private static int chapterNumber(String name){
+        int end=name.indexOf(" - ");if(end<3)return -1;
+        try{return Integer.parseInt(name.substring(0,end))-1;}catch(NumberFormatException e){return -1;}
+    }
+    /** Only the requested chapter's manifest. No fragment or other chapter verification. */
+    static EdgeArchiveLayoutIndex.Entry probeLayout(Context c,String uri,String title,int number){
+        Uri tree=EdgeFolderPicker.selected(c);if(tree==null)return null;
+        EdgeArchiveLayoutIndex store=layoutIndex(c,uri);
+        EdgeArchiveLayoutIndex.Entry old=store.entries().get(number);
+        long epoch=cacheEpoch;
+        try{
+            DocumentFile all=chapters(c,uri,title,false);
+            if(all==null)return null;
+            String identity=hash(BookUriMigration.legacy(c,uri));
+            for(SafMember dir:members(c,all.getUri())){
+                if(!dir.directory||chapterNumber(dir.name)!=number)continue;
+                SafMember f=member(members(c,dir.uri),INDEX_NAME);
+                if(f==null)continue;
+                EdgeArchiveLayoutIndex.Entry e=entry(manifest(c,f),identity,number,f.uri.toString(),f.modified,f.size);
+                if(e!=null&&epoch==cacheEpoch&&tree.equals(EdgeFolderPicker.selected(c))){store.update(number,old,e);return e;}
+            }
+        }catch(Exception e){if(ReaderDiagnosticLog.enabled())Log.w(TAG,"SAF layout probe",e);}
+        return null;
+    }
+    /** Advisory persisted layout only. Compare metadata and reread changed manifests;
+     * do not inspect MP3/WordBoundary files. Explicit downloads still use snapshot().
+     */
+    static void refreshLayout(Context c,String uri,String title,java.util.function.BooleanSupplier valid){
+        Uri tree=EdgeFolderPicker.selected(c);if(tree==null||!valid.getAsBoolean())return;
+        EdgeArchiveLayoutIndex store=layoutIndex(c,uri);
+        Map<Integer,EdgeArchiveLayoutIndex.Entry> baseline=store.entries();
+        long epoch=cacheEpoch,started=android.os.SystemClock.elapsedRealtime();
+        int updated=0,reused=0;
+        try{
+            DocumentFile all=chapters(c,uri,title,false);
+            java.util.Set<Integer> seen=new java.util.HashSet<>();
+            String identity=hash(BookUriMigration.legacy(c,uri));
+            if(all!=null)for(SafMember dir:members(c,all.getUri())){
+                if(!valid.getAsBoolean()||epoch!=cacheEpoch||!tree.equals(EdgeFolderPicker.selected(c)))return;
+                if(!dir.directory)continue;
+                int number=chapterNumber(dir.name);if(number<0)continue;
+                seen.add(number);
+                // Failed reads preserve earlier hints; only a successful scan can remove missing entries.
+                try{
+                    SafMember f=member(members(c,dir.uri),INDEX_NAME);
+                    EdgeArchiveLayoutIndex.Entry old=baseline.get(number);
+                    if(f!=null&&old!=null&&old.unchanged(f.uri.toString(),f.modified,f.size)){reused++;continue;}
+                    EdgeArchiveLayoutIndex.Entry next=f==null?null:entry(manifest(c,f),identity,number,f.uri.toString(),f.modified,f.size);
+                    if(valid.getAsBoolean()&&epoch==cacheEpoch&&tree.equals(EdgeFolderPicker.selected(c))&&store.update(number,old,next))updated++;
+                }catch(Exception e){if(ReaderDiagnosticLog.enabled())Log.w(TAG,"SAF layout chapter "+number,e);}
+            }
+            if(valid.getAsBoolean()&&epoch==cacheEpoch&&tree.equals(EdgeFolderPicker.selected(c)))
+                for(Map.Entry<Integer,EdgeArchiveLayoutIndex.Entry> item:baseline.entrySet())
+                    if(!seen.contains(item.getKey()))store.update(item.getKey(),item.getValue(),null);
+        }catch(Exception e){if(ReaderDiagnosticLog.enabled())Log.w(TAG,"SAF background layout",e);}
+        if(ReaderDiagnosticLog.enabled())ReaderDiagnosticLog.event("EDGE_STARTUP","ARCHIVE_LAYOUT_BACKGROUND duration_ms="+
+            (android.os.SystemClock.elapsedRealtime()-started)+" updated="+updated+" reused="+reused);
     }
     private EdgeChapterArchive(){}
 
@@ -138,14 +240,18 @@ final class EdgeChapterArchive {
         return simpleFileName(name,".json")?name:"Глава.words.json";
     }
     /** A fragment chapter is complete only when every indexed MP3 and its word timings exist. */
-    private static boolean fragmentsPresent(DocumentFile chapter,JSONObject index){
+    private static boolean fragmentsPresent(Context ctx,DocumentFile chapter,JSONObject index){
         if(!"fragments".equals(index.optString("mode")))return false;
         JSONArray parts=index.optJSONArray("segments");
         if(parts==null||parts.length()==0)return false;
         DocumentFile folder=chapter.findFile("fragments");
         if(folder==null||!folder.isDirectory())return false;
         java.util.HashSet<String> names=new java.util.HashSet<>();
-        for(DocumentFile f:folder.listFiles())if(f!=null&&f.isFile()&&f.getName()!=null)names.add(f.getName());
+        try{
+            for(SafMember f:members(ctx,folder.getUri()))if(!f.directory)names.add(f.name);
+        }catch(Exception unsupported){
+            for(DocumentFile f:folder.listFiles())if(f!=null&&f.isFile()&&f.getName()!=null)names.add(f.getName());
+        }
         for(int i=0;i<parts.length();i++){
             String no=String.format(Locale.ROOT,"%04d",i+1);
             JSONObject entry=parts.optJSONObject(i);
@@ -288,6 +394,16 @@ final class EdgeChapterArchive {
             }
             throw error;
         }
+        try{
+            Uri tree=EdgeFolderPicker.selected(ctx);
+            String identity=index.optString("bookId");
+            int number=index.optInt("chapter",0)-1;
+            if(tree!=null&&number>=0&&android.provider.DocumentsContract.getTreeDocumentId(tree).equals(
+                    android.provider.DocumentsContract.getTreeDocumentId(manifest.getUri()))){
+                EdgeArchiveLayoutIndex.Entry hint=entry(index,identity,number,manifest.getUri().toString(),0,0);
+                if(hint!=null)EdgeArchiveLayoutIndex.open(ctx,tree,identity).put(number,hint);
+            }
+        }catch(RuntimeException ignored){} // Cache hint must never fail a completed commit.
     }
     private static void deleteAfterCommit(DocumentFile folder,JSONObject previous,
             DocumentFile audio,DocumentFile words){
@@ -664,18 +780,17 @@ final class EdgeChapterArchive {
         if(lazyMissingChapters.contains(cacheKey))return null;
         DocumentFile all=chapters(ctx,uri,title,false);
         if(all==null){lazyMissingChapters.add(cacheKey);return null;}
-        String prefix=String.format(Locale.ROOT,"%03d - ",chapterNumber+1);
-        for(DocumentFile chapter:all.listFiles()){
-            if(chapter==null||!chapter.isDirectory()||chapter.getName()==null||
-                !chapter.getName().startsWith(prefix))continue;
-            DocumentFile manifest=chapter.findFile(INDEX_NAME);
-            if(manifest==null){lazyMissingChapters.add(cacheKey);return null;}
-            JSONObject index=new JSONObject(text(ctx,manifest,16*1024*1024));
-            if(!hash(BookUriMigration.legacy(ctx,uri)).equals(index.optString("bookId"))){
-                lazyMissingChapters.add(cacheKey);return null;
-            }
-            DocumentFile clips=index.optInt("version")==2?chapter.findFile("fragments"):null;
-            LazyChapter result=new LazyChapter(index,clips);
+        for(SafMember dir:members(ctx,all.getUri())){
+            if(!dir.directory||chapterNumber(dir.name)!=chapterNumber)continue;
+            ArrayList<SafMember> contents=members(ctx,dir.uri);
+            SafMember f=member(contents,INDEX_NAME);
+            if(f==null)continue;
+            JSONObject index=manifest(ctx,f);
+            EdgeArchiveLayoutIndex.Entry hint=entry(index,hash(BookUriMigration.legacy(ctx,uri)),chapterNumber,f.uri.toString(),f.modified,f.size);
+            if(hint==null)continue;
+            layoutIndex(ctx,uri).put(chapterNumber,hint);
+            SafMember clips=member(contents,"fragments");
+            LazyChapter result=new LazyChapter(index,index.optInt("version")==2&&clips!=null&&clips.directory?members(ctx,clips.uri):null);
             lazyChapters.put(cacheKey,result);
             return result;
         }
@@ -713,18 +828,18 @@ final class EdgeChapterArchive {
             if(index.optInt("version")!=2||!"fragments".equals(index.optString("mode")))return false;
             JSONObject row=chapter.rows.get(key);
             if(row==null)return false;
-            DocumentFile source=chapter.files.get(row.optString("audioFile",""));
-            DocumentFile timing=chapter.files.get(row.optString("wordsFile",""));
+            SafMember source=chapter.files.get(row.optString("audioFile",""));
+            SafMember timing=chapter.files.get(row.optString("wordsFile",""));
             if(source==null||timing==null)return false;
-            if(!audio.isFile()||audio.length()!=source.length()){
+            if(!audio.isFile()||audio.length()!=source.size){
                 File part=new File(target,key+".lazy.part");
-                try(InputStream in=ctx.getContentResolver().openInputStream(source.getUri());
+                try(InputStream in=ctx.getContentResolver().openInputStream(source.uri);
                     OutputStream out=new FileOutputStream(part)){
                     if(in==null)throw new Exception("SAF MP3 недоступен");
                     byte[] buffer=new byte[32768];int n;
                     while((n=in.read(buffer))!=-1)out.write(buffer,0,n);
                 }
-                if(part.length()!=source.length()||
+                if((source.size>=0&&part.length()!=source.size)||
                     !row.optString("sha256").equals(digest(part))){part.delete();return false;}
                 if(!mayPublish.getAsBoolean()){part.delete();return false;}
                 // Never overwrite an MP3 that finished synthesis while SAF was reading.
@@ -736,7 +851,7 @@ final class EdgeChapterArchive {
             }
             if(!words.isFile()||words.length()==0){
                 File temp=new File(target,key+".words.lazy.part");
-                try(InputStream in=ctx.getContentResolver().openInputStream(timing.getUri());
+                try(InputStream in=ctx.getContentResolver().openInputStream(timing.uri);
                     OutputStream out=new FileOutputStream(temp)){
                     if(in==null)throw new Exception("SAF WordBoundary недоступен");
                     byte[] buffer=new byte[8192];int n;
@@ -810,9 +925,9 @@ final class EdgeChapterArchive {
                     JSONObject old=new JSONObject(text(ctx,prior,16*1024*1024));
                     previousIndex=old;
                     // The classic live publisher cannot overwrite a committed Readest chapter.
-                    if(old.optBoolean("readest",false)&&!parts.get(0).optBoolean("readest",false)&&(fragmentsPresent(dir,old)||mergedPresent(ctx,dir,old))){count++;continue;}
+                    if(old.optBoolean("readest",false)&&!parts.get(0).optBoolean("readest",false)&&(fragmentsPresent(ctx,dir,old)||mergedPresent(ctx,dir,old))){count++;continue;}
                     if(fingerprint.equals(old.optString("fingerprint"))&&
-                        "fragments".equals(old.optString("mode"))&&fragmentsPresent(dir,old)){
+                        "fragments".equals(old.optString("mode"))&&fragmentsPresent(ctx,dir,old)){
                         if(old.optInt("dictionaryRevision",-1)!=EdgeDictionaryStore.get(ctx).revisionNumber()){
                             old.put("dictionaryRevision",EdgeDictionaryStore.get(ctx).revisionNumber());
                             writeManifest(ctx,dir,old);
@@ -872,17 +987,42 @@ final class EdgeChapterArchive {
             if(count>0){invalidate();DownloadChangeBus.publish("edge:"+uri);}return count;
         }catch(Exception e){publishFailure(e);{if(ReaderDiagnosticLog.enabled()) Log.w(TAG,"Failed to publish fragments",e);}return 0;}
     }
+    /** Check only the current chapter, never a full-book snapshot. */
+    private static boolean chapterPresent(Context c,String uri,String title,int number)throws Exception{
+        DocumentFile folders=chapters(c,uri,title,false);
+        if(folders==null)return false;
+        String identity=hash(BookUriMigration.legacy(c,uri));
+        for(SafMember dir:members(c,folders.getUri())){
+            if(!dir.directory||chapterNumber(dir.name)!=number)continue;
+            SafMember f=member(members(c,dir.uri),INDEX_NAME);if(f==null)continue;
+            JSONObject index=manifest(c,f);
+            if(entry(index,identity,number,f.uri.toString(),f.modified,f.size)==null)continue;
+            if("fragments".equals(index.optString("mode"))){
+                SafMember clips=member(members(c,dir.uri),"fragments");
+                JSONArray parts=index.optJSONArray("segments");
+                if(clips==null||!clips.directory||parts==null||parts.length()==0)continue;
+                java.util.Set<String> names=new java.util.HashSet<>();
+                for(SafMember f2:members(c,clips.uri))if(!f2.directory)names.add(f2.name);
+                boolean complete=true;
+                for(int i=0;i<parts.length();i++){
+                    String no=String.format(Locale.ROOT,"%04d",i+1);
+                    JSONObject row=parts.optJSONObject(i);
+                    if(row==null||!names.contains(row.optString("audioFile",no+".mp3"))||
+                            !names.contains(row.optString("wordsFile",no+".words.json"))){complete=false;break;}
+                }
+                if(complete)return true;
+            }else{
+                DocumentFile doc=folders.findFile(dir.name);
+                if(doc!=null&&mergedPresent(c,doc,index))return true;
+            }
+        }
+        return false;
+    }
     /** Background reader publication must not replace a valid user-downloaded chapter. */
     static synchronized int publishReadestIfMissing(Context c,String uri,String title,File local,JSONArray rows,BookChapterIndex toc,ArrayList<Integer> starts,int number){
         try{
             if(DownloadOperationCoordinator.blocked("edge:"+uri))return 0;
-            DocumentFile folders=chapters(c,uri,title,false);
-            if(folders!=null)for(DocumentFile dir:folders.listFiles()){
-                if(!dir.isDirectory())continue;DocumentFile manifest=dir.findFile(INDEX_NAME);if(manifest==null)continue;
-                JSONObject index=new JSONObject(text(c,manifest,16*1024*1024));
-                if(index.optInt("chapter",0)==number+1&&hash(BookUriMigration.legacy(c,uri)).equals(index.optString("bookId"))&&
-                        (fragmentsPresent(dir,index)||mergedPresent(c,dir,index)))return 1;
-            }
+            if(chapterPresent(c,uri,title,number))return 1;
         }catch(Exception inaccessible){return 0;} // Fail closed on a provider/read failure.
         return publishFragmentsOne(c,uri,title,local,rows,toc,starts,number);
     }
@@ -1009,7 +1149,7 @@ final class EdgeChapterArchive {
     /** Delete only the selected chapter and its SAF assets, never the rest of the book. */
     static synchronized boolean deleteChapter(Context ctx,String uri,String title,int chapter){
         try{
-            DocumentFile all=chapters(ctx,uri,title,false);if(all==null)return true;
+            DocumentFile all=chapters(ctx,uri,title,false);if(all==null){invalidate();layoutIndex(ctx,uri).remove(chapter);return true;}
             for(DocumentFile dir:all.listFiles()){
                 if(!dir.isDirectory()||dir.getName()==null||!dir.getName().startsWith(
                     String.format(Locale.ROOT,"%03d - ",chapter+1)))continue;
@@ -1019,7 +1159,7 @@ final class EdgeChapterArchive {
                 if(!hash(BookUriMigration.legacy(ctx,uri)).equals(data.optString("bookId")))return false;
                 if(!dir.delete())return false;
             }
-            EdgeReadestChapterPlan.forget(ctx,uri,chapter);invalidate();DownloadChangeBus.publish("edge:"+uri);return true;
+            EdgeReadestChapterPlan.forget(ctx,uri,chapter);invalidate();layoutIndex(ctx,uri).remove(chapter);DownloadChangeBus.publish("edge:"+uri);return true;
         }catch(Exception e){{if(ReaderDiagnosticLog.enabled()) Log.w(TAG,"Delete chapter failed",e);}return false;}
     }
     static final class SavedBook {
@@ -1149,7 +1289,7 @@ final class EdgeChapterArchive {
             if(number<0||(toc!=null&&toc.size()>0&&number>=toc.size())||ready.containsKey(number))continue;
             ExportChapter chapter=new ExportChapter(number);
             if("fragments".equals(index.optString("mode"))){
-                if(!fragmentsPresent(dir,index))continue;
+                if(!fragmentsPresent(ctx,dir,index))continue;
                 DocumentFile clips=dir.findFile("fragments");JSONArray segments=index.optJSONArray("segments");
                 if(clips==null||segments==null)continue;
                 for(int i=0;i<segments.length();i++){
@@ -1255,8 +1395,8 @@ final class EdgeChapterArchive {
     static boolean deleteSavedBook(Context ctx,String uri){
         if(!EdgeFolderPicker.available(ctx))return false;
         try{
-            DocumentFile folder=book(ctx,uri,"",false);if(folder==null)return true;
-            DocumentFile chapters=folder.findFile("Главы");if(chapters==null)return true;
+            DocumentFile folder=book(ctx,uri,"",false);if(folder==null){invalidate();layoutIndex(ctx,uri).clear();return true;}
+            DocumentFile chapters=folder.findFile("Главы");if(chapters==null){invalidate();layoutIndex(ctx,uri).clear();return true;}
             for(DocumentFile chapter:chapters.listFiles()){
                 if(!chapter.isDirectory())continue;
                 DocumentFile idx=chapter.findFile(INDEX_NAME);
@@ -1276,7 +1416,7 @@ final class EdgeChapterArchive {
             DocumentFile marker=folder.findFile(".edge-book.json");
             if(marker!=null&&folder.listFiles().length==1)marker.delete();
             if(folder.listFiles().length==0)folder.delete();
-            EdgeReadestChapterPlan.forgetAll(ctx,uri);invalidate();DownloadChangeBus.publish("edge:"+uri);return true;
+            EdgeReadestChapterPlan.forgetAll(ctx,uri);invalidate();layoutIndex(ctx,uri).clear();DownloadChangeBus.publish("edge:"+uri);return true;
         }catch(Exception ex){{if(ReaderDiagnosticLog.enabled()) Log.w(TAG,"Cannot delete saved chapter",ex);}return false;}
     }
 

@@ -6,7 +6,7 @@ settings=read('SettingsActivity');stream=read('EdgeStreamingService');player=rea
 assert 'EdgeReadestPolicy.TRIM,false' in settings and 'EdgeReadestPolicy.ENABLE' not in settings
 assert 'requestedExperiment()' in stream and 'return clip.readest?options.withoutPauseRules():options' in stream
 assert 'EdgeSpeechLayout.sentences()' in bulk and 'EdgeReadestAudio.annotate' in bulk and 'job.voice,"+0%"' in bulk and 'EdgeReadestPolicy.ENABLE' not in bulk
-assert 'EdgeReadestChapterPlan.mix' in stream and 'EdgeReadestPolicy.sentenceLayout(saved.state(chapter)' in stream and 'EdgeReadestChapterPlan.remember' in archive
+assert 'EdgeReadestChapterPlan.mix' in stream and 'EdgeArchiveLayoutIndex.readestChapters(saved,chapterCount)' in stream and 'EdgeReadestChapterPlan.remember' in archive
 assert 'if(!clip.trim&&(foreground||warmup||ahead))' in stream and 'EdgeReadestAudio.prepare' in stream and 'pcmPending>=4' in stream
 assert 'EdgeReadestPolicy.sourceTime' in player and 'EdgeReadestPolicy.playbackTime' in player and 'fallbackPrepared' in player and 'releasePrepared' in player
 assert 'PCM_LIMIT' in read('EdgeReadestAudio') and 'EdgePcmMemory.store' in read('EdgeReadestAudio') and 'new EdgePcmDataSource.Factory' in player and 'DISK_LIMIT' not in read('EdgeReadestAudio')
@@ -16,5 +16,5 @@ assert 'ReaderFontLibrary.appearanceKey' in read('ReaderActivity') and 'ReaderFo
 assert main.count('=resumeTitle(')==3 and main.count('resumeProgress(')==4 and 'text(title,15,true)' in main and 'v.setLines(2)' in main and 'TextUtils.TruncateAt.END' in main and 'Поз.' not in main
 assert main.count('.replace("Страница ","Стр. ").replace("Стр ","Стр. ")')==2
 ET.parse(root/'app/src/main/res/drawable/ic_reading_font_weight.xml')
-assert "versionCode 23600; versionName '1.11.236-beta'" in (root/'app/build.gradle').read_text()
+assert "versionCode 23700; versionName '1.11.237-beta'" in (root/'app/build.gradle').read_text()
 print('PASS: 217 regression / 218 default routing, chapter download route, raw/in-memory PCM lifecycle, long URL, typography, MainActivity templates, icon (static contracts; device validation pending)')

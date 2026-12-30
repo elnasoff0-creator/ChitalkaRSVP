@@ -65,6 +65,8 @@ jobs:
           python3 qa/test_edge_openbook_shadow_233.py
           bash qa/test_edge_lazy_236.sh
           python3 qa/test_edge_window_236.py
+          python3 qa/test_archive_layout_237.py
+          python3 qa/test_v172_archive_typecheck.py
           python3 qa/test_other_sources_231.py
           python3 qa/test_gradle_retry_231.py
           python3 qa/check_v228_contracts.py
