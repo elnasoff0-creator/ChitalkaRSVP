@@ -12,13 +12,13 @@ assert 'readestChapterGroups(options,chapter)' in a and 'sentenceParts' not in a
 assert 'retry(one,30)' in a and 'WAIT_MISSING' in a and 'committed.contains(key)' in a
 assert 'recoverAtLaunch' in read('MainActivity') and 'cachedForArchive' in a
 assert 'included.contains(uri))continue;' in d and 'if(item!=null){included.add(uri);all.add(item);}' in d
-assert 'loadExisting(getApplicationContext(),id)' in ui and 'if(changed==null){queueUpdate(event.id);return;}' in ui
+assert 'loadExisting(getApplicationContext(),id)' in ui and 'queueUpdate(event.id);' in ui
 assert 'CHAPTER_SCAN_FAILED' in c and 'BOOK_SCAN_FAILED' in c
 assert 'ACTION_PLAY_REQUEST' in s and 'deliverPlaybackRequest();' in s and 'EXTRA_AUTOPLAY' in s
 assert 'ReaderTtsController.requestEdgePlay(this,docUri,index)' in r and 'startForegroundService(intent)' in read('ReaderTtsController')
 assert 'waitingForCommand' in p and 'WAKE_MODE_NETWORK' in p
 assert 'BACK requested=' in r and 'FOCUS_INTERRUPTION' in p
-assert 'versionCode 24000' in (root/'app/build.gradle').read_text()
+assert 'versionCode 24100' in (root/'app/build.gradle').read_text()
 # Minimal JSON implementation only for flat journal records; malformed tails are rejected.
 stubs={
 'org/json/JSONObject.java':r'''package org.json; import java.util.*; public class JSONObject {

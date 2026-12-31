@@ -28,5 +28,5 @@ assert 'if(filter==8&&!DownloadsRepository.TRANSLATION.equals(item.type))continu
 assert 'static final String TRANSLATION="translation"' in read('DownloadsRepository.java')
 assert 'TranslationDownloadStore.all(ctx)' in read('DownloadsRepository.java')
 assert 'UnifiedDownloadManagerActivity' in read('DownloadActivity.java')
-assert 'versionCode 24000' in (r/'app/build.gradle').read_text()
+assert 'versionCode 24100' in (r/'app/build.gradle').read_text()
 print('PASS: v234 translated chapter TOC, durable queue, retry/delete/invalidation, Downloads filters and routing')

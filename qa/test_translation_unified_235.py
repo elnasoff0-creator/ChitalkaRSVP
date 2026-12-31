@@ -27,5 +27,5 @@ assert 'DownloadsRepository.TRANSLATION.equals(i.type)' in m
 assert 'CoverImageLoader.show(artwork,i.cover,DownloadsRepository.EDGE.equals(i.type)||DownloadsRepository.TRANSLATION.equals(i.type))' in m
 assert 'DownloadsRepository.TRANSLATION.equals(item.type)' in d
 assert not (p/'TranslationDownloadActivity.java').exists()
-assert 'TranslationDownloadStore.forget(getApplicationContext(),item.source,true)' in d
+assert 'TranslationDownloadStore.forget(getApplicationContext(),current.source,true)' in d
 print('PASS: structural partial translation, chapter controls and cover integration')

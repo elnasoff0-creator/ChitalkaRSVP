@@ -110,7 +110,13 @@ public final class UnifiedDownloadManagerActivity extends NavigationActivity {
 
     private int cachedOverallPercent=-1;
     // Declare before listeners: Java forbids illegal forward references in field initializers.
-    private final Runnable reloadDebounced=this::reload;
+    private boolean reloadScheduled;
+    private final java.util.Map<String,Long> chapterSequences=new java.util.HashMap<>();
+    private final Runnable reloadDebounced=()->{reloadScheduled=false;reload();};
+    private void scheduleReload(){
+        if(!visible||reloadScheduled)return;
+        reloadScheduled=true;main.postDelayed(reloadDebounced,650);
+    }
     private final DownloadChangeBus.ProgressListener chapterProgressListener=event->{
         if(!visible||!id.equals(event.id))return;
         if(event.kind==DownloadChangeBus.Kind.COMMAND_STATE){
@@ -133,23 +139,20 @@ public final class UnifiedDownloadManagerActivity extends NavigationActivity {
             if(selected!=null)refreshHeader();
             return;
         }
-        if(event.permille<0)return;
-        // A change to one chapter must not rebuild the entire tab or read SAF.
+        if(event.permille<0){scheduleReload();return;}
+        Long previous=chapterSequences.get(event.chapterKey);
+        if(previous!=null&&event.sequence<=previous)return;
+        chapterSequences.put(event.chapterKey,event.sequence);
+        // Only the individual chapter may use live fractional progress.
+        // Header, completion and status use the same repository projection as Downloads.
         adapter.updateChapterProgress(event.chapterKey,event.permille,event.committed);
-        DownloadProgressTracker.Summary summary=DownloadProgressTracker.summary(id);
-        if(summary!=null&&summary.hasPlan&&summary.percent>=0){
-            cachedOverallPercent=summary.percent;
-            progress.setProgress(summary.percent,true);percent.setText(summary.percent+"%");
-        }
-        main.removeCallbacks(reloadDebounced);
+        scheduleReload();
     };
     private String lastCoverUri="",lastInfoKey="";
     private DownloadInfoSnapshot.Entry currentInfo;
     private final DownloadChangeBus.Listener downloadListener=changed->{
         if(id.equals(changed)&&visible){
-            // Legacy structural changes still invalidate rows; frequent progress events do not.
-            if(DownloadChangeBus.hasLiveProgress(id))return;
-            main.removeCallbacks(reloadDebounced);main.postDelayed(reloadDebounced,350);
+            scheduleReload();
         }
     };
     private int dp(int n){return Math.round(n*getResources().getDisplayMetrics().density);}
@@ -237,12 +240,13 @@ public final class UnifiedDownloadManagerActivity extends NavigationActivity {
         appliedRevision=DownloadChangeBus.revision();
         // The card and its previous chapter list are available before the verification finishes.
         disk.execute(()->{
-            org.json.JSONObject cached=DownloadProgressStore.read(getApplicationContext(),id);
+            int cachedValue=-1;
+            for(DownloadsRepository.Item item:DownloadListSnapshot.load(getApplicationContext()))if(id.equals(item.id)){cachedValue=DownloadsRepository.overallPercent(item);break;}
+            final int previousOverall=cachedValue;
             ArrayList<FileRow> saved=DownloadRowsSnapshot.load(getApplicationContext(),id);
             main.post(()->{if(!isFinishing()&&!isDestroyed()&&!rowsVerified){
-                if(cached!=null){int prior=cached.optInt("overallPercent",-1);
-                    if(prior>=0&&prior<=100){cachedOverallPercent=prior;progress.setProgress(prior);percent.setText("≈"+prior+"%");
-                        percent.setContentDescription("Предварительный прогресс из кэша");}}
+                if(previousOverall>=0){cachedOverallPercent=previousOverall;progress.setProgress(previousOverall);percent.setText("≈"+previousOverall+"%");
+                    percent.setContentDescription("Предварительный прогресс из кэша");}
                 if(!saved.isEmpty()){rows=saved;adapter.submit(rows);}
             }});
         });
@@ -258,7 +262,7 @@ public final class UnifiedDownloadManagerActivity extends NavigationActivity {
         firstResume=false;
     }
     @Override protected void onPause(){visible=false;progress.setWorking(false);DownloadChangeBus.remove(downloadListener);DownloadChangeBus.removeProgress(chapterProgressListener);
-        main.removeCallbacks(reloadDebounced);
+        main.removeCallbacks(reloadDebounced);reloadScheduled=false;
         main.removeCallbacks(verifyCommandState);super.onPause();}
     @Override protected void onDestroy(){visible=false;DownloadChangeBus.remove(downloadListener);DownloadChangeBus.removeProgress(chapterProgressListener);
         main.removeCallbacksAndMessages(null);disk.shutdownNow();super.onDestroy();}
@@ -304,6 +308,10 @@ public final class UnifiedDownloadManagerActivity extends NavigationActivity {
                 snapshot.item=DownloadsRepository.loadOne(getApplicationContext(),id);
                 if(snapshot.item!=null){
                     readRows(snapshot);
+                    if(DownloadsRepository.EDGE.equals(snapshot.item.type)&&snapshot.item.total==0&&!snapshot.files.isEmpty()){
+                        DownloadsRepository.Item recomputed=DownloadsRepository.loadOne(getApplicationContext(),id);
+                        if(recomputed!=null)snapshot.item=recomputed;
+                    }
                     snapshot.info=buildInfo(snapshot.item); // Disk/SAF path lookups only on this executor.
                     DownloadRowsSnapshot.save(getApplicationContext(),id,snapshot.files);
                     DownloadInfoSnapshot.save(getApplicationContext(),snapshot.info);
@@ -321,10 +329,9 @@ public final class UnifiedDownloadManagerActivity extends NavigationActivity {
                     ArrayList<DownloadProgressTracker.Seed> plan=new ArrayList<>(rows.size());
                     for(FileRow row:rows)if(!"edge:planner".equals(row.key))plan.add(new DownloadProgressTracker.Seed(row.key,row.percent,
                         row.percent>=100&&(row.status.contains("готов")||row.status.contains("сохран")||row.status.contains("Скачан")||row.status.contains("Заверш")||row.status.contains("complete")),
-                        DownloadsRepository.EDGE.equals(snapshot.item.type)&&row.source instanceof EdgeFullBookStore.Task
-                            ?Math.max(1,((EdgeFullBookStore.Task)row.source).total):1));
+                        1));
                     DownloadProgressTracker.Summary summary=DownloadProgressTracker.plan(id,plan);
-                    cachedOverallPercent=summary.percent;
+                    cachedOverallPercent=DownloadsRepository.overallPercent(selected);
                     refreshHeader();adapter.submit(rows);
                     if("info".equals(tab)&&currentInfo!=null)showInfo(currentInfo);
                     appliedRevision=Math.max(appliedRevision,requestedRevision);
@@ -483,13 +490,13 @@ public final class UnifiedDownloadManagerActivity extends NavigationActivity {
         if(!i.cover.isEmpty()&&!i.cover.equals(lastCoverUri)){
             lastCoverUri=i.cover;CoverImageLoader.show(artwork,i.cover,DownloadsRepository.EDGE.equals(i.type)||DownloadsRepository.TRANSLATION.equals(i.type));
         }
-        int value=cachedOverallPercent>=0?cachedOverallPercent:i.coveragePercent;
-        if(i.total>0&&value<=0)value=(int)Math.min(100,100L*i.done/i.total);
-        if(i.ready&&cachedOverallPercent<0)value=100;value=Math.max(0,Math.min(100,value));
-        progress.setProgress(value,true);percent.setText(value+"%");
+        int value=DownloadsRepository.overallPercent(i);
+        if(progress.getProgress()!=value)progress.setProgress(value,true);
+        String label=value+"%";if(!label.contentEquals(percent.getText()))percent.setText(label);
         boolean showPause=pendingDesiredRunning!=null?pendingDesiredRunning:i.running;
         boolean waitingForCommand=pendingDesiredRunning!=null;
-        progress.setIndeterminate(showPause && i.total==0 && cachedOverallPercent<0 && value==0);
+        boolean indeterminate=showPause&&i.total==0&&value==0;
+        if(progress.isIndeterminate()!=indeterminate)progress.setIndeterminate(indeterminate);
         progress.setWorking(showPause&&!i.ready);
         DownloadButtonFeedback.apply(playPause,ReaderButtonColors.neutral(this,panel),accent,showPause,12);
         LoadingPlayIcon.show(playPause,waitingForCommand,
@@ -1097,10 +1104,8 @@ public final class UnifiedDownloadManagerActivity extends NavigationActivity {
             if(at==null||at<0||at>=items.size())return;
             FileRow row=items.get(at);
             int value=committed?100:Math.min(99,Math.max(0,(permille+5)/10));
-            if(row.percent==value&&!(committed&&!row.status.equals("Скачано")))return;
-            row.percent=value;
-            if(committed)row.status="Скачано";
-            else if(!row.status.equals("Пауза")&&!row.status.equals("Отменено"))row.status="Скачивается";
+            if(row.percent==value||(!committed&&row.percent>=100))return;
+            row.percent=value; // status is only replaced by the verified disk model
             notifyItemChanged(at,PAYLOAD_PROGRESS);
         }
         FileAdapter(){setHasStableIds(true);}

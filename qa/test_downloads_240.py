@@ -10,7 +10,7 @@ assert 'identity.equals(index.optString("bookId"))' in archive
 assert 'EdgeSavedBookRegistry.committed(ctx,uri,title,chapter' in archive
 assert 'EdgeSavedBookRegistry.remember(c,uri,title,verified)' in archive
 assert 'EDGE_REGISTRY_FALLBACK' in archive and 'stored.verified' in repo
-assert 'chapterPercent' in repo and 'EdgeTocSnapshot.load(ctx,stored.uri)' in repo
+assert 'chapterPercent' in repo and 'edgeChapterTotal(ctx,stored.uri)' in repo
 assert ui.count('rows.clear();rows.addAll(next)')==1
 assert 'oldIds.get(a).equals(newIds.get(b))' in ui
 assert 'epoch!=filterGeneration' in ui and 'list.isComputingLayout()' in ui
@@ -21,7 +21,7 @@ assert 'SCREEN_BACK' in ui and 'SCREEN_PAUSE' in ui
 assert 'setDefaultUncaughtExceptionHandler' in read('ReaderDiagnosticLog')
 assert 'prior.uncaughtException(thread,error)' in read('ReaderDiagnosticLog')
 assert 'reactivateEdge' in read('DownloadArchiveStore')
-assert 'versionCode 24000' in (root/'app/build.gradle').read_text()
+assert 'versionCode 24100' in (root/'app/build.gradle').read_text()
 STUBS={
 'android/content/SharedPreferences.java':'''package android.content; import java.util.Map; public interface SharedPreferences{
  String getString(String k,String d);Map<String,?> getAll();Editor edit();interface Editor{Editor putString(String k,String v);Editor remove(String k);boolean commit();}}''',

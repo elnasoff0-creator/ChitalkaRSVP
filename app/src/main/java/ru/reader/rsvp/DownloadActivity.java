@@ -83,32 +83,21 @@ public final class DownloadActivity extends NavigationActivity {
     private String closeReason="unknown";
     private long appliedEventRevision=0;
     private final java.util.Set<String> pendingIds=new java.util.HashSet<>();
-    private final DownloadChangeBus.Listener downloadListener=id->{
-        if(id.startsWith("edge:")||!DownloadChangeBus.hasLiveProgress(id))queueUpdate(id);
-    };
+    private boolean pendingPosted;
+    private PopupMenu cardMenu;
+    private boolean deferredRows;
+    private final DownloadChangeBus.Listener downloadListener=this::queueUpdate;
     private final DownloadChangeBus.ProgressListener progressListener=event->{
         if(!visible||event.kind==DownloadChangeBus.Kind.COMMAND_STATE)return;
-        DownloadsRepository.Item changed=null;
-        for(DownloadsRepository.Item item:lastAll)if(event.id.equals(item.id)){changed=item;break;}
-        if(changed==null){queueUpdate(event.id);return;}
-        DownloadProgressTracker.Summary progress=DownloadProgressTracker.summary(event.id);
-        if(progress!=null&&progress.hasPlan&&progress.percent>=0){
-            changed.coveragePercent=progress.percent;
-            if(changed.total>0)changed.done=Math.min(changed.total,
-                (int)((long)changed.total*progress.percent/100L));
-        }
-        if(event.kind==DownloadChangeBus.Kind.CHAPTER_PROGRESS){
-            changed.running=true;changed.status="Скачивается";
-        }
-        for(int i=0;i<rows.size();i++)if(rows.get(i).item!=null&&event.id.equals(rows.get(i).item.id)){
-            notifyRow(event.id,"fast-progress");break;
-        }
-        // Only when the last chapter is committed reconcile durable flags and the green badge.
-        if(event.committed&&progress!=null&&progress.hasPlan&&progress.chapters>0&&progress.finished>=progress.chapters){
-            queueUpdate(event.id);
-        }
+        // Byte/fragment events are invalidations, not a second authority for
+        // book completion, running state, status, or physical chapter counts.
+        queueUpdate(event.id);
     };
-    private final Runnable pendingRunner=this::flushUpdates;
+    private final Runnable pendingRunner=()->{pendingPosted=false;flushUpdates();};
+    private void schedulePending(long delay){
+        if(!visible||pendingPosted)return;
+        pendingPosted=true;main.postDelayed(pendingRunner,delay);
+    }
     /** A downloader event invalidates one card; pending events are merged over 350 ms. */
     private void queueUpdate(String id){
         if(id==null||id.isEmpty())return;
@@ -117,11 +106,11 @@ public final class DownloadActivity extends NavigationActivity {
         }
         String normalized=id.startsWith("edge:")?"edge:"+BookUriMigration.current(this,id.substring(5)):id;
         pendingIds.add(normalized);
-        if(visible){main.removeCallbacks(pendingRunner);main.postDelayed(pendingRunner,350);}
+        schedulePending(500);
     }
     private void flushUpdates(){
         if(!visible||scan.isShutdown())return;
-        if(refreshInFlight){main.postDelayed(pendingRunner,250);return;}
+        if(refreshInFlight){schedulePending(250);return;}
         if(pendingIds.isEmpty())return;
         final java.util.HashSet<String> ids=new java.util.HashSet<>(pendingIds);
         final long batchRevision=DownloadChangeBus.revision();
@@ -136,7 +125,7 @@ public final class DownloadActivity extends NavigationActivity {
                 }
             }catch(Exception error){
                 {if(ReaderDiagnosticLog.enabled()) android.util.Log.w("DownloadActivity","Selected updates failed",error);ReaderDiagnosticLog.event("DOWNLOADS","ITEM_SCAN_FAILED "+error.getClass().getSimpleName());}
-                main.post(()->{refreshInFlight=false;pendingIds.addAll(ids);if(visible)main.postDelayed(pendingRunner,1000);});return;
+                main.post(()->{refreshInFlight=false;pendingIds.addAll(ids);if(visible)schedulePending(1000);});return;
             }
             main.post(()->{
                 refreshInFlight=false;
@@ -151,12 +140,13 @@ public final class DownloadActivity extends NavigationActivity {
                         if(ReaderDiagnosticLog.enabled())ReaderDiagnosticLog.event("DOWNLOADS","EDGE_LOOKUP_EMPTY_RECHECK");
                         continue;
                     }
-                    for(int index=updated.size()-1;index>=0;index--)
-                        if(id.equals(updated.get(index).id))updated.remove(index);
+                    int existing=-1;
+                    for(int index=0;index<updated.size();index++)if(id.equals(updated.get(index).id)){existing=index;break;}
                     if(item!=null){
+                        reflectPlayback(item);
                         if(item.title!=null)item.title=BookTitleStore.downloadTitle(getApplicationContext(),item);
-                        updated.add(item);
-                    }
+                        if(existing>=0)updated.set(existing,item);else updated.add(item);
+                    }else if(existing>=0)updated.remove(existing);
                 }
                 lastAll=updated;sharedSnapshot=new ArrayList<>(updated);
                 showCachedFilter();updateSummary();
@@ -164,7 +154,7 @@ public final class DownloadActivity extends NavigationActivity {
                 final ArrayList<DownloadsRepository.Item> persisted=new ArrayList<>(updated);
                 scan.execute(()->DownloadListSnapshot.save(getApplicationContext(),persisted));
                 if(reconcile)refresh();
-                if(!pendingIds.isEmpty())main.postDelayed(pendingRunner,100);
+                if(!pendingIds.isEmpty())schedulePending(100);
             });
         });
     }
@@ -179,7 +169,7 @@ public final class DownloadActivity extends NavigationActivity {
     }
     private void refreshCurrent(String id){
         queueUpdate(id);
-        if(visible)main.postDelayed(pendingRunner,100);
+        if(visible)schedulePending(100);
     }
     private void recoverActiveCards(){
         for(DownloadsRepository.Item item:lastAll)if(item.running)queueUpdate(item.id);
@@ -365,7 +355,7 @@ public final class DownloadActivity extends NavigationActivity {
         // A persisted snapshot has no process-wide change journal after restart.
         // Reconcile once on entry, even if other old cards already exist.
         refresh();
-        if(!pendingIds.isEmpty())main.post(pendingRunner);
+        if(!pendingIds.isEmpty())schedulePending(0);
         // Cover metadata discovery runs only on a missing-cover cache, never on a timer.
         if(!coversIndexedThisProcess){
             coversIndexedThisProcess=true;
@@ -376,7 +366,7 @@ public final class DownloadActivity extends NavigationActivity {
         }
     }
     @Override protected void onPause(){ReaderDiagnosticLog.event("DOWNLOADS","SCREEN_PAUSE finishing="+isFinishing()+" reason="+closeReason);visible=false;filterGeneration++;DownloadChangeBus.remove(downloadListener);DownloadChangeBus.removeProgress(progressListener);
-        main.removeCallbacks(pendingRunner);main.removeCallbacks(wifiRefresh);if(wifiIndicator!=null)wifiIndicator.stop();for(WebTransferIndicator indicator:sourceIndicators)indicator.stop();super.onPause();}
+        main.removeCallbacks(pendingRunner);pendingPosted=false;if(cardMenu!=null)cardMenu.dismiss();main.removeCallbacks(wifiRefresh);if(wifiIndicator!=null)wifiIndicator.stop();for(WebTransferIndicator indicator:sourceIndicators)indicator.stop();super.onPause();}
     @Override protected void onDestroy(){ReaderDiagnosticLog.event("DOWNLOADS","SCREEN_DESTROY finishing="+isFinishing()+" reason="+closeReason);if(bound)unbindService(edgeConnection);
         DownloadChangeBus.remove(downloadListener);DownloadChangeBus.removeProgress(progressListener);main.removeCallbacksAndMessages(null);
         scan.shutdownNow();selectionCheck.shutdownNow();super.onDestroy();}
@@ -409,8 +399,8 @@ public final class DownloadActivity extends NavigationActivity {
                 if(!liveUri.isEmpty()){
                     boolean found=false;
                     for(DownloadsRepository.Item item:all)if(DownloadsRepository.EDGE.equals(item.type)&&liveUri.equals(item.bookUri)){
-                        found=true;item.running=true;item.ready=false;
-                        item.status="Идёт озвучивание";item.failed=false;
+                        found=true;
+                        if(item.fullJob==null&&!item.ready&&!item.paused&&!item.failed){item.running=true;item.status="Идёт озвучивание";}
                         break;
                     }
                     if(!found){
@@ -435,8 +425,9 @@ public final class DownloadActivity extends NavigationActivity {
                     if(!visible||adapter==null)return;
                     diskScannedAt=android.os.SystemClock.elapsedRealtime();
                     if(coversDue)mangaCoversAt=diskScannedAt;
-                    sharedSnapshot=new ArrayList<>(all);
-                    lastAll=all;
+                    for(DownloadsRepository.Item item:all)reflectPlayback(item);
+                    lastAll=preserveDownloadOrder(lastAll,all);
+                    sharedSnapshot=new ArrayList<>(lastAll);
                     if(!pendingTransferId.isEmpty()||!pendingEdgeAudiobookId.isEmpty())for(DownloadsRepository.Item found:all){
                         if(found.id.equals(pendingTransferId))pendingTransfer=found;
                         if(found.id.equals(pendingEdgeAudiobookId))pendingEdgeAudiobook=found;
@@ -445,7 +436,7 @@ public final class DownloadActivity extends NavigationActivity {
                     showCachedFilter();
                     summary.setText("Онлайн-загрузки: "+(running+complete)+"  ·  В процессе: "+running+"  ·  Готово: "+complete);
                     updateSummary();
-                    if(!pendingIds.isEmpty())main.postDelayed(pendingRunner,100);
+                    if(!pendingIds.isEmpty())schedulePending(100);
                 });
             }catch(Exception error){
                 {if(ReaderDiagnosticLog.enabled()) android.util.Log.w("DownloadActivity","Index scan failed",error);ReaderDiagnosticLog.event("DOWNLOADS","INDEX_SCAN_FAILED "+error.getClass().getSimpleName());}
@@ -455,6 +446,24 @@ public final class DownloadActivity extends NavigationActivity {
     }
     /** Filter changes only touch the already indexed snapshot, never wait on storage. */
     /** Diff large lists in the scanner thread, publish only the current generation. */
+    private void reflectPlayback(DownloadsRepository.Item item){
+        if(!DownloadsRepository.EDGE.equals(item.type)||item.fullJob!=null||item.ready)return;
+        boolean playing=edge!=null&&edge.isActive()&&item.bookUri.equals(BookUriMigration.current(this,edge.bookUri()));
+        item.running=playing;
+        if(playing)item.status="Идёт озвучивание";
+        else if("Идёт озвучивание".equals(item.status))item.status="Частично подготовлено";
+    }
+    private static ArrayList<DownloadsRepository.Item> preserveDownloadOrder(
+            ArrayList<DownloadsRepository.Item> previous,ArrayList<DownloadsRepository.Item> incoming){
+        java.util.LinkedHashMap<String,DownloadsRepository.Item> remaining=new java.util.LinkedHashMap<>();
+        for(DownloadsRepository.Item item:incoming)remaining.put(item.id,item);
+        ArrayList<DownloadsRepository.Item> result=new ArrayList<>();
+        for(DownloadsRepository.Item item:previous){
+            DownloadsRepository.Item fresh=remaining.remove(item.id);
+            if(fresh!=null)result.add(fresh);
+        }
+        result.addAll(remaining.values());return result;
+    }
     private void showCachedFilter(){
         if(adapter==null||scan.isShutdown()||!visible)return;
         final int epoch=++filterGeneration;
@@ -471,7 +480,8 @@ public final class DownloadActivity extends NavigationActivity {
                 @Override public int getNewListSize(){return newIds.size();}
                 @Override public boolean areItemsTheSame(int a,int b){return oldIds.get(a).equals(newIds.get(b));}
                 @Override public boolean areContentsTheSame(int a,int b){return oldStates.get(a).equals(newStates.get(b))&&previous.get(a).item==next.get(b).item;}
-            },false);
+                @Override public Object getChangePayload(int a,int b){return "card-update";}
+            },true);
             main.post(()->applyRows(epoch,wantedFilter,next,diff));
         });
     }
@@ -479,6 +489,20 @@ public final class DownloadActivity extends NavigationActivity {
         if(!visible||epoch!=filterGeneration||adapter==null||filter!=wantedFilter||isDestroyed())return;
         if(list.isComputingLayout()){
             list.post(()->applyRows(epoch,wantedFilter,next,diff));return;
+        }
+        // Keep the popup anchor (including the holder's section) alive during
+        // real completion or removal; content updates continue, structure waits.
+        boolean sameOrder=rows.size()==next.size();
+        if(sameOrder)for(int n=0;n<rows.size();n++)if(!rowId(rows.get(n)).equals(rowId(next.get(n)))){sameOrder=false;break;}
+        if(cardMenu!=null&&!sameOrder){
+            deferredRows=true;
+            java.util.Map<String,DisplayRow> fresh=new java.util.HashMap<>();
+            for(DisplayRow row:next)fresh.put(rowId(row),row);
+            for(int n=0;n<rows.size();n++){
+                DisplayRow replacement=fresh.get(rowId(rows.get(n)));
+                if(replacement!=null&&replacement.item!=null){rows.set(n,replacement);adapter.notifyItemChanged(n,"card-update");}
+            }
+            return;
         }
         // Only this method changes the adapter's structure. No stale full-scan diff.
         LinearLayoutManager layout=(LinearLayoutManager)list.getLayoutManager();
@@ -507,8 +531,8 @@ public final class DownloadActivity extends NavigationActivity {
     private static String rowState(DisplayRow row){
         if(row.item==null)return row.section;
         DownloadsRepository.Item i=row.item;
-        return i.title+"\n"+i.description+"\n"+i.status+"\n"+i.cover+"\n"+
-            i.ready+":"+i.confirmedReady+":"+i.running+":"+i.failed+":"+i.paused+":"+i.done+":"+i.total+":"+i.coveragePercent;
+        return i.title+"\n"+i.description+"\n"+i.status+"\n"+i.cover+"\n"+i.activeDetail+"\n"+i.author+"\n"+i.narrator+"\n"+i.format+"\n"+
+            i.ready+":"+i.confirmedReady+":"+i.running+":"+i.failed+":"+i.paused+":"+i.done+":"+i.total+":"+i.coveragePercent+":"+i.unknownTotal;
     }
     private static ArrayList<DisplayRow> makeRows(ArrayList<DownloadsRepository.Item> all,int filter,java.util.Set<String> hidden){
         ArrayList<DisplayRow> result=new ArrayList<>();
@@ -877,129 +901,151 @@ public final class DownloadActivity extends NavigationActivity {
             });
         });
     }
+    private void showCardMenu(PopupMenu popup,View anchor){
+        if(anchor.getWindowToken()==null)return;
+        if(cardMenu!=null)cardMenu.dismiss();
+        cardMenu=popup;
+        popup.setOnDismissListener(closed->{
+            if(cardMenu!=closed)return;
+            cardMenu=null;
+            if(deferredRows){deferredRows=false;showCachedFilter();}
+        });
+        popup.show();
+    }
+    /** The anchor is stable, but a long-open menu can have stale command labels.
+     * Re-read the authoritative job off main before acting. */
+    private void withLatestMenuItem(DownloadsRepository.Item shown,java.util.function.Consumer<DownloadsRepository.Item> action){
+        if(selectionCheck.isShutdown())return;
+        selectionCheck.execute(()->{
+            DownloadsRepository.Item fresh=null;
+            try{fresh=DownloadsRepository.loadExisting(getApplicationContext(),shown.id);}
+            catch(Exception e){ReaderDiagnosticLog.event("DOWNLOADS","MENU_LOOKUP_FAILED "+e.getClass().getSimpleName());}
+            final DownloadsRepository.Item current=fresh;
+            main.post(()->{
+                if(!visible||isFinishing()||isDestroyed())return;
+                if(current==null||DownloadArchiveStore.hiddenIds(this).contains(shown.id)){Toast.makeText(this,"Загрузка больше недоступна",Toast.LENGTH_SHORT).show();refreshCurrent(shown.id);return;}
+                action.accept(current);
+            });
+        });
+    }
     private void menu(View anchor,DownloadsRepository.Item item){
         if(DownloadsRepository.TRANSLATION.equals(item.type)){
             PopupMenu popup=new PalettePopupMenu(this,anchor).downloadIcons();
-            popup.getMenu().add("Управление главами").setOnMenuItemClickListener(m->{open(item);return true;});
-            popup.getMenu().add(item.running?"Пауза":"Продолжить").setOnMenuItemClickListener(m->{if(item.running)TranslationDownloadWorker.pause(this,item.source);else TranslationDownloadWorker.start(this,item.source);refreshCurrent(item.id);return true;});
-            popup.getMenu().add("Открыть перевод").setOnMenuItemClickListener(m->{if(!item.bookUri.isEmpty())startActivity(new Intent(this,ReaderActivity.class).putExtra("book_uri",item.bookUri));else open(item);return true;});
-            popup.getMenu().add("Открыть оригинал").setOnMenuItemClickListener(m->{startActivity(new Intent(this,ReaderActivity.class).putExtra("book_uri",item.source));return true;});
-            popup.getMenu().add("Пересобрать единую книгу").setOnMenuItemClickListener(m->{
-                runMutation(item,()->{TranslationDownloadStore.rebuildFromSource(getApplicationContext(),item.source);},null);return true;});
-            popup.getMenu().add("Удалить задание (сохранить перевод)").setOnMenuItemClickListener(m->{
+            popup.getMenu().add("Управление главами").setOnMenuItemClickListener(m->{withLatestMenuItem(item,current->{open(current);});return true;});
+            popup.getMenu().add(item.running?"Пауза":"Продолжить").setOnMenuItemClickListener(m->{withLatestMenuItem(item,current->{if(current.running!=item.running||current.ready!=item.ready){Toast.makeText(this,"Состояние загрузки изменилось",Toast.LENGTH_SHORT).show();return;}if(current.running)TranslationDownloadWorker.pause(this,current.source);else TranslationDownloadWorker.start(this,current.source);refreshCurrent(current.id);});return true;});
+            popup.getMenu().add("Открыть перевод").setOnMenuItemClickListener(m->{withLatestMenuItem(item,current->{if(!current.bookUri.isEmpty())startActivity(new Intent(this,ReaderActivity.class).putExtra("book_uri",current.bookUri));else open(current);});return true;});
+            popup.getMenu().add("Открыть оригинал").setOnMenuItemClickListener(m->{withLatestMenuItem(item,current->{startActivity(new Intent(this,ReaderActivity.class).putExtra("book_uri",current.source));});return true;});
+            popup.getMenu().add("Пересобрать единую книгу").setOnMenuItemClickListener(m->{withLatestMenuItem(item,current->{
+                runMutation(current,()->{TranslationDownloadStore.rebuildFromSource(getApplicationContext(),current.source);},null);});return true;});
+            popup.getMenu().add("Удалить задание (сохранить перевод)").setOnMenuItemClickListener(m->{withLatestMenuItem(item,current->{
                 new SwipeDialogs.Builder(this).setTitle("Убрать задание перевода?")
                     .setMessage("Готовые переводы останутся в библиотеке.")
-                    .setNegativeButton("Отмена",null).setPositiveButton("Убрать",(d,w)->runMutation(item,()->{
-                        TranslationDownloadWorker.pause(getApplicationContext(),item.source);
-                        TranslationDownloadStore.forget(getApplicationContext(),item.source,false);
-                    },null)).show();return true;});
-            popup.getMenu().add("Удалить задание и все переводы").setOnMenuItemClickListener(m->{
+                    .setNegativeButton("Отмена",null).setPositiveButton("Убрать",(d,w)->runMutation(current,()->{
+                        TranslationDownloadWorker.pause(getApplicationContext(),current.source);
+                        TranslationDownloadStore.forget(getApplicationContext(),current.source,false);
+                    },null)).show();});return true;});
+            popup.getMenu().add("Удалить задание и все переводы").setOnMenuItemClickListener(m->{withLatestMenuItem(item,current->{
                 new SwipeDialogs.Builder(this).setTitle("Удалить все переводы?")
                     .setMessage("Исходное произведение не будет затронуто.")
-                    .setNegativeButton("Отмена",null).setPositiveButton("Удалить",(d,w)->runMutation(item,()->{
-                        TranslationDownloadWorker.pause(getApplicationContext(),item.source);
-                        TranslationDownloadStore.forget(getApplicationContext(),item.source,true);
-                    },null)).show();return true;});
-            popup.show();return;
+                    .setNegativeButton("Отмена",null).setPositiveButton("Удалить",(d,w)->runMutation(current,()->{
+                        TranslationDownloadWorker.pause(getApplicationContext(),current.source);
+                        TranslationDownloadStore.forget(getApplicationContext(),current.source,true);
+                    },null)).show();});return true;});
+            showCardMenu(popup,anchor);return;
         }
 
         if(DownloadsRepository.WIFI.equals(item.type)){
             PopupMenu popup=new PalettePopupMenu(this,anchor).downloadIcons();
-            popup.getMenu().add("Подробнее").setOnMenuItemClickListener(m->{wifiDetails(item);return true;});
+            popup.getMenu().add("Подробнее").setOnMenuItemClickListener(m->{withLatestMenuItem(item,current->{wifiDetails(current);});return true;});
             if(item.running){
-                popup.getMenu().add("В архив").setOnMenuItemClickListener(m->{archive(item);return true;});
-                popup.getMenu().add("Убрать из списка").setOnMenuItemClickListener(m->{wifiRemove(item);return true;});
-                popup.getMenu().add("Удалить скачанные файлы").setOnMenuItemClickListener(m->{wifiDelete(item);return true;});
+                popup.getMenu().add("В архив").setOnMenuItemClickListener(m->{withLatestMenuItem(item,current->{archive(current);});return true;});
+                popup.getMenu().add("Убрать из списка").setOnMenuItemClickListener(m->{withLatestMenuItem(item,current->{wifiRemove(current);});return true;});
+                popup.getMenu().add("Удалить скачанные файлы").setOnMenuItemClickListener(m->{withLatestMenuItem(item,current->{wifiDelete(current);});return true;});
                 if("Импорт в библиотеку".equals(item.status))popup.getMenu().add("Сохранение файла…").setEnabled(false);
-                else popup.getMenu().add("Отменить передачу").setOnMenuItemClickListener(m->{if(!WebTransferService.cancelTransfer(this,item.id))Toast.makeText(this,"Передача уже завершена",Toast.LENGTH_SHORT).show();refreshCurrent(item.id);return true;});
+                else popup.getMenu().add("Отменить передачу").setOnMenuItemClickListener(m->{withLatestMenuItem(item,current->{if(!WebTransferService.cancelTransfer(this,current.id))Toast.makeText(this,"Передача уже завершена",Toast.LENGTH_SHORT).show();refreshCurrent(current.id);});return true;});
             }else{
                 if(item.ready){
-                    popup.getMenu().add("Переименовать").setOnMenuItemClickListener(m->{renameDownload(item);return true;});
-                    popup.getMenu().add("В архив").setOnMenuItemClickListener(m->{archive(item);return true;});
-                    popup.getMenu().add("Путь к файлам").setOnMenuItemClickListener(m->{wifiPath(item);return true;});
-                    popup.getMenu().add("Открыть файлы").setOnMenuItemClickListener(m->{wifiFiles(item);return true;});
-                    popup.getMenu().add("Перенести файлы").setOnMenuItemClickListener(m->{transferDialog(item);return true;});
+                    popup.getMenu().add("Переименовать").setOnMenuItemClickListener(m->{withLatestMenuItem(item,current->{renameDownload(current);});return true;});
+                    popup.getMenu().add("В архив").setOnMenuItemClickListener(m->{withLatestMenuItem(item,current->{archive(current);});return true;});
+                    popup.getMenu().add("Путь к файлам").setOnMenuItemClickListener(m->{withLatestMenuItem(item,current->{wifiPath(current);});return true;});
+                    popup.getMenu().add("Открыть файлы").setOnMenuItemClickListener(m->{withLatestMenuItem(item,current->{wifiFiles(current);});return true;});
+                    popup.getMenu().add("Перенести файлы").setOnMenuItemClickListener(m->{withLatestMenuItem(item,current->{transferDialog(current);});return true;});
                 }
-                popup.getMenu().add("Убрать из списка").setOnMenuItemClickListener(m->{wifiRemove(item);return true;});
-                popup.getMenu().add("Удалить скачанные файлы").setOnMenuItemClickListener(m->{wifiDelete(item);return true;});
+                popup.getMenu().add("Убрать из списка").setOnMenuItemClickListener(m->{withLatestMenuItem(item,current->{wifiRemove(current);});return true;});
+                popup.getMenu().add("Удалить скачанные файлы").setOnMenuItemClickListener(m->{withLatestMenuItem(item,current->{wifiDelete(current);});return true;});
             }
-            popup.getMenu().add("Wi-Fi облако").setOnMenuItemClickListener(m->{startActivity(new Intent(this,WebTransferActivity.class));return true;});
-            popup.show();return;
+            popup.getMenu().add("Wi-Fi облако").setOnMenuItemClickListener(m->{withLatestMenuItem(item,current->{startActivity(new Intent(this,WebTransferActivity.class));});return true;});
+            showCardMenu(popup,anchor);return;
         }
 
         if(DownloadsRepository.RANOBES.equals(item.type)){
             PopupMenu popup=new PalettePopupMenu(this,anchor).downloadIcons();
-            popup.getMenu().add("Переименовать").setOnMenuItemClickListener(m->{renameDownload(item);return true;});
-            popup.getMenu().add("В архив").setOnMenuItemClickListener(m->{archive(item);return true;});
-            popup.getMenu().add("Мета, файлы и обложка").setOnMenuItemClickListener(m->{open(item);return true;});
-            popup.getMenu().add("Тома и главы").setOnMenuItemClickListener(m->{startActivity(new Intent(this,RanobesBookActivity.class).putExtra("ranobes_id",item.source));return true;});
-            popup.getMenu().add("Читать HTML").setOnMenuItemClickListener(m->{openNovelIfAvailable(item);return true;});
+            popup.getMenu().add("Переименовать").setOnMenuItemClickListener(m->{withLatestMenuItem(item,current->{renameDownload(current);});return true;});
+            popup.getMenu().add("В архив").setOnMenuItemClickListener(m->{withLatestMenuItem(item,current->{archive(current);});return true;});
+            popup.getMenu().add("Мета, файлы и обложка").setOnMenuItemClickListener(m->{withLatestMenuItem(item,current->{open(current);});return true;});
+            popup.getMenu().add("Тома и главы").setOnMenuItemClickListener(m->{withLatestMenuItem(item,current->{startActivity(new Intent(this,RanobesBookActivity.class).putExtra("ranobes_id",current.source));});return true;});
+            popup.getMenu().add("Читать HTML").setOnMenuItemClickListener(m->{withLatestMenuItem(item,current->{openNovelIfAvailable(current);});return true;});
             if(!item.ready){
-                popup.getMenu().add(item.running?"Пауза":"Продолжить / повторить ошибки").setOnMenuItemClickListener(m->{
-                    if(item.running)RanobesQueue.pause(this,item.source);else RanobesQueue.resume(this,item.source);
-                    refreshCurrent(item.id);return true;
-                });
-                popup.getMenu().add("Отменить очередь").setOnMenuItemClickListener(m->{RanobesQueue.cancel(this,item.source);refreshCurrent(item.id);return true;});
+                popup.getMenu().add(item.running?"Пауза":"Продолжить / повторить ошибки").setOnMenuItemClickListener(m->{withLatestMenuItem(item,current->{if(current.running!=item.running||current.ready!=item.ready){Toast.makeText(this,"Состояние загрузки изменилось",Toast.LENGTH_SHORT).show();return;}
+                    if(current.running)RanobesQueue.pause(this,current.source);else RanobesQueue.resume(this,current.source);
+                    refreshCurrent(current.id);});return true;});
+                popup.getMenu().add("Отменить очередь").setOnMenuItemClickListener(m->{withLatestMenuItem(item,current->{RanobesQueue.cancel(this,current.source);refreshCurrent(current.id);});return true;});
             }
-            popup.getMenu().add("Убрать из списка").setOnMenuItemClickListener(m->{confirmSeriesRemoval(item,false);return true;});
-            popup.getMenu().add("Удалить скачанные файлы").setOnMenuItemClickListener(m->{confirmSeriesRemoval(item,true);return true;});
-            popup.getMenu().add("Выбрать папку ранобэ").setOnMenuItemClickListener(m->{DownloadFolderPicker.choose(this,DownloadFolderPicker.RANOBE_REQUEST,DownloadFolderPicker.RANOBE);return true;});
-            popup.show();return;
+            popup.getMenu().add("Убрать из списка").setOnMenuItemClickListener(m->{withLatestMenuItem(item,current->{confirmSeriesRemoval(current,false);});return true;});
+            popup.getMenu().add("Удалить скачанные файлы").setOnMenuItemClickListener(m->{withLatestMenuItem(item,current->{confirmSeriesRemoval(current,true);});return true;});
+            popup.getMenu().add("Выбрать папку ранобэ").setOnMenuItemClickListener(m->{withLatestMenuItem(item,current->{DownloadFolderPicker.choose(this,DownloadFolderPicker.RANOBE_REQUEST,DownloadFolderPicker.RANOBE);});return true;});
+            showCardMenu(popup,anchor);return;
         }
         if(DownloadsRepository.RANOBE.equals(item.type)){
             PopupMenu popup=new PalettePopupMenu(this,anchor).downloadIcons();
-            popup.getMenu().add("Переименовать").setOnMenuItemClickListener(m->{renameDownload(item);return true;});
-            popup.getMenu().add("В архив").setOnMenuItemClickListener(m->{archive(item);return true;});
-            popup.getMenu().add("Тома и главы").setOnMenuItemClickListener(m->{open(item);return true;});
-            popup.getMenu().add("Читать HTML").setOnMenuItemClickListener(m->{openNovelIfAvailable(item);return true;});
-            popup.getMenu().add(item.running?"Пауза":"Продолжить / повторить ошибки").setOnMenuItemClickListener(m->{
-                if(item.running)RanobeLibQueue.pause(this,item.source);
-                else RanobeLibQueue.resume(this,item.source);
-                refreshCurrent(item.id);return true;});
-            if(!item.ready)popup.getMenu().add("Отменить очередь").setOnMenuItemClickListener(m->{
-                RanobeLibQueue.cancel(this,item.source);refreshCurrent(item.id);return true;});
+            popup.getMenu().add("Переименовать").setOnMenuItemClickListener(m->{withLatestMenuItem(item,current->{renameDownload(current);});return true;});
+            popup.getMenu().add("В архив").setOnMenuItemClickListener(m->{withLatestMenuItem(item,current->{archive(current);});return true;});
+            popup.getMenu().add("Тома и главы").setOnMenuItemClickListener(m->{withLatestMenuItem(item,current->{open(current);});return true;});
+            popup.getMenu().add("Читать HTML").setOnMenuItemClickListener(m->{withLatestMenuItem(item,current->{openNovelIfAvailable(current);});return true;});
+            popup.getMenu().add(item.running?"Пауза":"Продолжить / повторить ошибки").setOnMenuItemClickListener(m->{withLatestMenuItem(item,current->{if(current.running!=item.running||current.ready!=item.ready){Toast.makeText(this,"Состояние загрузки изменилось",Toast.LENGTH_SHORT).show();return;}
+                if(current.running)RanobeLibQueue.pause(this,current.source);
+                else RanobeLibQueue.resume(this,current.source);
+                refreshCurrent(current.id);});return true;});
+            if(!item.ready)popup.getMenu().add("Отменить очередь").setOnMenuItemClickListener(m->{withLatestMenuItem(item,current->{
+                RanobeLibQueue.cancel(this,current.source);refreshCurrent(current.id);});return true;});
             popup.getMenu().add("Перенести файлы в папку")
-                .setOnMenuItemClickListener(m->{transferDialog(item);return true;});
-            popup.getMenu().add("Убрать из списка").setOnMenuItemClickListener(m->{confirmSeriesRemoval(item,false);return true;});
-            popup.getMenu().add("Удалить скачанную книгу и задания").setOnMenuItemClickListener(m->{
+                .setOnMenuItemClickListener(m->{withLatestMenuItem(item,current->{transferDialog(current);});return true;});
+            popup.getMenu().add("Убрать из списка").setOnMenuItemClickListener(m->{withLatestMenuItem(item,current->{confirmSeriesRemoval(current,false);});return true;});
+            popup.getMenu().add("Удалить скачанную книгу и задания").setOnMenuItemClickListener(m->{withLatestMenuItem(item,current->{
                 new SwipeDialogs.Builder(this).setTitle("Удалить книгу RanobeLIB?")
                     .setMessage("HTML, главы и обложка этой книги будут удалены. Остальные произведения не затрагиваются.")
                     .setNegativeButton("Отмена",null).setPositiveButton("Удалить",(d,w)->{
-                        runMutation(item,()->{RanobeLibStorage.deleteSeries(getApplicationContext(),item.source);DownloadArchiveStore.removedFiles(this,item.id);},null);
-                    }).show();return true;});
-            popup.show();return;
+                        runMutation(current,()->{RanobeLibStorage.deleteSeries(getApplicationContext(),current.source);DownloadArchiveStore.removedFiles(this,current.id);},null);
+                    }).show();});return true;});
+            showCardMenu(popup,anchor);return;
         }
         if(DownloadsRepository.MANGA.equals(item.type)){
             PopupMenu p=new PalettePopupMenu(this,anchor).downloadIcons();
-            p.getMenu().add("Переименовать").setOnMenuItemClickListener(m->{renameDownload(item);return true;});
-            p.getMenu().add(0,81,0,"В архив").setOnMenuItemClickListener(m->{archive(item);return true;});
-            p.getMenu().add(0,1,0,"Главы и загрузка").setOnMenuItemClickListener(m->{openMangaChapters(item);return true;});
-            p.getMenu().add(0,4,1,"Найти другие главы").setOnMenuItemClickListener(m->{
+            p.getMenu().add("Переименовать").setOnMenuItemClickListener(m->{withLatestMenuItem(item,current->{renameDownload(current);});return true;});
+            p.getMenu().add(0,81,0,"В архив").setOnMenuItemClickListener(m->{withLatestMenuItem(item,current->{archive(current);});return true;});
+            p.getMenu().add(0,1,0,"Главы и загрузка").setOnMenuItemClickListener(m->{withLatestMenuItem(item,current->{openMangaChapters(current);});return true;});
+            p.getMenu().add(0,4,1,"Найти другие главы").setOnMenuItemClickListener(m->{withLatestMenuItem(item,current->{
                 startActivity(new Intent(this,MangaLibSearchActivity.class)
-                    .putExtra("mangalib_query",item.source));return true;
-            });
+                    .putExtra("mangalib_query",current.source));});return true;});
             if(!item.ready)p.getMenu().add(0,5,2,item.running?"Пауза загрузки манги":"Продолжить загрузку манги")
-                .setOnMenuItemClickListener(m->{
-                    if(item.running)MangaLibQueue.pause(this,item.source);
-                    else MangaLibQueue.resume(this,item.source);
-                    refreshCurrent(item.id);return true;
-                });
+                .setOnMenuItemClickListener(m->{withLatestMenuItem(item,current->{if(current.running!=item.running||current.ready!=item.ready){Toast.makeText(this,"Состояние загрузки изменилось",Toast.LENGTH_SHORT).show();return;}
+                    if(current.running)MangaLibQueue.pause(this,current.source);
+                    else MangaLibQueue.resume(this,current.source);
+                    refreshCurrent(current.id);});return true;});
             // A series contains multiple CBZ files; choose the chapter to export.
             // Also available when only some chapters have completed.
-            p.getMenu().add(0,3,3,"Экспортировать CBZ главы").setOnMenuItemClickListener(m->{
-                exportMangaChapter(item.source);return true;
-            });
-            if(!item.ready)p.getMenu().add(0,2,4,"Отменить очередь этой манги").setOnMenuItemClickListener(m->{
+            p.getMenu().add(0,3,3,"Экспортировать CBZ главы").setOnMenuItemClickListener(m->{withLatestMenuItem(item,current->{
+                exportMangaChapter(current.source);});return true;});
+            if(!item.ready)p.getMenu().add(0,2,4,"Отменить очередь этой манги").setOnMenuItemClickListener(m->{withLatestMenuItem(item,current->{
                 // Do not cancel the global serial WorkManager queue: other manga
                 // may have pending chapters. Workers consult the persisted job state.
-                MangaLibQueue.cancelSeries(this,item.source);
-                refreshCurrent(item.id);return true;
-            });
-            p.getMenu().add(0,32,6,"Открыть папку").setOnMenuItemClickListener(m->{showMangaFolder(item.source);return true;});
-            p.getMenu().add("Убрать из списка").setOnMenuItemClickListener(m->{confirmSeriesRemoval(item,false);return true;});
-            p.getMenu().add(0,33,7,"Удалить скачанные файлы").setOnMenuItemClickListener(m->{chooseMangaFilesToDelete(item);return true;});
-            p.getMenu().add(0,31,5,"Перенести файлы").setOnMenuItemClickListener(m->{transferDialog(item);return true;});
-            p.show();return;
+                MangaLibQueue.cancelSeries(this,current.source);
+                refreshCurrent(current.id);});return true;});
+            p.getMenu().add(0,32,6,"Открыть папку").setOnMenuItemClickListener(m->{withLatestMenuItem(item,current->{showMangaFolder(current.source);});return true;});
+            p.getMenu().add("Убрать из списка").setOnMenuItemClickListener(m->{withLatestMenuItem(item,current->{confirmSeriesRemoval(current,false);});return true;});
+            p.getMenu().add(0,33,7,"Удалить скачанные файлы").setOnMenuItemClickListener(m->{withLatestMenuItem(item,current->{chooseMangaFilesToDelete(current);});return true;});
+            p.getMenu().add(0,31,5,"Перенести файлы").setOnMenuItemClickListener(m->{withLatestMenuItem(item,current->{transferDialog(current);});return true;});
+            showCardMenu(p,anchor);return;
         }
         if(DownloadsRepository.LINK.equals(item.type)){
             PopupMenu p=new PalettePopupMenu(this,anchor).downloadIcons();
@@ -1009,19 +1055,19 @@ public final class DownloadActivity extends NavigationActivity {
             if(!item.ready)p.getMenu().add(0,3,2,"Продолжить загрузку");
             p.getMenu().add(0,4,3,"Удалить из библиотеки/аудиотеки");p.getMenu().add(0,5,4,"Удалить скачанные файлы");
             p.getMenu().add(0,31,5,"Перенести файлы");
-            p.setOnMenuItemClickListener(m->{switch(m.getItemId()){
-                case 77:renameDownload(item);break;
-                case 81:archive(item);break;
-                case 1:open(item);break;
-                case 2:resolvePreview(item,verified->{if(verified.link!=null)LinkDownloadStore.addToLibrary(this,verified.link);
+            p.setOnMenuItemClickListener(m->{withLatestMenuItem(item,current->{switch(m.getItemId()){
+                case 77:renameDownload(current);break;
+                case 81:archive(current);break;
+                case 1:open(current);break;
+                case 2:resolvePreview(current,verified->{if(verified.link!=null)LinkDownloadStore.addToLibrary(this,verified.link);
                     Toast.makeText(this,"Добавлено в библиотеку",Toast.LENGTH_SHORT).show();});break;
-                case 3:linkCommand(item,DirectLinkDownloadService.START);break;
-                case 31:transferDialog(item);break;
+                case 3:linkCommand(current,DirectLinkDownloadService.START);break;
+                case 31:transferDialog(current);break;
                 case 41:EdgeFolderPicker.show(this);break;
                 case 4:case 5:final boolean erase=m.getItemId()==5;new SwipeDialogs.Builder(this).setTitle(erase?"Удалить загруженные MP3?":"Убрать задание из списка?")
                     .setMessage(erase?"Будут удалены файлы этого задания в выбранной папке.":"Файлы останутся на устройстве.")
-                    .setNegativeButton("Отмена",null).setPositiveButton("Удалить",(d,w)->deleteLink(item,erase)).show();break;
-            }return true;});p.show();return;
+                    .setNegativeButton("Отмена",null).setPositiveButton("Удалить",(d,w)->deleteLink(current,erase)).show();break;
+            }});return true;});showCardMenu(p,anchor);return;
         }
         PopupMenu popup=new PalettePopupMenu(this,anchor).downloadIcons();
         popup.getMenu().add(0,77,0,"Переименовать");
@@ -1042,22 +1088,21 @@ public final class DownloadActivity extends NavigationActivity {
         popup.getMenu().add(0,6,3,"Убрать из списка");
         popup.getMenu().add(0,4,4,"Удалить скачанные файлы");
         popup.getMenu().add(0,31,5,"Перенести файлы");
-        popup.setOnMenuItemClickListener(m->{
+        popup.setOnMenuItemClickListener(m->{withLatestMenuItem(item,current->{if((m.getItemId()==5||m.getItemId()==8)&&(current.running!=item.running||current.ready!=item.ready)){Toast.makeText(this,"Состояние загрузки изменилось",Toast.LENGTH_SHORT).show();return;}
             switch(m.getItemId()){
-                case 77:renameDownload(item);break;
-                case 81:archive(item);break;
-                case 1:open(item);break;
-                case 3:openFolder(item);break;
-                case 4:confirmDelete(item,true);break;
-                case 5:send(item,item.running?DownloadWorker.PAUSE:DownloadWorker.START);break;
-                case 6:confirmDelete(item,false);break;
-                case 8:fullCommand(item,item.running);break;
-                case 9:listenEdge(item);break;
-                case 31:transferDialog(item);break;
+                case 77:renameDownload(current);break;
+                case 81:archive(current);break;
+                case 1:open(current);break;
+                case 3:openFolder(current);break;
+                case 4:confirmDelete(current,true);break;
+                case 5:send(current,current.running?DownloadWorker.PAUSE:DownloadWorker.START);break;
+                case 6:confirmDelete(current,false);break;
+                case 8:fullCommand(current,current.running);break;
+                case 9:listenEdge(current);break;
+                case 31:transferDialog(current);break;
                 case 41:EdgeFolderPicker.show(this);break;
-                case 42:transferEdgeAudiobook(item);break;
-            }return true;
-        });popup.show();
+                case 42:transferEdgeAudiobook(current);break;
+            }});return true;});showCardMenu(popup,anchor);
     }
     private void transferEdgeAudiobook(DownloadsRepository.Item item){
         if(item!=null&&item.previewOnly){resolvePreview(item,checked->transferEdgeAudiobook(checked));return;}
@@ -1198,41 +1243,61 @@ public final class DownloadActivity extends NavigationActivity {
             LinearLayout root=new LinearLayout(DownloadActivity.this);root.setOrientation(LinearLayout.VERTICAL);
             root.setLayoutParams(new RecyclerView.LayoutParams(-1,-2));return new Holder(root);
         }
-        private String staticSignature(DownloadsRepository.Item item){
-            return item.id+"|"+item.title+"|"+
-                (DownloadsRepository.WIFI.equals(item.type)?"":item.description)+"|"+item.cover+"|"+
-                item.author+"|"+item.narrator+"|"+item.format+"|"+item.type+"|"+
-                item.ready+"|"+item.confirmedReady;
+        private String byline(DownloadsRepository.Item item){
+            StringBuilder b=new StringBuilder();
+            if(item.author!=null&&!item.author.isEmpty())b.append(item.author);
+            if(item.narrator!=null&&!item.narrator.isEmpty()){
+                if(b.length()>0)b.append(" · ");b.append("Читает: ").append(item.narrator);
+            }
+            if(item.format!=null&&!item.format.isEmpty()){
+                if(b.length()>0)b.append(" · ");b.append(item.format);
+            }
+            return b.toString();
+        }
+        private void updateText(TextView view,String value){
+            if(view!=null&&!value.contentEquals(view.getText()))view.setText(value);
         }
         private void updateFast(Holder h,DownloadsRepository.Item item){
             h.boundItem=item;
-            if(h.infoText!=null&&!item.description.contentEquals(h.infoText.getText()))
-                h.infoText.setText(item.description);
+            updateText(h.titleText,item.title);
+            if(h.bylineText!=null){String brief=byline(item);updateText(h.bylineText,brief);int visibility=brief.isEmpty()?View.GONE:View.VISIBLE;
+                if(h.bylineText.getVisibility()!=visibility)h.bylineText.setVisibility(visibility);}
+            if(h.coverImage!=null&&!item.cover.equals(h.boundCover)){
+                h.boundCover=item.cover;
+                CoverImageLoader.show(h.coverImage,item.cover,DownloadsRepository.EDGE.equals(item.type)||DownloadsRepository.WIFI.equals(item.type)||DownloadsRepository.TRANSLATION.equals(item.type));
+            }
+            updateText(h.infoText,item.description);
+            updateText(h.currentStatus,item.status);
             if(h.currentStatus!=null){
-                if(!item.status.contentEquals(h.currentStatus.getText()))h.currentStatus.setText(item.status);
-                h.currentStatus.setTextColor(item.failed?ERROR:
-                    item.ready||"Идёт озвучивание".equals(item.status)?GREEN:ACCENT);
+                int color=item.failed?ERROR:item.ready||"Идёт озвучивание".equals(item.status)?GREEN:ACCENT;
+                if(h.currentStatus.getCurrentTextColor()!=color)h.currentStatus.setTextColor(color);
+            }
+            if(h.activeText!=null){updateText(h.activeText,item.activeDetail);
+                int visibility=item.activeDetail.isEmpty()?(item.fullJob!=null&&!item.ready&&DownloadsRepository.EDGE.equals(item.type)?View.INVISIBLE:View.GONE):View.VISIBLE;
+                if(h.activeText.getVisibility()!=visibility)h.activeText.setVisibility(visibility);}
+            if(h.completeIcon!=null){
+                int visibility=item.confirmedReady||(!DownloadsRepository.EDGE.equals(item.type)&&item.ready)?View.VISIBLE:View.GONE;
+                if(h.completeIcon.getVisibility()!=visibility)h.completeIcon.setVisibility(visibility);
             }
             if(h.progressBar!=null){
-                if(DownloadsRepository.EDGE.equals(item.type)||DownloadsRepository.WIFI.equals(item.type)||
-                   (DownloadsRepository.MANGA.equals(item.type)&&item.unknownTotal)){
-                    h.progressBar.setMax(100);h.progressBar.setProgress(item.coveragePercent,true);
-                    h.progressBar.setIndeterminate(false);
-                }else{
-                    h.progressBar.setMax(Math.max(1,item.total));
-                    h.progressBar.setProgress(Math.min(item.done,item.total),true);
-                    h.progressBar.setIndeterminate(item.total==0&&item.running);
-                }
+                int visibility=item.ready?View.GONE:View.VISIBLE;
+                if(h.progressBar.getVisibility()!=visibility)h.progressBar.setVisibility(visibility);
+                int value=DownloadsRepository.overallPercent(item);
+                boolean indeterminate=item.total==0&&item.running&&value==0;
+                if(h.progressBar.isIndeterminate()!=indeterminate)h.progressBar.setIndeterminate(indeterminate);
+                if(h.progressBar.getProgress()!=value)h.progressBar.setProgress(value,true);
+                h.progressBar.setWorking(item.running&&!item.ready);
             }
-            if(h.progressBar!=null)h.progressBar.setWorking(item.running&&!item.ready);
+            // Do not reset a user's in-progress swipe on a background progress tick.
             if(h.swipeActions!=null&&h.swipeCard!=null){
                 boolean opened=item.id.equals(revealedSwipeId);
-                h.swipeActions.setVisibility(opened?View.VISIBLE:View.INVISIBLE);
-                h.swipeCard.setTranslationX(opened?h.swipeActions.getWidth():0f);
+                if(opened!=h.boundSwipeOpen){h.boundSwipeOpen=opened;
+                    h.swipeActions.setVisibility(opened?View.VISIBLE:View.INVISIBLE);
+                    h.swipeCard.setTranslationX(opened?h.swipeActions.getWidth():0f);}
             }
         }
         @Override public void onBindViewHolder(Holder h,int pos,java.util.List<Object> payloads){
-            if(payloads.contains("fast-progress")&&rows.get(pos).item!=null
+            if((payloads.contains("fast-progress")||payloads.contains("card-update"))&&rows.get(pos).item!=null
                 &&rows.get(pos).item.id.equals(h.boundId)){
                 updateFast(h,rows.get(pos).item);return;
             }
@@ -1240,19 +1305,18 @@ public final class DownloadActivity extends NavigationActivity {
         }
         @Override public void onBindViewHolder(Holder h,int pos){
             DisplayRow row=rows.get(pos);
-            if(row.item!=null&&row.item.id.equals(h.boundId)
-                    &&staticSignature(row.item).equals(h.boundStatic)){
+            if(row.item!=null&&row.item.id.equals(h.boundId)){
                 updateFast(h,row.item);return;
             }
             LinearLayout root=(LinearLayout)h.itemView;root.removeAllViews();
-            h.boundId="";h.boundStatic="";h.boundItem=row.item;
-            h.currentStatus=null;h.infoText=null;h.progressBar=null;h.swipeActions=null;h.swipeCard=null;
+            h.boundId="";h.boundCover="";h.boundItem=row.item;h.boundSwipeOpen=false;
+            h.currentStatus=null;h.infoText=null;h.titleText=null;h.bylineText=null;h.activeText=null;h.coverImage=null;h.completeIcon=null;h.progressBar=null;h.swipeActions=null;h.swipeCard=null;
             if(row.item==null){
                 TextView label=text(row.section,23,true);label.setTypeface(Typeface.SERIF,Typeface.BOLD);
                 label.setPadding(dp(2),dp(8),0,dp(12));root.addView(label);return;
             }
             DownloadsRepository.Item item=row.item;
-            h.boundId=item.id;h.boundStatic=staticSignature(item);
+            h.boundId=item.id;h.boundCover=item.cover;h.boundSwipeOpen=item.id.equals(revealedSwipeId);
             FrameLayout swipeFrame=new FrameLayout(DownloadActivity.this);
             LinearLayout.LayoutParams fp=new LinearLayout.LayoutParams(-1,-2);fp.bottomMargin=dp(10);
             root.addView(swipeFrame,fp);
@@ -1284,63 +1348,46 @@ public final class DownloadActivity extends NavigationActivity {
             // One layout-driven offset is authoritative across RecyclerView rebinds.
             // No delayed post() may overwrite an ongoing gesture.
             swipeFrame.addOnLayoutChangeListener((view,l,t,r,b,ol,ot,oright,ob)->{
-                boolean opened=item.id.equals(revealedSwipeId);
-                swipeActions.setVisibility(opened?View.VISIBLE:View.INVISIBLE);
-                card.setTranslationX(opened?swipeActions.getWidth():0f);
+                if(item.id.equals(revealedSwipeId)&&!card.isPressed()&&card.getTranslationX()==0f)
+                    card.setTranslationX(swipeActions.getWidth());
             });
             LinearLayout top=new LinearLayout(DownloadActivity.this);top.setGravity(Gravity.TOP);card.addView(top);
             FrameLayout coverFrame=new FrameLayout(DownloadActivity.this);coverFrame.setBackground(bg(UiColorScheme.blend(PANEL,INK,.09f),12));
             top.addView(coverFrame,new LinearLayout.LayoutParams(dp(item.ready?75:92),dp(item.ready?106:124)));
             TextView placeholder=text(DownloadsRepository.MANGA.equals(item.type)?"▣":(DownloadsRepository.RANOBE.equals(item.type)||DownloadsRepository.RANOBES.equals(item.type))?"▤":"♫",27,true);placeholder.setGravity(Gravity.CENTER);coverFrame.addView(placeholder,new FrameLayout.LayoutParams(-1,-1));
             ImageView cover=new ImageView(DownloadActivity.this);cover.setScaleType(ImageView.ScaleType.CENTER_CROP);coverFrame.addView(cover,new FrameLayout.LayoutParams(-1,-1));
-            CoverImageLoader.show(cover,item.cover,DownloadsRepository.EDGE.equals(item.type)||DownloadsRepository.WIFI.equals(item.type)||DownloadsRepository.TRANSLATION.equals(item.type));
+            h.coverImage=cover;CoverImageLoader.show(cover,item.cover,DownloadsRepository.EDGE.equals(item.type)||DownloadsRepository.WIFI.equals(item.type)||DownloadsRepository.TRANSLATION.equals(item.type));
             LinearLayout detail=new LinearLayout(DownloadActivity.this);detail.setOrientation(LinearLayout.VERTICAL);
             LinearLayout.LayoutParams d=new LinearLayout.LayoutParams(0,-2,1);d.leftMargin=dp(12);top.addView(detail,d);
-            TextView title=text(item.title,17,true);title.setTypeface(Typeface.SERIF,Typeface.BOLD);title.setMaxLines(2);detail.addView(title);
+            TextView title=text(item.title,17,true);title.setTypeface(Typeface.SERIF,Typeface.BOLD);title.setMaxLines(2);h.titleText=title;detail.addView(title);
             TextView type=text(DownloadsRepository.WIFI.equals(item.type)?"◉ Wi-Fi":DownloadsRepository.LINK.equals(item.type)?"↓ По ссылке":DownloadsRepository.EDGE.equals(item.type)?"▥ Edge TTS":DownloadsRepository.MANGA.equals(item.type)?"▣ Манга · MangaLib":DownloadsRepository.RANOBE.equals(item.type)?"▤ Ранобэ · RanobeLIB":DownloadsRepository.RANOBES.equals(item.type)?"▤ Ранобэ · Ranobes.net":DownloadsRepository.TRANSLATION.equals(item.type)?"▤ Перевод":"▤ Аудиокнига",12,false);type.setTextColor(ACCENT);
             LinearLayout.LayoutParams tagParams=new LinearLayout.LayoutParams(-2,-2);tagParams.topMargin=dp(5);detail.addView(type,tagParams);
-            StringBuilder brief=new StringBuilder();
-            if(item.author!=null&&!item.author.isEmpty())brief.append(item.author);
-            if(item.narrator!=null&&!item.narrator.isEmpty()){
-                if(brief.length()>0)brief.append(" · ");brief.append("Читает: ").append(item.narrator);
-            }
-            if(item.format!=null&&!item.format.isEmpty()){
-                if(brief.length()>0)brief.append(" · ");brief.append(item.format);
-            }
-            if(brief.length()>0){TextView byline=text(brief.toString(),12,false);byline.setTextColor(MUTED);detail.addView(byline);}
+            String brief=byline(item);
+            TextView byline=text(brief,12,false);h.bylineText=byline;byline.setTextColor(MUTED);
+            byline.setVisibility(brief.isEmpty()?View.GONE:View.VISIBLE);detail.addView(byline);
 
             TextView info=text(item.description,12,false);h.infoText=info;info.setTextColor(MUTED);
+            if(DownloadsRepository.EDGE.equals(item.type)){info.setMinLines(2);info.setMaxLines(2);info.setEllipsize(android.text.TextUtils.TruncateAt.END);}
             LinearLayout.LayoutParams il=new LinearLayout.LayoutParams(-1,-2);il.topMargin=dp(6);detail.addView(info,il);
             LinearLayout statusLine=new LinearLayout(DownloadActivity.this);
             statusLine.setGravity(Gravity.CENTER_VERTICAL);detail.addView(statusLine);
-            TextView status=text(item.status,12,true);h.currentStatus=status;
+            TextView status=text(item.status,12,true);h.currentStatus=status;status.setMinLines(2);status.setMaxLines(2);status.setEllipsize(android.text.TextUtils.TruncateAt.END);
             status.setTextColor(item.failed?ERROR:item.ready||"Идёт озвучивание".equals(item.status)?GREEN:ACCENT);
             statusLine.addView(status,new LinearLayout.LayoutParams(0,-2,1));
-            if(item.confirmedReady || (!DownloadsRepository.EDGE.equals(item.type)&&item.ready)){
-                ImageView complete=new ImageView(DownloadActivity.this);
-                complete.setImageResource(R.drawable.ic_download_chapter_complete);
-                complete.setImageTintList(android.content.res.ColorStateList.valueOf(UiColorScheme.accent(DownloadActivity.this)));
-                complete.setContentDescription(DownloadsRepository.WIFI.equals(item.type)?"Файл импортирован":"Все главы загружены");
-                LinearLayout.LayoutParams iconLp=new LinearLayout.LayoutParams(dp(18),dp(18));
-                iconLp.leftMargin=dp(7);statusLine.addView(complete,iconLp);
-            }
-            if(!item.ready){
-                AnimatedDownloadProgressBar progress=new AnimatedDownloadProgressBar(DownloadActivity.this);
-                if(DownloadsRepository.EDGE.equals(item.type)||DownloadsRepository.WIFI.equals(item.type)){
-                    progress.setMax(100);progress.setProgress(item.coveragePercent);
-                    progress.setIndeterminate(false);
-                }else if(DownloadsRepository.MANGA.equals(item.type)&&item.unknownTotal){
-                    // Chapter completion is a truthful fallback while page counts are pending.
-                    progress.setMax(100);progress.setProgress(item.coveragePercent);
-                    progress.setIndeterminate(false);
-                }else{
-                    progress.setMax(Math.max(1,item.total));progress.setProgress(Math.min(item.done,item.total));
-                    if(item.total==0)progress.setIndeterminate(item.running);
-                }
-                UiColorScheme.tintProgress(progress,DownloadActivity.this);
-                h.progressBar=progress;progress.setWorking(item.running&&!item.ready);
-                LinearLayout.LayoutParams pl=new LinearLayout.LayoutParams(-1,dp(7));pl.topMargin=dp(9);detail.addView(progress,pl);
-            }
+            ImageView complete=new ImageView(DownloadActivity.this);h.completeIcon=complete;
+            complete.setImageResource(R.drawable.ic_download_chapter_complete);
+            complete.setImageTintList(android.content.res.ColorStateList.valueOf(UiColorScheme.accent(DownloadActivity.this)));
+            complete.setContentDescription(DownloadsRepository.WIFI.equals(item.type)?"Файл импортирован":"Все главы загружены");
+            LinearLayout.LayoutParams iconLp=new LinearLayout.LayoutParams(dp(18),dp(18));
+            iconLp.leftMargin=dp(7);statusLine.addView(complete,iconLp);
+            TextView active=text(item.activeDetail,12,false);h.activeText=active;active.setTextColor(MUTED);
+            active.setMaxLines(1);detail.addView(active);
+            AnimatedDownloadProgressBar progress=new AnimatedDownloadProgressBar(DownloadActivity.this);
+            progress.setMax(100);progress.setProgress(DownloadsRepository.overallPercent(item));
+            UiColorScheme.tintProgress(progress,DownloadActivity.this);
+            h.progressBar=progress;
+            LinearLayout.LayoutParams pl=new LinearLayout.LayoutParams(-1,dp(7));pl.topMargin=dp(9);detail.addView(progress,pl);
+            updateFast(h,item);
             // Every row exposes its actions through one compact overflow menu.
             // No duplicate file buttons or bulky download controls.
             ImageView more=icon(R.drawable.ic_more_vertical,"Действия загрузки",43);
@@ -1360,9 +1407,9 @@ public final class DownloadActivity extends NavigationActivity {
         TextView control(String caption){TextView b=center(caption,13);int fill=ReaderButtonColors.neutral(DownloadActivity.this,PANEL);b.setBackground(bg(fill,12));b.setTextColor(ReaderButtonColors.contrastingText(fill));return b;}
         @Override public int getItemCount(){return rows.size();}
         final class Holder extends RecyclerView.ViewHolder{
-            String boundId="",boundStatic="";
+            String boundId="",boundCover="";boolean boundSwipeOpen;
             DownloadsRepository.Item boundItem;
-            TextView currentStatus,infoText;AnimatedDownloadProgressBar progressBar;
+            TextView currentStatus,infoText,titleText,bylineText,activeText;ImageView coverImage,completeIcon;AnimatedDownloadProgressBar progressBar;
             LinearLayout swipeCard,swipeActions;
             Holder(View v){super(v);}
         }

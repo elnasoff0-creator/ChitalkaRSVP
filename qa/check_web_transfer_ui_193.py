@@ -7,7 +7,7 @@ r=Path(__file__).resolve().parents[1]
 p=r/'app/src/main/java/ru/reader/rsvp'
 read=lambda name:(p/name).read_text(encoding='utf-8')
 version=(r/'app/build.gradle').read_text()
-assert "versionCode 24000; versionName '1.11.240-beta'" in version
+assert "versionCode 24100; versionName '1.11.241-beta'" in version
 ui=read('WebTransferActivity.java')
 assert 'AppToolbar.add(this,content,"Wi-Fi облако")' in ui
 assert 'ic_web_server_start' in ui and 'ic_web_server_stop' in ui
@@ -38,7 +38,7 @@ assert 'WIFI="wifi"' in repo and 'WebTransferDownloadStore.all(ctx)' in repo
 assert 'item.type=WIFI' in repo and 'item.coveragePercent' in repo
 act=read('DownloadActivity.java')
 assert '"Wi-Fi"' in act and 'filter==7' in act
-assert 'WebTransferService.cancelTransfer(this,item.id)' in act
+assert 'WebTransferService.cancelTransfer(this,current.id)' in act
 assert 'WebTransferDownloadStore.remove(this,item.id)' in act
 assert 'DownloadsRepository.WIFI.equals(item.type)' in act
 server=read('WebTransferServer.java')
