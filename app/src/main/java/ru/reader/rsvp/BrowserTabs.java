@@ -62,6 +62,38 @@ final class BrowserTabs {
         if(icons==null||icons.length!=names.length)throw new IllegalArgumentException("One icon per tab is required");
         return build(context,names,icons,active,clicked);
     }
+    /** Joined, equal-width tabs with inline icons and text (not separate buttons).
+     * This variant shares the content surface and uses an accent underline. */
+    static LinearLayout iconTextStrip(Context context,String[] names,int[] icons,int active,IntConsumer clicked){
+        if(icons==null||icons.length!=names.length||names.length==0)throw new IllegalArgumentException("One icon per tab is required");
+        int panel=UiColorScheme.neutral(context),bg=UiColorScheme.background(context),accent=UiColorScheme.accent(context);
+        int ink=ReaderButtonColors.contrastingText(panel);
+        LinearLayout row=new LinearLayout(context);row.setOrientation(LinearLayout.HORIZONTAL);
+        for(int i=0;i<names.length;i++){
+            final int index=i;boolean chosen=i==active;
+            LinearLayout tab=new LinearLayout(context);tab.setOrientation(LinearLayout.VERTICAL);
+            tab.setBackgroundColor(chosen?panel:UiColorScheme.blend(bg,panel,.48f));
+            tab.setContentDescription(names[i]);tab.setSelected(chosen);tab.setFocusable(true);
+            LinearLayout line=new LinearLayout(context);line.setGravity(Gravity.CENTER);
+            line.setPadding(dp(context,6),dp(context,4),dp(context,6),dp(context,4));
+            ImageView image=new ImageView(context);image.setImageResource(icons[i]);
+            image.setColorFilter(chosen?accent:ink);image.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+            line.addView(image,new LinearLayout.LayoutParams(dp(context,20),dp(context,20)));
+            TextView label=new TextView(context);label.setText(names[i]);label.setTextSize(14);
+            label.setMaxLines(2);label.setEllipsize(android.text.TextUtils.TruncateAt.END);
+            label.setTextColor(chosen?accent:ink);label.setGravity(Gravity.CENTER_VERTICAL);
+            if(chosen)label.setTypeface(Typeface.DEFAULT,Typeface.BOLD);
+            LinearLayout.LayoutParams labelParams=new LinearLayout.LayoutParams(-2,-2);labelParams.leftMargin=dp(context,5);
+            // Weight only the text when it needs extra room, so the two controls remain equal.
+            labelParams.width=0;labelParams.weight=1;
+            line.addView(label,labelParams);tab.addView(line,new LinearLayout.LayoutParams(-1,0,1));
+            View underline=new View(context);underline.setBackgroundColor(chosen?accent:UiColorScheme.blend(bg,ink,.18f));
+            tab.addView(underline,new LinearLayout.LayoutParams(-1,dp(context,2)));
+            row.addView(tab,new LinearLayout.LayoutParams(0,dp(context,56),1));
+            tab.setOnClickListener(v->{if(index!=active)clicked.accept(index);});
+        }
+        return row;
+    }
     private static HorizontalScrollView build(Context context,String[] names,int[] icons,int active,IntConsumer clicked){
         final int bg=UiColorScheme.background(context),panel=UiColorScheme.neutral(context),accent=UiColorScheme.accent(context);
         final boolean dark=UiColorScheme.dark(context),equal=names.length>=1&&names.length<=5;

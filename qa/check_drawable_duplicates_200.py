@@ -24,5 +24,5 @@ main=(src/'MainActivity.java').read_text();menu=main[main.index('void showAddMen
 assert menu.count('importChoice(')==3
 for label,icon in [('Веб-страница','ic_import_link'),('Файл','ic_tts_document'),('Папка','ic_download_action_folder_tree')]:assert f'importChoice("{label}",R.drawable.{icon}' in menu
 popup=(src/'PalettePopupMenu.java').read_text()
-for label,icon in [('Главы и загрузка','ic_list_audio'),('Найти другие главы','ic_search'),('Слушать','ic_play'),('Перенести готовые аудиоглавы едиными файлами в аудиотеку','ic_download_action_folder_input')]:assert f'case "{label}":' in popup and f'R.drawable.{icon}' in popup
+for label,icon in [('Главы и загрузка','ic_downloads'),('Найти другие главы','ic_search'),('Слушать','ic_play'),('Перенести готовые аудиоглавы едиными файлами в аудиотеку','ic_download_action_folder_input')]:assert f'case "{label}":' in popup and f'R.drawable.{icon}' in popup
 print('PASS: unique XML structures, drawable references, common trash, theme stroke, approved menu and link')

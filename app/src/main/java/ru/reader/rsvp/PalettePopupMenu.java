@@ -34,7 +34,8 @@ final class PalettePopupMenu extends PopupMenu {
         switch(label){
             case "Избранное": return R.drawable.ic_favorite;
             case "Читать позже": return R.drawable.ic_read_later;
-            case "Главы и загрузка": case "Подробнее / главы": return R.drawable.ic_list_audio;
+            case "Главы и загрузка": case "Подробнее / главы": case "Управление главами": case "Тома и главы":
+            case "Управление загрузками": case "Список файлов": case "Мета, файлы и обложка": return R.drawable.ic_downloads;
             case "Найти другие главы": return R.drawable.ic_search;
             case "Открыть / Продолжить": case "Слушать": return R.drawable.ic_play;
             case "Перенести готовые аудиоглавы едиными файлами в аудиотеку": return R.drawable.ic_download_action_folder_input;

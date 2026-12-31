@@ -24,7 +24,10 @@ c=read('ColorPickerUi')
 selector=c.split('View textSelector(',1)[1].split('private void showChoices',1)[0]
 assert 'outer.addView(valueView,new LinearLayout.LayoutParams(0,-2,1))' in selector
 assert 'outer.addView(arrow,new LinearLayout.LayoutParams(-2,-2))' in selector
-assert 'ImageView' not in selector and 'swatch(' not in selector and 'text(accessibilityLabel' not in selector
+# Legacy callers stay text-only; only explicit new callers can choose a vector arrow.
+assert 'return textSelector(accessibilityLabel,labels,selected,0,commit)' in selector
+assert selector.count('ImageView arrow=new ImageView(c)')==1 and 'if(arrowIcon!=0)' in selector
+assert 'swatch(' not in selector and 'text(accessibilityLabel' not in selector
 assert 'new Choice(labels[i],0,0,index[0]==i,false,' in selector
 assert 'index[0]=choice;commit.accept(choice);refresh.run();' in selector
 assert 'showChoices(outer,options,true)' in selector and selector.count('if(!outer.isEnabled())return;')==2
@@ -43,5 +46,5 @@ loader=read('ScreenLoadingIndicator');assert 'LoadingPlayIcon.ring' in loader an
 for cls in ['ReaderActivity','ComicReaderActivity','DownloadActivity','RanobesBookActivity','RanobeLibBookActivity','MangaLibSearchActivity','RanobesSearchActivity','RanobeLibSearchActivity','KvuheSearchActivity','KvuheSeriesActivity','UrlImportActivity']:
  assert 'ScreenLoadingIndicator' in read(cls),cls
 ET.parse(root/'app/src/main/res/drawable/ic_reading_page_turn.xml')
-assert "versionName '1.11.241-beta'" in (root/'app/build.gradle').read_text()
+assert "versionName '1.11.242-beta'" in (root/'app/build.gradle').read_text()
 print('PASS: v222 source contracts, forced feed, page effects, timer integration, loading lifecycle and vector resource')

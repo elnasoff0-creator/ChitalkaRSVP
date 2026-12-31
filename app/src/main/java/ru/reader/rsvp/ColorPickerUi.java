@@ -87,14 +87,23 @@ final class ColorPickerUi {
     }
     /** A full-width dropdown with no visible heading, icon or color swatch. */
     View textSelector(String accessibilityLabel,String[] labels,int selected,IntConsumer commit){
+        return textSelector(accessibilityLabel,labels,selected,0,commit);
+    }
+    /** Optional themed vector arrow; existing callers retain their original presentation. */
+    View textSelector(String accessibilityLabel,String[] labels,int selected,int arrowIcon,IntConsumer commit){
         final int[] index={Math.max(0,Math.min(labels.length-1,selected))};
         LinearLayout outer=row();outer.setPadding(dp(9),dp(6),dp(9),dp(6));
         outer.setBackground(shape(surface,12,true));outer.setMinimumHeight(dp(48));
         TextView valueView=text(labels[index[0]],15);valueView.setMaxLines(2);
         valueView.setEllipsize(android.text.TextUtils.TruncateAt.END);
         outer.addView(valueView,new LinearLayout.LayoutParams(0,-2,1));
-        TextView arrow=text("▾",18);arrow.setPadding(dp(8),0,0,0);
-        outer.addView(arrow,new LinearLayout.LayoutParams(-2,-2));
+        if(arrowIcon!=0){
+            ImageView arrow=new ImageView(c);setIcon(arrow,arrowIcon);arrow.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+            LinearLayout.LayoutParams ap=new LinearLayout.LayoutParams(dp(20),dp(20));ap.leftMargin=dp(8);outer.addView(arrow,ap);
+        }else{
+            TextView arrow=text("▾",18);arrow.setPadding(dp(8),0,0,0);
+            outer.addView(arrow,new LinearLayout.LayoutParams(-2,-2));
+        }
         Runnable refresh=()->{valueView.setText(labels[index[0]]);outer.setContentDescription(accessibilityLabel+": "+labels[index[0]]+". Выбрать");};
         refresh.run();outer.setFocusable(true);
         outer.setOnClickListener(v->{

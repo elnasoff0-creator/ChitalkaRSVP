@@ -21,7 +21,7 @@ assert 'SCREEN_BACK' in ui and 'SCREEN_PAUSE' in ui
 assert 'setDefaultUncaughtExceptionHandler' in read('ReaderDiagnosticLog')
 assert 'prior.uncaughtException(thread,error)' in read('ReaderDiagnosticLog')
 assert 'reactivateEdge' in read('DownloadArchiveStore')
-assert 'versionCode 24100' in (root/'app/build.gradle').read_text()
+assert 'versionCode 24200' in (root/'app/build.gradle').read_text()
 STUBS={
 'android/content/SharedPreferences.java':'''package android.content; import java.util.Map; public interface SharedPreferences{
  String getString(String k,String d);Map<String,?> getAll();Editor edit();interface Editor{Editor putString(String k,String v);Editor remove(String k);boolean commit();}}''',
