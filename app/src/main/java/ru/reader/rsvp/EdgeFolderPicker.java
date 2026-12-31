@@ -27,7 +27,6 @@ public final class EdgeFolderPicker {
     public static boolean accept(Activity activity,int request,int result,Intent data,Result callback){
         return DownloadFolderPicker.receive(activity,request,result,data,REQUEST,
             DownloadFolderPicker.BOOK,ok->{
-                if(ok)EdgeChapterArchive.invalidate();
                 if(callback!=null)callback.completed(ok);
             });
     }

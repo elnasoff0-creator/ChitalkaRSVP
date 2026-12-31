@@ -24,7 +24,7 @@ assert 'DEFERRED_LOW_BUFFER' in s and 'EdgeSpeechQueue.REPAIR' in s
 assert 'player.getTotalBufferedDuration()>=8000L' in source('EdgePlaybackService')
 assert 'Thread.sleep(interactiveListening?250L:90L)' in s
 index=s.split('private void persistNow(){',1)[1].split('@Override public void onDestroy()',1)[0]
-assert index.index('work(indexWriter,bookUri')<index.index('new JSONArray()')<index.index('row.file.isFile()')
+assert index.index('work(indexWriter,owner')<index.index('new JSONArray()')<index.index('row.file.isFile()')
 assert 'progressTimings(clip,source)' in s
 log=source('ReaderDiagnosticLog')
 assert 'BATCH_SIZE=128' in log and 'FLUSH_MS=200L' in log

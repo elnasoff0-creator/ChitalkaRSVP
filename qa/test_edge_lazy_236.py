@@ -14,7 +14,7 @@ assert 'speechSegments()' not in window and 'following>=21' in window
 assert 'layout.liveMode!=0||readest.size()==chapterCount' in service
 assert 'dynamic?null:' in service
 assert 'session.edgeWindow(groupingOptions,layout,opening,readest)' in service
-assert 'lazyPlan.readestChapterGroups(options,chapter)' in service
+assert 'session.readestChapterGroups(options,chapter)' in read('EdgeAutoArchive.java')
 restore=service.split('private boolean lazyRestore(',1)[1].split('private long readyAudioMs(',1)[0]
 assert restore.count('continueAfterRestore();')==2
 assert restore.count('lazyCommitPermits.get(identity)!=commitAllowed')==2

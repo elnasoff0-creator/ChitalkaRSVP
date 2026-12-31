@@ -245,6 +245,7 @@ final class DownloadFolderPicker {
                     throw new IOException("Не сохранилось разрешение на папку");
             }catch(Exception ex){problem=ex.getMessage()==null?"Ошибка SAF":ex.getMessage();}
             final String error=problem;
+            if(error==null&&BOOK.equals(key)){EdgeChapterArchive.invalidate();EdgeAutoArchive.folderChanged(context);}
             activity.runOnUiThread(()->{
                 if(activity.isFinishing()||activity.isDestroyed())return;
                 Toast.makeText(activity,error==null?"Путь "+label(key)+" сохранён":

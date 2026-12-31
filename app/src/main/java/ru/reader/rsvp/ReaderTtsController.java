@@ -20,12 +20,31 @@ final class ReaderTtsController {
                 .putExtra("bookUri",uri).putExtra("word_index",word)
                 .putExtra("auto_on_selection",autoPlay));
         }else{
+            if(autoPlay)armEdgePlayer(context);
             context.startService(new Intent(context,EdgeStreamingService.class)
                 .setAction(EdgeStreamingService.ACTION_BEGIN)
                 .putExtra(EdgeStreamingService.EXTRA_URI,uri)
                 .putExtra(EdgeStreamingService.EXTRA_ANCHOR,word)
-                .putExtra(EdgeStreamingService.EXTRA_FORCE_EDGE,forceEdge));
+                .putExtra(EdgeStreamingService.EXTRA_FORCE_EDGE,forceEdge)
+                .putExtra(EdgeStreamingService.EXTRA_AUTOPLAY,autoPlay));
         }
+    }
+    private static void armEdgePlayer(Context context){
+        Intent intent=new Intent(context,EdgePlaybackService.class).setAction(EdgePlaybackService.ACTION_ARM);
+        try{
+            if(android.os.Build.VERSION.SDK_INT>=26)context.startForegroundService(intent);
+            else context.startService(intent);
+        }catch(Exception e){if(ReaderDiagnosticLog.enabled())ReaderDiagnosticLog.event("EDGE_LIFECYCLE","PLAYER_START_FAILED "+e.getClass().getSimpleName());}
+    }
+    static void requestEdgePlay(Context context,String uri,int word){
+        armEdgePlayer(context);
+        context.startService(new Intent(context,EdgeStreamingService.class)
+            .setAction(EdgeStreamingService.ACTION_PLAY_REQUEST)
+            .putExtra(EdgeStreamingService.EXTRA_URI,uri).putExtra(EdgeStreamingService.EXTRA_ANCHOR,word));
+    }
+    static void cancelEdgePlay(Context context,String uri){
+        context.startService(new Intent(context,EdgeStreamingService.class)
+            .setAction(EdgeStreamingService.ACTION_PAUSE_REQUEST).putExtra(EdgeStreamingService.EXTRA_URI,uri));
     }
     static void stopLocal(Context context){
         AudioPlaybackService old=AudioPlaybackService.instance;

@@ -190,10 +190,8 @@ public class ReaderActivity extends NavigationActivity {
             ttsPlayer.addListener(ttsPlayerListener);
             if(initialSpeechCatchUp&&ttsPlayer.currentStartWord()>=0&&("edge:"+docUri).equals(ttsPlayer.currentBookId()))
                 resumeTtsFollowEpoch=viewportNavigationEpoch;
-            if(ttsPendingPlay&&ttsStreamer!=null){
-                ttsPendingPlay=false;ttsStreamer.activatePreparedBook();
-                ttsPlayer.play();ttsStreamer.ensurePlaySelection();
-            }
+            // The service owns pending Play, including when this screen goes away.
+            ttsPendingPlay=false;
             refreshTtsPosition();
         }
         @Override public void onServiceDisconnected(ComponentName name){ttsPlayer=null;}
@@ -214,10 +212,7 @@ public class ReaderActivity extends NavigationActivity {
             }else ttsStreamer.setAnchor(index,false);
             ttsStreamer.setActive(true);
             observedStreamSelectionSerial=ttsStreamer.selectionSerial();
-            if(ttsPendingPlay&&ttsPlayer!=null){
-                ttsPendingPlay=false;ttsStreamer.activatePreparedBook();
-                ttsPlayer.play();ttsStreamer.ensurePlaySelection();
-            }
+            ttsPendingPlay=false;
         }
         @Override public void onServiceDisconnected(ComponentName name){ttsStreamer=null;}
     };
@@ -2948,10 +2943,7 @@ public class ReaderActivity extends NavigationActivity {
             ttsStreamer.refreshSelectedClip(selected);
             cachedTimingKey="";cachedTimingWords=java.util.Collections.emptyList();
             ++timingProbeSerial;timingLoadingKey="";probeTimingKey="";nextTimingProbeAt=0L;
-            if(ttsPendingPlay&&ttsPlayer!=null){
-                ttsPendingPlay=false;ttsStreamer.activatePreparedBook();
-                ttsPlayer.play();ttsStreamer.ensurePlaySelection();
-            }else if(ttsPlayer!=null&&ttsPlayer.playRequested()
+            if(ttsPlayer!=null&&ttsPlayer.playRequested()
                     &&("edge:"+docUri).equals(ttsPlayer.currentBookId()))ttsStreamer.ensurePlaySelection();
             return;
         }
@@ -3162,7 +3154,7 @@ public class ReaderActivity extends NavigationActivity {
             AudioPlaybackService local=AudioPlaybackService.instance;
             return local!=null&&local.isTtsMode()&&!local.isPaused();
         }
-        return ttsPendingPlay||(ttsPlayer!=null&&ttsPlayer.playRequested()
+        return ttsPendingPlay||EdgeStreamingService.pendingPlay(docUri)||(ttsPlayer!=null&&ttsPlayer.playRequested()
             &&("edge:"+docUri).equals(ttsPlayer.currentBookId()));
     }
     private boolean backupTtsForThisBook(){
@@ -3174,7 +3166,7 @@ public class ReaderActivity extends NavigationActivity {
         if(ttsLocal||backupTtsForThisBook()){
             AudioPlaybackService s=AudioPlaybackService.instance;
             return s!=null&&s.isTtsMode()&&docUri.equals(s.getTtsBookUri())&&!s.isPaused();}
-        return ttsPendingPlay||ttsPlayer!=null&&ttsPlayer.playRequested()
+        return ttsPendingPlay||EdgeStreamingService.pendingPlay(docUri)||ttsPlayer!=null&&ttsPlayer.playRequested()
             &&("edge:"+docUri).equals(ttsPlayer.currentBookId());
     }
     private void toggleTtsPlayback(){
@@ -3187,27 +3179,22 @@ public class ReaderActivity extends NavigationActivity {
             {if(ReaderDiagnosticLog.enabled()) EdgeStartupTrace.stage("SAF_PERMISSION","duration_ms="+
                 (SystemClock.elapsedRealtime()-permissionStart)+" granted="+permissionReady);}
         }
-        if(!ttsLocal&&!permissionReady&&!ttsCurrentlyPlaying()){
-            {if(ReaderDiagnosticLog.enabled()) EdgeStartupTrace.cancelled("missing_saf_permission");}
-            resumeEdgeAfterFolderPick=true;
-            new SwipeDialogs.Builder(this).setTitle("Папка аудиофайлов Edge TTS")
-                .setMessage("Перед первой озвучкой выберите папку для сохранения MP3 по книгам и главам. Без выбора сохранение в Android/data не начинается.")
-                .setNegativeButton("Отмена",(d,w)->resumeEdgeAfterFolderPick=false)
-                .setPositiveButton("Использовать эту папку",(d,w)->EdgeFolderPicker.choose(this)).show();
-            return;
+        if(!ttsLocal&&!permissionReady&&!ttsCurrentlyPlaying()&&!prefs.getBoolean("edge_private_storage_notice_239",false)){
+            prefs.edit().putBoolean("edge_private_storage_notice_239",true).apply();
+            Toast.makeText(this,"Аудио сохраняется в приложении. Для экспорта глав выберите папку Book в настройках.",Toast.LENGTH_LONG).show();
         }
         // Rewind is owned by the playback services, not the on-screen button.
         // This also covers Bluetooth/headset and MediaSession commands.
         if(!ttsCurrentlyPlaying())returnToActiveWord();
         if(ttsLocal||backupTtsForThisBook()){
             ReaderTtsController.localPauseOrResume(this);
-        }else if(ttsPlayer!=null){
-            boolean thisBook=("edge:"+docUri).equals(ttsPlayer.currentBookId());
-            if(thisBook&&ttsPlayer.playRequested())ttsPlayer.pause();
-            else if(ttsStreamer!=null){
-                ttsStreamer.activatePreparedBook();ttsPlayer.play();ttsStreamer.ensurePlaySelection();
-            }else ttsPendingPlay=true;
-        }else ttsPendingPlay=!ttsPendingPlay;
+        }else if(ttsCurrentlyPlaying()){
+            ttsPendingPlay=false;ReaderTtsController.cancelEdgePlay(this,docUri);
+        }else{
+            ttsPendingPlay=true;ReaderTtsController.requestEdgePlay(this,docUri,index);
+            // The command is already enqueued, never rely on Activity binding to deliver it.
+            handler.postDelayed(()->{ttsPendingPlay=false;if(!isDestroyed())updatePlayButton();},500L);
+        }
         updatePlayButton();scheduleTtsUi();
     }
     private void selectTtsWord(int at){
@@ -3237,7 +3224,7 @@ public class ReaderActivity extends NavigationActivity {
             if(ttsPlayer!=null)ttsPlayer.pause();
             ttsStreamer.setAnchor(index,true);
             observedStreamSelectionSerial=ttsStreamer.selectionSerial();
-            if(autoplay||audible){if(ttsPlayer!=null){ttsPlayer.play();ttsStreamer.ensurePlaySelection();}else ttsPendingPlay=true;}
+            if(autoplay||audible){ReaderTtsController.requestEdgePlay(this,docUri,index);}
         }
     }
     /** A headset/notification sentence navigation is an explicit selection too.
@@ -3793,6 +3780,7 @@ public class ReaderActivity extends NavigationActivity {
         resolveNextTextWork();
     }
     @Override protected void onPause(){
+        if(ReaderDiagnosticLog.enabled()&&mode==TTS)ReaderDiagnosticLog.event("EDGE_LIFECYCLE","READER_PAUSE requested="+ttsPlaybackRequested()+" finishing="+isFinishing());
         if(speechPreview!=null)speechPreview.stop();
         if(mode==TTS&&!readerWasPaused)refreshTtsPosition();
         // Save the visible page, not an earlier playback cursor, before layout changes.
@@ -3850,6 +3838,7 @@ public class ReaderActivity extends NavigationActivity {
         out.putString("reader_document",docUri);if(liveTranslation!=null){out.putInt("live_translation_at",liveTranslation.visibleSource());out.putInt("live_translation_mode",liveTranslation.readingMode);out.putBoolean("live_translation_whole",liveTranslation.whole);}super.onSaveInstanceState(out);
     }
     @Override public void onBackPressed(){
+        if(ReaderDiagnosticLog.enabled()&&mode==TTS)ReaderDiagnosticLog.event("EDGE_LIFECYCLE","BACK requested="+ttsPlaybackRequested());
         if(UniversalDrawer.closeIfOpen(this))return;
         if(mode==RSVP&&playing&&!rsvpChromeShown){setRsvpPanels(true,true);return;}
         if(fullscreenPagesActive&&!fullscreenPanelsShown&&selectionFrom<0){setFullscreenPanels(true,true);return;}

@@ -51,6 +51,13 @@ final class EdgeOfflineIndex {
                 if(mp3.isFile()&&mp3.length()>1500)found.add(new Segment(start,end,key,mp3.length()));
             }
         }
+        for(JSONObject o:EdgeCommitJournal.rows(edgeFolder)){
+            int start=o.optInt("start",-1),end=o.optInt("end",-1);
+            String key=o.optString("key","");
+            if(start<0||end<=start||end>100000000||!key.matches("[a-f0-9]{64}")||!seen.add(start+":"+end+":"+key))continue;
+            File mp3=new File(edgeFolder,key+".mp3");
+            if(EdgeAudioManager.ready(mp3))found.add(new Segment(start,end,key,mp3.length()));
+        }
         found.sort(Comparator.comparingInt((Segment v)->v.start).thenComparingInt(v->v.end));
         return found;
     }

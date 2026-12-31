@@ -6,7 +6,7 @@ src=root/'app/src/main/java/ru/reader/rsvp'
 with tempfile.TemporaryDirectory() as td:
  p=Path(td)
  sources={
- 'android/net/Uri.java':'''package android.net; public class Uri { public String getScheme(){return "file";} public String toString(){return "file:test";} }''',
+ 'android/net/Uri.java':'''package android.net; public class Uri { public static Uri parse(String s){return new Uri();} public String getScheme(){return "file";} public String toString(){return "file:test";} }''',
  'android/content/SharedPreferences.java':'''package android.content; import java.util.*; public interface SharedPreferences { String getString(String k,String d); Set<String> getStringSet(String k,Set<String> d); Editor edit(); interface Editor {Editor putStringSet(String k,Set<String> s);Editor remove(String k);void apply();} }''',
  'android/content/Context.java':'''package android.content; public class Context {public SharedPreferences getSharedPreferences(String k,int m){return null;}}''',
  'ru/reader/rsvp/SessionStubs.java':'''package ru.reader.rsvp;

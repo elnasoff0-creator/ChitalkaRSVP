@@ -13,7 +13,7 @@ final class EdgeAudioManager {
     private static final String BACKEND="edge-direct-v1";
     private static final long MAX_SNAPSHOT_AGE_MS=4000L;
     private static final ConcurrentHashMap<String, Snapshot> snapshots=new ConcurrentHashMap<>();
-    private static final String[] MANIFESTS={"sentences.json","queue.json","full_queue.json","selected_clips.json"};
+    private static final String[] MANIFESTS={"sentences.json","queue.json","full_queue.json","selected_clips.json","committed_clips.log"};
     private static final class Snapshot {
         final long stamp, created;
         final ArrayList<EdgeOfflineIndex.Segment> segments;

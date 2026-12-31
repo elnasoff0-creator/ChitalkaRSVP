@@ -46,6 +46,29 @@ public final class EdgeStreamingService extends Service {
     public static final String EXTRA_URI="book_uri";
     public static final String EXTRA_ANCHOR="anchor_word";
     private static volatile EdgeStreamingService current;
+    static boolean ownsBook(String uri){EdgeStreamingService s=current;return s!=null&&uri.equals(s.bookUri);}
+    static boolean pendingPlay(String uri){EdgeStreamingService s=current;return s!=null&&uri.equals(s.requestedPlayBook);}
+    static final String EXTRA_AUTOPLAY="edge_auto_play";
+    static final String ACTION_PLAY_REQUEST="ru.reader.rsvp.edge.PLAY_REQUEST";
+    static final String ACTION_PAUSE_REQUEST="ru.reader.rsvp.edge.PAUSE_REQUEST";
+    private volatile String requestedPlayBook="";
+    private void requestPlayback(String uri,int word){
+        if(uri==null||uri.isEmpty())return;
+        requestedPlayBook=uri;active=true;idlePrefetchRequested=false;main.removeCallbacks(idleExpiry);
+        DownloadsRepository.showEdge(this,uri);
+        openBook(uri,word);
+        deliverPlaybackRequest();
+    }
+    private void deliverPlaybackRequest(){
+        if(player==null||requestedPlayBook.isEmpty())return;
+        String requested=requestedPlayBook;
+        if(!requested.equals(bookUri)&&!requested.equals(pendingBookUri))return;
+        if(requested.equals(pendingBookUri))activatePreparedBook();
+        if(!requested.equals(bookUri))return;
+        requestedPlayBook="";player.prepareBook("edge:"+requested);
+        player.play();ensurePlaySelection();
+        if(ReaderDiagnosticLog.enabled())ReaderDiagnosticLog.event("EDGE_LIFECYCLE","PLAY_REQUEST_DELIVERED");
+    }
     static void quiesce(String uri)throws Exception{
         EdgeStreamingService s=current;if(s==null)return;
         java.util.concurrent.FutureTask<Boolean> task=new java.util.concurrent.FutureTask<>(()->{
@@ -270,7 +293,7 @@ public final class EdgeStreamingService extends Service {
                     if(published&&key.equals(clip.key)){
                         clip.file=audio;clip.bytes=audio.length();
                         {if(ReaderDiagnosticLog.enabled()) ReaderDiagnosticLog.event("TTS_REPAIR","COMMITTED start="+clip.start);}
-                        scheduleRepairedFragment(clip,audio);
+                        scheduleRepairedFragment(clip,audio);scheduleReadestPublication(clip,true);
                     }
                     if(active)pump();else if(idlePrefetchRequested)warmCurrent();
                 });
@@ -592,7 +615,7 @@ public final class EdgeStreamingService extends Service {
     // Initialized after active/player: Java rejects field reads of later declarations
     // inside a field-initializer lambda (illegal forward reference).
     private final Runnable idleExpiry=()->{
-        if(!active && (player==null||!player.playRequested()))stopSelf();
+        if(!active && requestedPlayBook.isEmpty() && (player==null||!player.playRequested()))stopSelf();
     };
     private final Runnable refreshReady=new Runnable(){@Override public void run(){
         if(destroyed)return;
@@ -825,6 +848,7 @@ public final class EdgeStreamingService extends Service {
             player.setPauseSelection(EdgeStreamingService.this::capturePausedSentence);
             player.setSentenceNavigation(EdgeStreamingService.this::navigateSentence);
             if(!bookUri.isEmpty())player.prepareBook("edge:"+bookUri);
+            deliverPlaybackRequest();
             if(resumeAfterBackupPending && active){
                 resumeAfterBackupPending=false;
                 player.play();
@@ -856,11 +880,19 @@ public final class EdgeStreamingService extends Service {
     @Override public boolean onUnbind(Intent intent){
         // A mode switch unbinds ReaderActivity, but should not destroy the
         // prepared book index. The idle lease is capped to avoid memory leaks.
-        if(!active)main.postDelayed(idleExpiry,IDLE_REUSE_MS);
+        if(ReaderDiagnosticLog.enabled())ReaderDiagnosticLog.event("EDGE_LIFECYCLE","STREAM_UI_UNBOUND active="+active+" requested="+(player!=null&&player.playRequested()));
+        if(!active&&requestedPlayBook.isEmpty())main.postDelayed(idleExpiry,IDLE_REUSE_MS);
         return super.onUnbind(intent);
     }
     @Override public int onStartCommand(Intent intent,int flags,int id){
-        if(intent!=null && ACTION_RESUME_FROM_BACKUP.equals(intent.getAction())){
+        if(intent!=null&&ACTION_PLAY_REQUEST.equals(intent.getAction())){
+            requestPlayback(intent.getStringExtra(EXTRA_URI),intent.getIntExtra(EXTRA_ANCHOR,0));
+        }else if(intent!=null&&ACTION_PAUSE_REQUEST.equals(intent.getAction())){
+            String uri=intent.getStringExtra(EXTRA_URI);
+            if(uri!=null&&uri.equals(requestedPlayBook))requestedPlayBook="";
+            if(player!=null&&uri!=null&&("edge:"+uri).equals(player.currentBookId()))player.pause();
+            if(ReaderDiagnosticLog.enabled())ReaderDiagnosticLog.event("EDGE_LIFECYCLE","USER_PAUSE_COMMAND");
+        }else if(intent!=null && ACTION_RESUME_FROM_BACKUP.equals(intent.getAction())){
             // Local TTS has finished its current chunk. Return to Edge only at a
             // sentence boundary, preserving the exact next-word selection.
             String uri=intent.getStringExtra(EXTRA_URI);
@@ -901,6 +933,7 @@ public final class EdgeStreamingService extends Service {
                     EdgeSpeechQueue.remainingMs());}
             }else {if(ReaderDiagnosticLog.enabled()) ReaderDiagnosticLog.event("TTS_SWITCH","TTS_EDGE_ACTIVATED forced=false");}
             if(uri!=null&&!uri.isEmpty())DownloadsRepository.showEdge(this,uri);
+            if(intent.getBooleanExtra(EXTRA_AUTOPLAY,false))requestPlayback(uri,intent.getIntExtra(EXTRA_ANCHOR,0));
             pump();
         }else if(intent!=null && ACTION_PREFETCH.equals(intent.getAction()) && !active){
             String uri=intent.getStringExtra(EXTRA_URI);
@@ -1027,7 +1060,7 @@ public final class EdgeStreamingService extends Service {
         }
         // Flush the previous book's pending index before switching its directory.
         main.removeCallbacks(saveIndex);persistNow();
-        releaseClipPreparation();publicationPending.clear();publicationDone.clear();publicationDirty.clear();publicationProbe.clear();playlistEpoch++;cancelLiveExcept(null);liveJobs.clear();bookUri=uri;bookReady=false;anchorWord=Math.max(0,initialWord);
+        releaseClipPreparation();playlistEpoch++;cancelLiveExcept(null);liveJobs.clear();bookUri=uri;bookReady=false;anchorWord=Math.max(0,initialWord);
         rangeEnabled=false;rangeSession=null;rangeOptions=null;rangeLayout=null;rangePending.clear();rangePriorityEpoch++;
         loadingBook=true;partialGroups=false;lastHttp429=false;final long loadGeneration=++bookLoadGeneration;
         dictionaryGeneration.incrementAndGet();previousChaptersPending=false;
@@ -1152,7 +1185,10 @@ public final class EdgeStreamingService extends Service {
                 {if(ReaderDiagnosticLog.enabled()) EdgeStartupTrace.stage(early?"FIRST_GROUPS_READY":cachedGroups!=null?"INDEX_REUSED":"GROUP_INDEXED","duration_ms="+
                     (SystemClock.elapsedRealtime()-groupingStart)+" groups="+firstParts.size());}
                 // Individual saved clips are recovered on demand, without full SAF restore.
-                work(indexWriter,requested,()->DownloadsRepository.storeEdgeMeta(bookDir,requested,name,positions.size()));
+                work(indexWriter,requested,()->{
+                    DownloadsRepository.storeEdgeMeta(bookDir,requested,name,positions.size());
+                    DownloadChangeBus.publish("edge:"+requested);
+                });
                 main.post(()->{
                     if(destroyed||loadGeneration!=bookLoadGeneration||!requested.equals(bookUri))return;
                     rangeEnabled=dynamic;rangeSession=dynamic?session:null;
@@ -1192,6 +1228,7 @@ public final class EdgeStreamingService extends Service {
                     }
                     warmCurrent();
                     pump();
+                    EdgeAutoArchive.recoverBook(this,requested,name,dir,session,voice());
                     // No first-audio dependency; fallback for a paused or stalled session.
                     main.postDelayed(()->refreshArchiveLayout(loadGeneration),12000L);
                 });
@@ -1245,8 +1282,7 @@ public final class EdgeStreamingService extends Service {
      * A subsequent Play can attach to the very same buffered live MP3.
      */
     private void warmCurrent(){
-        if(!DownloadFolderPicker.granted(this,DownloadFolderPicker.BOOK))return;
-        // Permission check only: avoid slow SAF provider stats on UI thread.
+        // Warmup writes only private files, independent of SAF permission.
         if(!bookReady||directory==null)return;
         if(!idlePrefetchRequested && !(active && player!=null&&!player.playRequested()))return;
         if(active&&player!=null&&player.playRequested())return;
@@ -1989,9 +2025,6 @@ public final class EdgeStreamingService extends Service {
     private void startLive(Clip clip){startLive(clip,false,false);}
     private void startLive(Clip clip,boolean warmup){startLive(clip,warmup,false);}
     private void startLive(Clip clip,boolean warmup,boolean ahead){
-        if(!DownloadFolderPicker.granted(this,DownloadFolderPicker.BOOK)){
-            error="Выберите папку Edge TTS в настройках";changed();return;
-        }
         if(clip==null||clip.ready()||directory==null||liveFor(clip)!=null||shouldIgnore(clip))return;
         if(EdgeTimingRepair.publishing(new File(directory,clip.key+".mp3"))||EdgeTimingRepair.pending(new File(directory,clip.key+".mp3")))return;
         if(lazyRestore(clip))return;
@@ -2000,6 +2033,7 @@ public final class EdgeStreamingService extends Service {
         if(!warmup&&!ahead){if(ReaderDiagnosticLog.enabled()) EdgeStartupTrace.stage("NETWORK_REQUEST","chars="+clip.text.length());}
         lastHttp429=false; // a new explicit synthesis may report other real errors
         final LiveJob job=new LiveJob(clip,directory,bookUri);
+        final String savedBookTitle=title;final int savedBookWords=offsets.size();
         job.speech=speechFor(clip);
         if(!job.speech.cacheKey(voice(),rateFor(clip)).equals(clip.key))return;
         final boolean foreground=!warmup&&!ahead&&(clip==clipAt(anchorWord));
@@ -2148,15 +2182,22 @@ public final class EdgeStreamingService extends Service {
                         });
                         return;
                     }
-                    if(!job.bookId.equals(bookUri)||DownloadOperationCoordinator.blocked("edge:"+job.bookId))return;
+                    if(DownloadOperationCoordinator.blocked("edge:"+job.bookId))return;
                     if(job.buffer!=null)job.buffer.complete();
                     work(io,job.bookId,()->{
-                        if(!job.bookId.equals(bookUri)||DownloadOperationCoordinator.blocked("edge:"+job.bookId))return;
+                        if(DownloadOperationCoordinator.blocked("edge:"+job.bookId))return;
                         File saved=null;String failed=null;
                         try{saved=EdgeSpeechFiles.saveMapped(job.folder,
                             job.speech.cacheKey(voiceNameAtRequest,rateAtRequest),clip.text,
                             mp3,metadata,job.timings,file->job.speech.storeTimings(file,metadata));
-                            if(saved!=null)EdgeAudioManager.invalidate(job.folder);}
+                            if(saved!=null){
+                                EdgeCommitJournal.record(job.folder,clip.start,clip.end,job.speech.cacheKey(voiceNameAtRequest,rateAtRequest));
+                                if(!new File(job.folder.getParentFile(),"book.json").isFile())
+                                    DownloadsRepository.storeEdgeMeta(job.folder.getParentFile(),job.bookId,savedBookTitle,savedBookWords);
+                                EdgeAudioManager.invalidate(job.folder);
+                                DownloadChangeBus.publish("edge:"+job.bookId);
+                                EdgeAutoArchive.changed(getApplicationContext(),job.bookId,job.folder,clip.start,voiceNameAtRequest);
+                            }}
                         catch(Exception e){failed=e.getMessage();}
                         final File ready=saved;final String cacheError=failed;
                         main.post(()->{
@@ -2172,7 +2213,7 @@ public final class EdgeStreamingService extends Service {
                                 // Every newly completed fragment can finish a chapter.
                                 // Publication runs off the UI thread; the reader continues
                                 // using its temporary per-clip audio without a source jump.
-                                scheduleReadestPublication(clip,true);
+                                // The durable commit already scheduled publication on the independent lane.
                                 {if(ReaderDiagnosticLog.enabled()) ReaderDiagnosticLog.event("CACHE","saved mp3 bytes="+clip.bytes+
                                     " start="+clip.start+" end="+clip.end);}
                                 SentenceChunks.Chunk basePart=SentenceChunks.forWord(sentenceParts,clip.start);
@@ -2190,60 +2231,12 @@ public final class EdgeStreamingService extends Service {
                 }
             });
     }
-    private final java.util.Set<String> publicationPending=new java.util.HashSet<>(),publicationDone=new java.util.HashSet<>(),publicationDirty=new java.util.HashSet<>();
-    private final java.util.Map<String,Long> publicationProbe=new java.util.HashMap<>();
     private ArrayList<Integer> publicationOffsets=new ArrayList<>();
-    /** Publish only complete, immutable chapter plans. No extra synthesis, no SAF I/O on UI. */
+    /** Publication is independent of the current lazy window and Activity lifetime. */
     private void scheduleReadestPublication(Clip trigger,boolean committed){
-        if(trigger==null||!trigger.readest||directory==null||destroyed||bookUri.isEmpty()||speechOptions==null||!DownloadFolderPicker.granted(this,DownloadFolderPicker.BOOK))return;
-        final int chapter=EdgeChapterArchive.chapterFor(chapters,offsets,trigger.start);
-        if(partialGroups){
-            int end=chapter+1<chapters.size()?SentenceChunks.lowerBound(publicationOffsets,chapters.get(chapter+1).startChar):offsets.size();
-            int last=Math.max(0,end-1);
-            SentenceChunks.Chunk tail=SentenceChunks.forWord(sentenceParts,last);
-            if(tail==null||last<tail.fromWord||last>=tail.toWord)return;
-        }
-        final String uri=bookUri,name=title,voiceName=voice(),token=bookLoadGeneration+":"+chapter+":"+speechRevision;
-        if(publicationDone.contains(token))return;
-        if(publicationPending.contains(token)){if(committed)publicationDirty.add(token);return;}
-        long now=SystemClock.elapsedRealtime();
-        if(!committed&&now-publicationProbe.getOrDefault(token,-10000L)<5000L)return;
-        publicationProbe.put(token,now);publicationPending.add(token);
-        final File dir=directory;final BookChapterIndex toc=chapters;final long generation=bookLoadGeneration;
-        final EdgeSpeechTextTransform.Options options=speechOptions.withoutPauseRules();
-        final UnifiedBookSession lazyPlan=partialGroups?rangeSession:null;
-        final ArrayList<SentenceChunks.Chunk> plan=new ArrayList<>();
-        // Grouping is ordered; seek directly to the first character of this chapter.
-        int startWord=chapter==0?0:SentenceChunks.lowerBound(publicationOffsets,toc.get(chapter).startChar);
-        int endWord=chapter+1<toc.size()?SentenceChunks.lowerBound(publicationOffsets,toc.get(chapter+1).startChar):Integer.MAX_VALUE;
-        int lo=0,hi=sentenceParts.size();while(lo<hi){int m=(lo+hi)>>>1;if(sentenceParts.get(m).fromWord<startWord)lo=m+1;else hi=m;}
-        if(lazyPlan==null)for(int i=lo;i<sentenceParts.size();i++){SentenceChunks.Chunk part=sentenceParts.get(i);if(part.fromWord>=endWord)break;plan.add(part);}
-        final String raw=bookText;final ArrayList<Integer> starts=publicationOffsets;
-        work(chapterWriter,uri,()->{
-            boolean done=false;
-            try{
-                if(WebPageImporter.temporary(this,uri)||options.revision!=EdgeDictionaryStore.get(this).revisionNumber())return;
-                org.json.JSONArray rows=new org.json.JSONArray();
-                for(SentenceChunks.Chunk part:lazyPlan==null?plan:lazyPlan.readestChapterGroups(options,chapter)){
-                    EdgeSpeechTextTransform.Result result=options.apply(part.text);
-                    if(result.skipSynthesis()||EdgeReadestPolicy.decorative(part.text))continue;
-                    String key=result.cacheKey(voiceName,"+0%");File audio=new File(dir,key+".mp3");
-                    File words=new File(dir,key+".mp3.words.json");
-                    if(!EdgeAudioManager.ready(audio)||EdgeTimingRepair.pending(audio)||!words.isFile()||words.length()==0)return;
-                    int gap=EdgeReadestPolicy.gapAfter(raw,part.toChar,part.text,chapter+1<toc.size()&&part.toChar>=toc.get(chapter+1).startChar-1);
-                    rows.put(new org.json.JSONObject().put("key",key).put("start",part.fromWord).put("end",part.toWord).put("text",part.text).put("readest",true).put("rate","+0%").put("gapMs",gap).put("mapHash",result.mapHash()));
-                }
-                if(rows.length()==0)return;
-                for(int i=0;i<rows.length();i++){
-                    if(DownloadOperationCoordinator.blocked("edge:"+uri)||options.revision!=EdgeDictionaryStore.get(this).revisionNumber())return;
-                    org.json.JSONObject row=rows.getJSONObject(i);
-                    EdgeReadestAudio.annotate(new File(dir,row.getString("key")+".mp3"),row,row.optInt("gapMs",150));
-                }
-                if(options.revision!=EdgeDictionaryStore.get(this).revisionNumber())return;
-                done=EdgeChapterArchive.publishReadestIfMissing(getApplicationContext(),uri,name,dir,rows,toc,starts,chapter)>0;
-            }catch(Exception e){if(ReaderDiagnosticLog.enabled())Log.w("EdgeChapterArchive","Readest auto-save",e);}
-            finally{final boolean saved=done;main.post(()->{publicationPending.remove(token);boolean dirty=publicationDirty.remove(token);if(destroyed||generation!=bookLoadGeneration||!uri.equals(bookUri))return;if(saved)publicationDone.add(token);else if(dirty)scheduleReadestPublication(trigger,true);});}
-        });
+        if(trigger==null||!trigger.readest||directory==null||destroyed||bookUri.isEmpty())return;
+        if(committed)EdgeAutoArchive.changed(getApplicationContext(),bookUri,directory,trigger.start,voice());
+        else EdgeAutoArchive.probe(getApplicationContext(),bookUri,directory,trigger.start,voice());
     }
     /** A selected sentence can have its own cache key. Preserve its coverage
      * even after the base sentence catalogue is regenerated for another voice.
@@ -2380,8 +2373,8 @@ public final class EdgeStreamingService extends Service {
         // contain thousands of files; never stat or serialize them in a frame.
         final ArrayList<ClipIndexRow> snapshot=new ArrayList<>();
         for(Clip c:archive)if(!c.key.isEmpty())snapshot.add(new ClipIndexRow(c,pendingStarts.contains(c.start),liveFor(c)!=null));
-        final File folder=directory;
-        work(indexWriter,bookUri,()->{
+        final File folder=directory;final String owner=bookUri;
+        work(indexWriter,owner,()->{
             // Preserve previously downloaded MP3 index rows for unopened
             // fragments. Lazy restore must not erase older cache coverage.
             android.util.AtomicFile atomic=new android.util.AtomicFile(new File(folder,"sentences.json"));
@@ -2399,7 +2392,7 @@ public final class EdgeStreamingService extends Service {
                     if(row!=null)seen.add(row.optInt("start")+":"+row.optInt("end")+":"+row.optString("key"));
                 }
                 File original=new File(folder,"sentences.json");
-                if(original.isFile()&&original.length()>2&&original.length()<8*1024*1024L){
+                if(original.isFile()&&original.length()>2&&original.length()<24*1024*1024L){
                     byte[] buffer=new byte[(int)original.length()];int at=0;
                     try(java.io.FileInputStream input=new java.io.FileInputStream(original)){
                         int n;while(at<buffer.length&&(n=input.read(buffer,at,buffer.length-at))>0)at+=n;
@@ -2416,10 +2409,13 @@ public final class EdgeStreamingService extends Service {
                 output=atomic.startWrite();
                 output.write(merged.toString().getBytes(StandardCharsets.UTF_8));
                 atomic.finishWrite(output);
+                EdgeAudioManager.invalidate(folder);
+                DownloadChangeBus.publish("edge:"+owner);
             }catch(Exception ex){if(output!=null)atomic.failWrite(output);{if(ReaderDiagnosticLog.enabled()) Log.w("EdgeSentences","Cannot persist index",ex);}}
         });
     }
     @Override public void onDestroy(){
+        if(ReaderDiagnosticLog.enabled())ReaderDiagnosticLog.event("EDGE_LIFECYCLE","STREAM_DESTROY requested="+(player!=null&&player.playRequested()));
         if(current==this)current=null;        if(player!=null){player.setResumeSelection(null);player.setSentenceNavigation(null);player.setPauseSelection(null);}
         main.removeCallbacks(idleExpiry);
         main.removeCallbacks(saveIndex);

@@ -81,13 +81,13 @@ public final class DownloadActivity extends NavigationActivity {
     private long appliedEventRevision=0;
     private final java.util.Set<String> pendingIds=new java.util.HashSet<>();
     private final DownloadChangeBus.Listener downloadListener=id->{
-        if(!DownloadChangeBus.hasLiveProgress(id))queueUpdate(id);
+        if(id.startsWith("edge:")||!DownloadChangeBus.hasLiveProgress(id))queueUpdate(id);
     };
     private final DownloadChangeBus.ProgressListener progressListener=event->{
         if(!visible||event.kind==DownloadChangeBus.Kind.COMMAND_STATE)return;
         DownloadsRepository.Item changed=null;
         for(DownloadsRepository.Item item:lastAll)if(event.id.equals(item.id)){changed=item;break;}
-        if(changed==null)return;
+        if(changed==null){queueUpdate(event.id);return;}
         DownloadProgressTracker.Summary progress=DownloadProgressTracker.summary(event.id);
         if(progress!=null&&progress.hasPlan&&progress.percent>=0){
             changed.coveragePercent=progress.percent;
@@ -127,7 +127,7 @@ public final class DownloadActivity extends NavigationActivity {
             java.util.HashMap<String,DownloadsRepository.Item> updates=new java.util.HashMap<>();
             try{
                 for(String id:ids){
-                    DownloadsRepository.Item found=DownloadsRepository.loadOne(getApplicationContext(),id);
+                    DownloadsRepository.Item found=DownloadsRepository.loadExisting(getApplicationContext(),id);
                     updates.put(id,found);
                 }
             }catch(Exception error){
@@ -350,8 +350,10 @@ public final class DownloadActivity extends NavigationActivity {
         if(missing==null){refresh();}
         else{for(String changed:missing)queueUpdate(changed);}
         recoverActiveCards();
-        if(lastAll.isEmpty())refresh();
-        else if(!pendingIds.isEmpty())main.post(pendingRunner);
+        // A persisted snapshot has no process-wide change journal after restart.
+        // Reconcile once on entry, even if other old cards already exist.
+        refresh();
+        if(!pendingIds.isEmpty())main.post(pendingRunner);
         // Cover metadata discovery runs only on a missing-cover cache, never on a timer.
         if(!coversIndexedThisProcess){
             coversIndexedThisProcess=true;

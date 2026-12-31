@@ -6,10 +6,10 @@ assert 'EdgeReadestPolicy.TRIM,false' in audio and 'developerUnlocked' not in au
 assert 'EdgeReadestPolicy.playbackMode' in st and 'if(experiment==2)trim.addAll(readest)' in st
 assert 'return clip.readest?options.withoutPauseRules():options' in st and 'groupingOptions.withoutPauseRules()' in st
 assert 'EdgeArchiveLayoutIndex.readestChapters(saved,chapterCount)' in st
-pub=st.split('private void scheduleReadestPublication(',1)[1].split('private void saveOverride(',1)[0]
-assert 'work(chapterWriter,uri' in pub and 'EdgeReadestAudio.annotate' in pub and 'publishReadestIfMissing' in pub and 'result.skipSynthesis()' in pub
-assert pub.index('words.length()==0')<pub.index('EdgeReadestAudio.annotate')<pub.index('publishReadestIfMissing')
-assert 'if(part.readest)continue' not in st and 'scheduleReadestPublication(current,false)' in st and 'scheduleReadestPublication(clip,true)' in st
+pub=read('EdgeAutoArchive')
+assert 'DownloadOperationCoordinator.task(' in pub and 'EdgeReadestAudio.annotate' in pub and 'publishReadestIfMissing' in pub and 'result.skipSynthesis()' in pub
+assert pub.index('packedSourceValid')<pub.index('EdgeReadestAudio.annotate')<pub.index('publishReadestIfMissing')
+assert 'if(part.readest)continue' not in st and 'scheduleReadestPublication(current,false)' in st and 'EdgeAutoArchive.changed(getApplicationContext(),job.bookId' in st
 assert 'chapterPresent(c,uri,title,number)' in a and 'if(complete)return true;' in a and 'mergedPresent(c,doc,index)' in a and 'publishReadestIfMissing' in a
 assert 'ReaderFontWeight.MAX_STEP' in s and 'ReaderFontWeight.axisValue' in font and 'sans-serif-thin' in font and 'faces.clear()' in font
 assert 'putExtra("edge_uri",item.bookUri)' in read('DownloadActivity') and 'new EdgeSavedFilesBrowser' in read('EdgeFileExplorerActivity')

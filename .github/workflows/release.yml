@@ -67,6 +67,8 @@ jobs:
           python3 qa/test_edge_window_236.py
           python3 qa/test_archive_layout_237.py
           python3 qa/test_packed_238.py
+          python3 qa/test_edge_239.py
+          python3 qa/typecheck_edge_auto_239.py
           python3 qa/test_selection_preview_238.py
           python3 qa/test_v172_archive_typecheck.py
           python3 qa/test_other_sources_231.py

@@ -24,9 +24,9 @@ for x in ['Больше не спрашивать','web_save_prompt_enabled','co
 assert 'Больше не спрашивать при выходе' not in reader
 assert 'if(state!=null){getIntent().putExtra("reset",false)' in reader
 assert 'settingSwitch("Предлагать сохранение при выходе","web_save_prompt_enabled",true)' in read('SettingsActivity')
-assert 'versionCode 23800' in (root/'app/build.gradle').read_text()
-publication=read('EdgeStreamingService').split('private void scheduleReadestPublication(',1)[1].split('private void saveOverride(',1)[0]
-assert publication.index('WebPageImporter.temporary(this,uri)')<publication.index('EdgeChapterArchive.publishReadestIfMissing(')
+assert 'versionCode 23900' in (root/'app/build.gradle').read_text()
+publication=read('EdgeAutoArchive')
+assert publication.index('WebPageImporter.temporary(c,p.uri)')<publication.index('EdgeChapterArchive.publishReadestIfMissing(')
 assert not re.search(r'^#{1,6}\s*(Что нового|История изменений|Hotfix|Изменения последней версии)',(root/'README.md').read_text(),re.M|re.I)
 print('PASS: v203 retained XML, no retry resource, icon routing, comic ready/cancel wiring, web reset, prompt, version and clean README (structural)')
 

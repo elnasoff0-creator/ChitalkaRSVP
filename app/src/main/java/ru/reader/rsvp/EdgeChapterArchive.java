@@ -727,6 +727,10 @@ final class EdgeChapterArchive {
                 result.optJSONArray("words").length()==0)throw new IOException("Неверная разметка WordBoundary");
         return result;
     }
+    static boolean packedSourceValid(File file,String text){
+        try{localTiming(file,text);return audioFrames(file,true).frames.length>=1500;}
+        catch(Exception bad){return false;}
+    }
     // A provider can implement skip via seeking, or return a sequential stream.
     private static void skipExactly(InputStream in,long left)throws IOException{
         byte[] scratch=new byte[8192];
@@ -1358,6 +1362,12 @@ final class EdgeChapterArchive {
         }
         return false;
     }
+    static synchronized boolean packedCurrent(Context c,String uri,String title,int number,int revision){
+        try{
+            LazyChapter current=lazyChapter(c,uri,title,number);
+            return current!=null&&current.index.optInt("version")==3&&current.index.optInt("dictionaryRevision",-1)==revision&&chapterPresent(c,uri,title,number);
+        }catch(Exception e){return false;}
+    }
     /** Background reader publication must not replace a valid user-downloaded chapter. */
     static synchronized int publishReadestIfMissing(Context c,String uri,String title,File local,JSONArray rows,BookChapterIndex toc,ArrayList<Integer> starts,int number){
         try{
@@ -1523,31 +1533,36 @@ final class EdgeChapterArchive {
         }catch(Exception e){{if(ReaderDiagnosticLog.enabled()) Log.w(TAG,"Delete chapter failed",e);}return false;}
     }
     static final class SavedBook {
-        final String uri,title;final int chapters;
-        SavedBook(String uri,String title,int chapters){this.uri=uri;this.title=title;this.chapters=chapters;}
+        final String uri,title;final int chapters;final long bytes;
+        SavedBook(String uri,String title,int chapters,long bytes){this.uri=uri;this.title=title;this.chapters=chapters;this.bytes=bytes;}
     }
     /** Find persisted SAF chapters even if Android has cleared our temporary cache. */
     static synchronized ArrayList<SavedBook> savedBooks(Context ctx){
         long now=android.os.SystemClock.elapsedRealtime();
-        if(bookCache!=null)return new ArrayList<>(bookCache);
+        if(bookCache!=null&&now-bookCacheAt<15000L)return new ArrayList<>(bookCache);
         ArrayList<SavedBook> result=new ArrayList<>();
         if(!EdgeFolderPicker.available(ctx))return result;
         try{
-            for(DocumentFile folder:root(ctx).listFiles()){
+            for(DocumentFile folder:root(ctx).listFiles())try{
                 if(!folder.isDirectory())continue;
                 DocumentFile marker=folder.findFile(".edge-book.json");
                 if(marker==null)continue;
                 JSONObject book=new JSONObject(text(ctx,marker,4096));
                 String uri=book.optString("uri",""),title=book.optString("title",folder.getName());
                 if(uri.isEmpty()||!hash(uri).equals(book.optString("id")))continue;
-                int count=0;DocumentFile chapters=folder.findFile("Главы");
-                if(chapters!=null)for(DocumentFile chapter:chapters.listFiles())
-                    if(chapter.isDirectory()&&chapter.findFile(INDEX_NAME)!=null){
-                        JSONObject index=new JSONObject(text(ctx,chapter.findFile(INDEX_NAME),32*1024*1024));
-                        if(mergedPresent(ctx,chapter,index)||chapter.findFile("fragments")!=null)count++;
+                int count=0;long bytes=0;DocumentFile chapters=folder.findFile("Главы");
+                if(chapters!=null)for(DocumentFile chapter:chapters.listFiles())try{
+                    if(!chapter.isDirectory()||(chapter.findFile(INDEX_NAME)==null&&chapter.findFile(ROLLBACK_NAME)==null))continue;
+                    JSONObject index=readChapterIndex(ctx,chapter);
+                    if(mergedPresent(ctx,chapter,index)){
+                        count++;DocumentFile mp3=indexedFile(ctx,chapter,index,"audioUri","audioFile",audioName(index));
+                        if(mp3!=null)bytes+=Math.max(0,mp3.length());
+                    }else if(fragmentsPresent(ctx,chapter,index)){count++;DocumentFile fragments=chapter.findFile("fragments");
+                        if(fragments!=null)for(DocumentFile f:fragments.listFiles())if(f.getName()!=null&&f.getName().endsWith(".mp3"))bytes+=Math.max(0,f.length());
                     }
-                if(count>0)result.add(new SavedBook(BookUriMigration.current(ctx,uri),title,count));
-            }
+                }catch(Exception e){if(ReaderDiagnosticLog.enabled())ReaderDiagnosticLog.event("EDGE_SAVE","CHAPTER_SCAN_FAILED "+e.getClass().getSimpleName());}
+                if(count>0)result.add(new SavedBook(BookUriMigration.current(ctx,uri),title,count,bytes));
+            }catch(Exception e){if(ReaderDiagnosticLog.enabled())ReaderDiagnosticLog.event("EDGE_SAVE","BOOK_SCAN_FAILED "+e.getClass().getSimpleName());}
         }catch(Exception ex){{if(ReaderDiagnosticLog.enabled()) Log.w(TAG,"Cannot list chapter folders",ex);}}
         bookCache=new ArrayList<>(result);bookCacheAt=now;
         return result;

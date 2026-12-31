@@ -94,7 +94,10 @@ public final class EdgePlaybackService extends Service {
             playbackCover=bitmap;updateSession();updateNotification();
         });
     }
+    static final String ACTION_ARM="ru.reader.rsvp.edge.ARM_FOREGROUND";
+    private boolean waitingForCommand;
     private boolean requestedPlay;
+    private final Runnable armTimeout=()->{if(waitingForCommand&&!requestedPlay){waitingForCommand=false;hideNotification();stopSelf();}};
     private long requestedPlayAtMs;
     private boolean autoContinue = true;
     private String activeBookId = "";
@@ -143,6 +146,7 @@ public final class EdgePlaybackService extends Service {
 
     @Override public void onCreate() {
         super.onCreate();
+        if(ReaderDiagnosticLog.enabled())ReaderDiagnosticLog.event("EDGE_LIFECYCLE","PLAYER_CREATED");
         handler.postDelayed(chteicoAudioTick,1000);
         sleepChapterEndWord=getSharedPreferences("reader",0).getInt(PlaybackSleepCountdown.TTS_CHAPTER_KEY,-1);
         ttsSleepClock=new PlaybackSleepCountdown(this,PlaybackSleepCountdown.TTS_KEY);
@@ -152,6 +156,7 @@ public final class EdgePlaybackService extends Service {
         player = new ExoPlayer.Builder(this)
             .setLoadControl(new DefaultLoadControl.Builder()
                 .setBufferDurationsMs(450,15000,160,350).build()).build();
+        player.setWakeMode(androidx.media3.common.C.WAKE_MODE_NETWORK);
         player.setPlaybackParameters(new PlaybackParameters(playbackSpeed));
         player.setAudioAttributes(new androidx.media3.common.AudioAttributes.Builder()
                 .setUsage(androidx.media3.common.C.USAGE_MEDIA)
@@ -280,6 +285,7 @@ public final class EdgePlaybackService extends Service {
             }
         });
         focus = new PlaybackAudioFocus(this, telephone->{
+            if(ReaderDiagnosticLog.enabled())ReaderDiagnosticLog.event("EDGE_LIFECYCLE","FOCUS_INTERRUPTION telephone="+telephone);
             if(telephone)pauseForTelephone();else pause();
         },()->{if(pausedForTelephone){pausedForTelephone=false;play();}},true);
         mediaSession = new MediaSession(this, "ChitalkaRSVP-Edge-MP3");
@@ -322,10 +328,14 @@ public final class EdgePlaybackService extends Service {
     @Override public IBinder onBind(Intent intent) { return binder; }
     @Override public int onStartCommand(Intent intent, int flags, int id) {
         if (intent != null) {
-            if (ACTION_TOGGLE.equals(intent.getAction())) { if (isPlaying()) pause(); else play(); }
+            if(ACTION_ARM.equals(intent.getAction())){
+                waitingForCommand=!requestedPlay;
+                updateNotification();handler.removeCallbacks(armTimeout);
+                if(waitingForCommand)handler.postDelayed(armTimeout,30000L);
+            }else if (ACTION_TOGGLE.equals(intent.getAction())) { if (requestedPlay||waitingForCommand) pause(); else play(); }
             else if (ACTION_STOP.equals(intent.getAction())) stopAudio();
         }
-        return START_STICKY;
+        return START_NOT_STICKY; // never restart a blank player or invent a Play request
     }
     public void addListener(Listener value) {
         if(value==null || listeners.contains(value))return;
@@ -488,7 +498,7 @@ public final class EdgePlaybackService extends Service {
         resetMedia();
         lastIndex=-1;notifiedEndKey="";
         focus.release();
-        hideNotification();
+        if(!waitingForCommand)hideNotification();
         updateSession();
         notifyState();
     }
@@ -499,7 +509,7 @@ public final class EdgePlaybackService extends Service {
         armedSeekKey="";armedSeekMs=0;
         resetMedia();
         lastIndex=-1;notifiedEndKey="";
-        focus.release();hideNotification();updateSession();notifyState();
+        focus.release();if(!waitingForCommand)hideNotification();updateSession();notifyState();
     }
     /** Arm a user-selected sentence BEFORE inserting a MediaItem. An MP3 that
      * arrives later must never start audibly at the beginning of its group. */
@@ -652,7 +662,11 @@ public final class EdgePlaybackService extends Service {
             rewindAfterUserPause=false;
             if(resumeSelection!=null)resumeSelection.selectResumeSentence();
         }
-        if (!focus.acquire()) { requestedPlay=false;notifyState();return; }
+        // A book switch may momentarily clear the previous queue. Establish
+        // foreground before requesting focus even if the screen already closed.
+        if(!requestedPlay){waitingForCommand=true;updateNotification();}
+        waitingForCommand=false;handler.removeCallbacks(armTimeout);
+        if (!focus.acquire()) { requestedPlay=false;hideNotification();stopSelf();notifyState();if(ReaderDiagnosticLog.enabled())ReaderDiagnosticLog.event("EDGE_LIFECYCLE","FOCUS_DENIED");return; }
         if(!requestedPlay)AudioModeCoordinator.pauseLocal(this);
         if(!requestedPlay)requestedPlayAtMs=android.os.SystemClock.elapsedRealtime();
         requestedPlay=true;
@@ -674,6 +688,8 @@ public final class EdgePlaybackService extends Service {
         notifyState();
     }
     public void pause() {
+        if(ReaderDiagnosticLog.enabled())ReaderDiagnosticLog.event("EDGE_LIFECYCLE","PLAYER_PAUSE requested="+requestedPlay);
+        waitingForCommand=false;handler.removeCallbacks(armTimeout);
         ++previewToken;
         pausedForTelephone=false;
         if(requestedPlay){
@@ -689,6 +705,7 @@ public final class EdgePlaybackService extends Service {
         notifyState();
     }
     public void stopAudio() {
+        waitingForCommand=false;handler.removeCallbacks(armTimeout);
         ++previewToken;
         rewindAfterUserPause=false;
         if(ttsSleepClock!=null)ttsSleepClock.freeze();
@@ -696,7 +713,7 @@ public final class EdgePlaybackService extends Service {
         player.pause();
         if (player.getMediaItemCount()>0) player.seekTo(0);
         focus.release();
-        hideNotification();
+        hideNotification();stopSelf();
         updateSession();
         notifyState();
     }
@@ -764,17 +781,17 @@ public final class EdgePlaybackService extends Service {
         return builder.setSmallIcon(R.drawable.ic_reader).setColor(Color.rgb(50,110,85))
                 .setContentTitle(mediaTitle).setContentText(mediaAuthor.isEmpty()?"Озвучка":mediaAuthor)
                 .setLargeIcon(playbackCover).setContentIntent(open)
-                .setOnlyAlertOnce(true).setOngoing(requestedPlay)
-                .addAction(requestedPlay?R.drawable.ic_pause:R.drawable.ic_play,
-                    requestedPlay?"Пауза":"Play",toggle).setStyle(style).build();
+                .setOnlyAlertOnce(true).setOngoing(requestedPlay||waitingForCommand)
+                .addAction(requestedPlay||waitingForCommand?R.drawable.ic_pause:R.drawable.ic_play,
+                    requestedPlay||waitingForCommand?"Пауза":"Play",toggle).setStyle(style).build();
     }
     private void updateNotification() {
         if (player==null)return;
-        if(requestedPlay) {
+        if(requestedPlay||waitingForCommand) {
             // Keep synthesis alive after the user backgrounds the app before the
             // first MP3 file arrives. This also exposes a buffering Pause button.
             try {startForeground(NOTIFY,notification());notificationShowing=true;}
-            catch(Exception e) {{if(ReaderDiagnosticLog.enabled()) android.util.Log.w("Edge-Player","Foreground playback notification",e);}}
+            catch(Exception e) {if(ReaderDiagnosticLog.enabled()){android.util.Log.w("Edge-Player","Foreground playback notification",e);ReaderDiagnosticLog.event("EDGE_LIFECYCLE","FOREGROUND_FAILED "+e.getClass().getSimpleName());}}
         } else if(notificationShowing) {
             ((NotificationManager)getSystemService(NOTIFICATION_SERVICE)).notify(NOTIFY,notification());
         }
@@ -787,6 +804,8 @@ public final class EdgePlaybackService extends Service {
     }
     private void notifyState(){for(Listener listener:new ArrayList<>(listeners))listener.onPlaybackStateChanged();}
     @Override public void onDestroy() {
+        if(ReaderDiagnosticLog.enabled())ReaderDiagnosticLog.event("EDGE_LIFECYCLE","PLAYER_DESTROY requested="+requestedPlay);
+        handler.removeCallbacks(armTimeout);handler.removeCallbacks(chteicoAudioTick);
         try {unregisterReceiver(noisy);}catch(Exception ignored){}
         try {unregisterReceiver(exclusiveSource);}catch(Exception ignored){}
         handler.removeCallbacks(sleepRunnable);

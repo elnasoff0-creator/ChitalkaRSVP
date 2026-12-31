@@ -143,6 +143,13 @@ final class UnifiedBookSession {
     private UnifiedBookSession(String u,String rev,BookLoader.Book b,ReadingWordMap w){
         uri=u;revision=rev;book=b;words=w;blocks=new BookChunkIndex(b.text,w,560);
     }
+    static UnifiedBookSession cachedForArchive(Context context,String uri){
+        UnifiedBookSession existing=current(uri);if(existing!=null)return existing;
+        Uri source=Uri.parse(uri);ReaderBookCache.CachedBook cached=ReaderBookCache.load(context,source);
+        if(cached==null)return null; // never parse all source books at application startup
+        return new UnifiedBookSession(uri,ReaderBookCache.revision(context,source),
+            new BookLoader.Book(cached.title,cached.author,cached.text,cached.chapters),cached.map);
+    }
     static UnifiedBookSession current(String uri){
         UnifiedBookSession s=active;
         return s!=null&&s.uri.equals(uri)?s:null;

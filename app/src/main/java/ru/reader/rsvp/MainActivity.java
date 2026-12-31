@@ -165,6 +165,7 @@ public class MainActivity extends NavigationActivity {
         // and indexes it asynchronously when the user actually opens it.
         screen = 0;
         draw();
+        EdgeAutoArchive.recoverAtLaunch(getApplicationContext());
         if (System.currentTimeMillis() - prefs.getLong("update_last_check", 0L) > 24L * 60 * 60 * 1000) {
             prefs.edit().putLong("update_last_check", System.currentTimeMillis()).apply();
             new UpdateManager(this).check(true);

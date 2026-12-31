@@ -15,6 +15,7 @@ with tempfile.TemporaryDirectory() as tmp:
     harness=Path(tmp)/'EdgeIdleExpiryCompileCheck.java'
     harness.write_text('''public class EdgeIdleExpiryCompileCheck {
     private boolean bookReady, active;
+    private String requestedPlayBook="";
     private EdgePlaybackService player;
     private void stopSelf() {}
     private static final class EdgePlaybackService { boolean playRequested() {return false;} }

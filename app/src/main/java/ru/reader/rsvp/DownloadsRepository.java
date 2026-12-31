@@ -34,7 +34,7 @@ final class DownloadsRepository {
         EdgeFullBookStore.Job fullJob;
     }
     private DownloadsRepository(){}
-    static void storeEdgeMeta(File bookDir,String bookUri,String title,int words){
+    static synchronized void storeEdgeMeta(File bookDir,String bookUri,String title,int words){
         try{
             if(bookDir==null||!bookDir.isDirectory())return;
             JSONObject existing=readJson(new File(bookDir,"book.json"));
@@ -42,10 +42,11 @@ final class DownloadsRepository {
                 words=existing.optInt("words",0);
             JSONObject data=new JSONObject();data.put("bookUri",bookUri);data.put("title",title);
             data.put("words",words);data.put("savedAt",System.currentTimeMillis());
-            File tmp=new File(bookDir,"book.json.part");
-            try(FileOutputStream out=new FileOutputStream(tmp)){out.write(data.toString().getBytes(StandardCharsets.UTF_8));out.flush();}
-            File file=new File(bookDir,"book.json");if(file.exists())file.delete();tmp.renameTo(file);
-        }catch(Exception ignored){}
+            android.util.AtomicFile file=new android.util.AtomicFile(new File(bookDir,"book.json"));
+            FileOutputStream out=null;
+            try{out=file.startWrite();out.write(data.toString().getBytes(StandardCharsets.UTF_8));file.finishWrite(out);}
+            catch(Exception e){if(out!=null)file.failWrite(out);throw e;}
+        }catch(Exception e){if(ReaderDiagnosticLog.enabled())ReaderDiagnosticLog.event("EDGE_SAVE","BOOK_META_FAILED "+e.getClass().getSimpleName());}
     }
     private static JSONObject readJson(File f){try{
         if(!f.isFile()||f.length()>4*1024*1024L||f.length()<2)return null;
@@ -93,14 +94,23 @@ final class DownloadsRepository {
         File audio=new File(bookDir,"EdgeTTS");
         EdgeFullBookStore.Job full=EdgeFullBookStore.find(ctx,uri,title);
         ArrayList<EdgeOfflineIndex.Segment> saved=EdgeAudioManager.segments(audio);
-        if(saved.isEmpty()&&full==null&&(live==null||!uri.equals(live.bookUri())||live.snapshot().isEmpty()))return null;
+        // Old releases may have completed MP3 files but no surviving sentence index.
+        long localBytes=0;int localFiles=0;
+        HashSet<String> counted=new HashSet<>();
+        for(EdgeOfflineIndex.Segment segment:saved)if(counted.add(segment.key)){localFiles++;localBytes+=segment.bytes;}
+        if(saved.isEmpty()){
+            File[] mp3=audio.listFiles(f->f.getName().matches("[a-f0-9]{64}\\.mp3")&&EdgeAudioManager.ready(f));
+            if(mp3!=null)for(File f:mp3){localFiles++;localBytes+=f.length();}
+        }
+        if(localFiles==0&&saved.isEmpty()&&full==null&&(live==null||!uri.equals(live.bookUri())||live.snapshot().isEmpty()))return null;
         Item item=new Item();item.type=EDGE;item.bookUri=uri;item.id="edge:"+uri;
         item.title=title.isEmpty()?"Текстовая книга":title;item.cover=uri;item.folder=audio;item.provider="Edge TTS";item.format="MP3";
         EdgeOfflineIndex.Stats coverage=EdgeOfflineIndex.stats(saved,0,Math.max(0,totalWords));
         item.done=coverage.files;
         item.total=saved.size();
         item.coveragePercent=coverage.percent();
-        item.downloadedBytes=coverage.bytes;
+        item.downloadedBytes=Math.max(coverage.bytes,localBytes);
+        item.done=Math.max(item.done,localFiles);item.total=Math.max(item.total,localFiles);
         item.ready=coverage.complete();item.unknownTotal=totalWords<=0;
         if(item.ready){
             ArrayList<String> toc=EdgeTocSnapshot.load(ctx,uri);
@@ -143,7 +153,7 @@ final class DownloadsRepository {
             return item;
         }
         item.status=item.ready?"Подготовлено":item.running?"Скачивается":item.done>0?"Частично подготовлено":"Ожидает";
-        item.description="Сохранено "+coverage.percent()+"% текста · "+coverage.files+" MP3 · "+String.format(Locale.ROOT,"%.1f МБ",coverage.bytes/1048576.0);
+        item.description=(totalWords>0?"Сохранено "+coverage.percent()+"% текста · ":"")+localFiles+" фрагм. · "+String.format(Locale.ROOT,"%.1f МБ",item.downloadedBytes/1048576.0);
         if(item.voice.isEmpty())item.voice="";
         return item;
     }
@@ -199,9 +209,14 @@ final class DownloadsRepository {
         item.provider="Edge TTS";item.format="MP3";item.folder=new File(EdgeBookStorage.bookFolder(ctx,uri,item.title),"EdgeTTS");
         return item;
     }
-    static Item loadOne(Context ctx,String id){
+    static Item loadExisting(Context ctx,String id){
         if(id==null||id.isEmpty())return null;
         for(Item item:load(ctx,null,id))if(id.equals(item.id))return item;
+        return null;
+    }
+    static Item loadOne(Context ctx,String id){
+        if(id==null||id.isEmpty())return null;
+        Item existing=loadExisting(ctx,id);if(existing!=null)return existing;
         // ReaderActivity may navigate here before any audio has been generated.
         // The selected book is real, not a fabricated download job.
         if(id.startsWith("edge:")&&id.length()>5){
@@ -360,9 +375,9 @@ final class DownloadsRepository {
             if(meta==null)continue;
             String original=meta.optString("bookUri","");
             String uri=BookUriMigration.current(ctx,original);
-            if(uri.isEmpty()||(!allTypes&&!("edge:"+uri).equals(onlyId))||hidden.contains(uri)||hidden.contains(original)||!included.add(uri))continue;
+            if(uri.isEmpty()||(!allTypes&&!("edge:"+uri).equals(onlyId))||hidden.contains(uri)||hidden.contains(original)||included.contains(uri))continue;
             Item item=fromEdge(ctx,dir,uri,meta.optString("title",""),meta.optInt("words",0),live);
-            if(item!=null)all.add(item);
+            if(item!=null){included.add(uri);all.add(item);}
         }
         // Persisted jobs must remain visible after Android evicts the MP3 work cache.
         for(EdgeFullBookStore.Job persisted:EdgeFullBookStore.list(ctx)){
@@ -384,19 +399,19 @@ final class DownloadsRepository {
                         if(full){existing.coveragePercent=100;existing.status="Завершено";
                             existing.description="Все главы сохранены · "+stored.chapters+" MP3";}
                         else if(stored.chapters>0){existing.status="Частично подготовлено";
-                            existing.description="Готовых глав в выбранной папке: "+stored.chapters;}
+                            existing.description="Готовых глав: "+stored.chapters+" · "+String.format(Locale.ROOT,"%.1f МБ",Math.max(existing.downloadedBytes,stored.bytes)/1048576.0);existing.downloadedBytes=Math.max(existing.downloadedBytes,stored.bytes);}
                     }
                     break;
                 }
                 continue;
             }
             Item saved=new Item();saved.type=EDGE;saved.id="edge:"+stored.uri;
-            saved.bookUri=stored.uri;saved.title=stored.title;
+            saved.bookUri=stored.uri;saved.title=stored.title;saved.cover=stored.uri;saved.provider="Edge TTS";saved.format="MP3";saved.downloadedBytes=stored.bytes;
             EdgeFullBookStore.Job completedJob=EdgeFullBookStore.find(ctx,stored.uri,stored.title);
             saved.ready=hasFinishedBook(completedJob,stored.chapters);
             saved.status=saved.ready?"Завершено":"Сохранены отдельные главы";
             saved.done=stored.chapters;saved.total=stored.chapters;saved.coveragePercent=saved.ready?100:0;
-            saved.description="Готовые MP3-главы во внешней папке: "+stored.chapters;
+            saved.description="Готовые MP3-главы: "+stored.chapters+" · "+String.format(Locale.ROOT,"%.1f МБ",stored.bytes/1048576.0);
             all.add(saved);included.add(stored.uri);
         }
         // Migration: older versions only stored Edge queue.json and a MainActivity library entry.
