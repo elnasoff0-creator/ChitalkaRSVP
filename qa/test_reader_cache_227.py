@@ -12,7 +12,7 @@ with tempfile.TemporaryDirectory() as tmp:
 'android/content/Context.java': '''package android.content; public class Context {final java.io.File dir;public Context(java.io.File d){dir=d;}public java.io.File getFilesDir(){return dir;}public java.io.File getCacheDir(){return dir;}public SharedPreferences getSharedPreferences(String k,int m){return new SharedPreferences();}public ContentResolver getContentResolver(){return new ContentResolver();}}''',
 'android/content/SharedPreferences.java': '''package android.content;public class SharedPreferences{public String getString(String k,String d){return d;}}''',
 'android/content/ContentResolver.java': '''package android.content; public class ContentResolver{public android.database.Cursor query(android.net.Uri u,String[] p,String s,String[] a,String o){return null;}}''',
-'android/net/Uri.java': '''package android.net;public class Uri{final String value;Uri(String s){value=s;}public static Uri fromFile(java.io.File f){return new Uri(f.toURI().toString());}public String getPath(){return java.net.URI.create(value).getPath();}public String getScheme(){return java.net.URI.create(value).getScheme();}public String toString(){return value;}}''',
+'android/net/Uri.java': '''package android.net;public class Uri{final String value;Uri(String s){value=s;}public static Uri parse(String s){return new Uri(s);}public static Uri fromFile(java.io.File f){return new Uri(f.toURI().toString());}public String getPath(){return java.net.URI.create(value).getPath();}public String getScheme(){return java.net.URI.create(value).getScheme();}public String toString(){return value;}}''',
 'android/database/Cursor.java': '''package android.database;public interface Cursor extends AutoCloseable{boolean moveToFirst();boolean isNull(int i);long getLong(int i);void close();}''',
 'android/provider/OpenableColumns.java': '''package android.provider;public class OpenableColumns{public static final String SIZE="size";}''',
 'ru/reader/rsvp/Deps.java': '''package ru.reader.rsvp;
@@ -37,7 +37,15 @@ try(RandomAccessFile r=new RandomAccessFile(index,"rw")){yes(r.readInt()==0x5242
 yes(ReaderBookCache.load(ctx,uri)==null,"RBI5 not treated as current");yes(ReaderBookCache.loadLegacy(ctx,uri).text.equals(legacy),"RBI5 retained");
 BookLoader.fail=true;UnifiedBookSession fallback=UnifiedBookSession.open(ctx,uri);yes(fallback.book.text.equals(legacy)&&ReaderTextMigration.calls==0,"readable fallback on parser failure");yes(ReaderBookCache.loadLegacy(ctx,uri)!=null,"fallback does not overwrite legacy");BookLoader.fail=false;
 UnifiedBookSession s=UnifiedBookSession.open(ctx,uri);yes(s.book.text.equals("Alpha\\n\\nBeta. Gamma nn."),"clean text from original");yes(ReaderTextMigration.calls==1&&s.translateOpeningWord(1)==2,"word migration");yes(s.book.legacyOffsets==null,"temporary map released");yes(ReaderBookCache.load(ctx,uri).text.equals(s.book.text)&&ReaderBookCache.loadLegacy(ctx,uri)==null,"RBI6 atomically replaces RBI5");
-int parses=BookLoader.parsed;yes(UnifiedBookSession.open(ctx,uri)==s,"session reused");UnifiedBookSession.invalidate(uri.toString());UnifiedBookSession disk=UnifiedBookSession.open(ctx,uri);yes(disk.book.text.equals(s.book.text)&&BookLoader.parsed==parses&&ReaderTextMigration.calls==1,"cold open no remigration");
+int parses=BookLoader.parsed;yes(UnifiedBookSession.open(ctx,uri)==s,"session reused");
+yes(UnifiedBookSession.cachedForArchive(ctx,uri.toString())==s,"archive reuses active session");
+UnifiedBookSession.invalidate(uri.toString());
+UnifiedBookSession archived=UnifiedBookSession.cachedForArchive(ctx,uri.toString());
+yes(archived!=null&&archived.book.text.equals(s.book.text)&&BookLoader.parsed==parses,"archive uses cached text without reparsing");
+yes(UnifiedBookSession.current(uri.toString())==null,"archive does not replace active session");
+Uri missing=Uri.fromFile(new File(dir,"missing.fb2"));
+yes(UnifiedBookSession.cachedForArchive(ctx,missing.toString())==null&&BookLoader.parsed==parses,"archive never opens missing or uncached source");
+UnifiedBookSession disk=UnifiedBookSession.open(ctx,uri);yes(disk.book.text.equals(s.book.text)&&BookLoader.parsed==parses&&ReaderTextMigration.calls==1,"cold open no remigration");
 try(RandomAccessFile r=new RandomAccessFile(index,"rw")){r.writeInt(0x52424934);}yes(ReaderBookCache.loadLegacy(ctx,uri)!=null,"RBI4 remains readable");Files.writeString(source.toPath(),"modified source with new size");yes(ReaderBookCache.loadLegacy(ctx,uri)==null,"changed source rejects old index");System.out.println("PASS: "+checks+" real RBI6 cache/session checks (Android and migration side-effect doubles)");}}
 '''}
     for name,value in files.items():
