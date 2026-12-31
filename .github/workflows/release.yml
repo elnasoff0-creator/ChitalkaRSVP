@@ -68,6 +68,8 @@ jobs:
           python3 qa/test_archive_layout_237.py
           python3 qa/test_packed_238.py
           python3 qa/test_edge_239.py
+          python3 qa/test_downloads_240.py
+          bash qa/test_v11153_archive_store.sh
           python3 qa/typecheck_edge_auto_239.py
           python3 qa/test_selection_preview_238.py
           python3 qa/test_v172_archive_typecheck.py

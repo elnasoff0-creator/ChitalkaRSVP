@@ -18,6 +18,7 @@ package android.content;
 import java.util.*;
 public class Context {
  public static final int MODE_PRIVATE=0;
+ public Context getApplicationContext(){return this;} public String getPackageName(){return "test";}
  private final Map<String,Object> data=new HashMap<>();
  private final SharedPreferences pref=new SharedPreferences(){
   public String getString(String k,String d){Object v=data.get(k);return v instanceof String?(String)v:d;}
@@ -42,6 +43,7 @@ public class JSONObject{
  public JSONObject(String text){Map<String,Object> row=saved.get(text);if(row==null)throw new IllegalArgumentException(text);data.putAll(row);}
  public JSONObject put(String k,Object v){data.put(k,v);return this;}
  public String optString(String k,String d){Object v=data.get(k);return v==null?d:v.toString();}
+ public boolean optBoolean(String k,boolean d){Object v=data.get(k);return v instanceof Boolean?(Boolean)v:d;}
  public long optLong(String k,long d){Object v=data.get(k);return v instanceof Number?((Number)v).longValue():d;}
  public String toString(){String key="object#"+(++id);saved.put(key,new HashMap<>(data));return key;}
 }
@@ -63,9 +65,22 @@ public class JSONArray {
 JAVA
 cat > "$T/src/ru/reader/rsvp/DownloadsRepository.java" <<'JAVA'
 package ru.reader.rsvp;
-final class DownloadsRepository{static final class Item{
- String id="",title="",type="",cover="",description="",source="",bookUri="";boolean ready;
+final class DownloadsRepository{static final String WIFI="wifi";static final class Item{
+ String id="",title="",sourceTitle="",type="",cover="",description="",source="",bookUri="";boolean ready,paused;
 }}
+JAVA
+cat > "$T/src/ru/reader/rsvp/ArchiveDeps.java" <<'JAVA'
+package ru.reader.rsvp;
+import android.content.Context;
+class BookUriMigration{
+ static String legacy(Context c,String u){return u.equals("newA")?"bookA":u;}
+ static String current(Context c,String u){return u.equals("bookA")?"newA":u;}
+}
+class BookTitleStore{static final String DOWNLOAD="download";static String title(Context c,String t,String i,String fallback){return fallback;}}
+class WebTransferDownloadStore{static class Entry{String uri="",cover="",displayName="";}static Entry one(Context c,String id){return null;}}
+class ReaderDiagnosticLog{static boolean enabled(){return false;}static void event(String a,String b){}}
+class DownloadOperationCoordinator{static String token(String id){return id;}}
+class DownloadChangeBus{static void publish(String id){}}
 JAVA
 cat > "$T/src/ru/reader/rsvp/ArchiveProbe.java" <<'JAVA'
 package ru.reader.rsvp;
@@ -81,8 +96,17 @@ public class ArchiveProbe {
   check(DownloadArchiveStore.archive(ctx,one),"duplicate archive failed");
   check(DownloadArchiveStore.entries(ctx).size()==2,"deduplication");
   check(DownloadArchiveStore.hiddenIds(ctx).contains(one.id),"A must be suppressed");
+  check(DownloadArchiveStore.hiddenIds(ctx).contains("edge:newA"),"migrated archived identity must be suppressed");
+  DownloadArchiveStore.reactivateEdge(ctx,"newA");
+  check(DownloadArchiveStore.hiddenIds(ctx).contains("edge:newA"),"explicit Play must not unarchive");
+
   check(DownloadArchiveStore.restore(ctx,one.id),"restore failed");
   check(!DownloadArchiveStore.hiddenIds(ctx).contains(one.id),"restoration leaked tombstone");
+  check(DownloadArchiveStore.removedFiles(ctx,one.id),"dismiss edge");
+  check(DownloadArchiveStore.hiddenIds(ctx).contains("edge:newA"),"dismiss alias");
+  DownloadArchiveStore.reactivateEdge(ctx,"newA");
+  check(!DownloadArchiveStore.hiddenIds(ctx).contains("edge:newA"),"explicit play restores dismissed Edge");
+
   check(DownloadArchiveStore.entries(ctx).size()==1,"wrong entry retained");
   check(DownloadArchiveStore.clear(ctx),"clear failed");
   check(DownloadArchiveStore.entries(ctx).isEmpty(),"archive not empty after clear");

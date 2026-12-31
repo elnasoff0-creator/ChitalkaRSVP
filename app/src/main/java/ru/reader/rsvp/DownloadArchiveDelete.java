@@ -89,7 +89,7 @@ final class DownloadArchiveDelete {
                         ||EdgeFullBookStore.SAVING.equals(work.status)))
                         throw new Exception("Сначала приостановите загрузку Edge TTS");
                 }
-                if(!EdgeFolderPicker.available(c)&&EdgeFullBookStore.find(c,uri,archived.sourceTitle)!=null)throw new Exception("Нет доступа к папке Edge TTS. Выберите её повторно");
+                if(!EdgeFolderPicker.available(c)&&(EdgeFullBookStore.find(c,uri,archived.sourceTitle)!=null||EdgeSavedBookRegistry.contains(c,uri)))throw new Exception("Нет доступа к папке Edge TTS. Выберите её повторно");
                 if(EdgeFolderPicker.available(c)&&(!WebPageImporter.temporary(c,uri)||EdgeFullBookStore.find(c,uri,archived.sourceTitle)!=null)&&!EdgeChapterArchive.deleteSavedBook(c,uri))
                     throw new Exception("Не удалось удалить сохранённые главы в выбранной папке Edge TTS");
                 // Remove only this book's task metadata and temporary synthesis cache.

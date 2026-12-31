@@ -49,7 +49,7 @@ final class EdgeFullBookStore {
         j.mp3Dir=new File(EdgeBookStorage.bookFolder(ctx,uri,title),"EdgeTTS");
         j.directory.mkdirs();j.mp3Folder().mkdirs();
         DownloadsRepository.storeEdgeMeta(EdgeBookStorage.bookFolder(ctx,uri,title),uri,title,0);
-        save(j);DownloadsRepository.showEdge(ctx,uri);return j;
+        save(j);DownloadArchiveStore.reactivateEdge(ctx,uri);DownloadsRepository.showEdge(ctx,uri);return j;
     }
     static synchronized Job read(File folder){
         try{

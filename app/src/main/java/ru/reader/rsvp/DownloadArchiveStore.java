@@ -46,9 +46,14 @@ final class DownloadArchiveStore {
     }
     static synchronized Set<String> hiddenIds(Context c){
         String owner=c.getApplicationContext().getPackageName();
-        if(cachedHidden!=null&&owner.equals(cachedOwner))return new HashSet<>(cachedHidden);
+        if(cachedHidden!=null&&owner.equals(cachedOwner)){
+            HashSet<String> result=new HashSet<>(cachedHidden);
+            for(String id:new HashSet<>(result))if(id.startsWith("edge:"))result.add("edge:"+BookUriMigration.current(c,id.substring(5)));
+            return result;
+        }
         HashSet<String> hidden=new HashSet<>(pref(c).getStringSet(DISMISSED,java.util.Collections.emptySet()));
         for(Entry e:entries(c))hidden.add(e.id);
+        for(String id:new HashSet<>(hidden))if(id.startsWith("edge:"))hidden.add("edge:"+BookUriMigration.current(c,id.substring(5)));
         cachedOwner=owner;cachedHidden=hidden;
         return new HashSet<>(hidden);
     }
@@ -75,6 +80,13 @@ final class DownloadArchiveStore {
         Set<String> discarded=new HashSet<>(pref(c).getStringSet(DISMISSED,java.util.Collections.emptySet()));
         discarded.remove(id);boolean saved=persist(c,all,discarded);
         {if(ReaderDiagnosticLog.enabled()) ReaderDiagnosticLog.event("ARCHIVE",(saved?"RESTORE_COMPLETE":"RESTORE_ERROR")+" work="+DownloadOperationCoordinator.token(id));}if(saved)DownloadChangeBus.publish(id);return saved;
+    }
+    /** A deliberate new playback may recreate a dismissed card, not an archived one. */
+    static synchronized void reactivateEdge(Context c,String uri){
+        Set<String> discarded=new HashSet<>(pref(c).getStringSet(DISMISSED,java.util.Collections.emptySet()));
+        String canonical=BookUriMigration.legacy(c,uri);
+        if(discarded.removeIf(id->id.startsWith("edge:")&&canonical.equals(BookUriMigration.legacy(c,id.substring(5)))))
+            persist(c,entries(c),discarded);
     }
     /** A successful physical deletion removes the archive record and hides any stale scanner projection. */
     static synchronized boolean removedFiles(Context c,String id){

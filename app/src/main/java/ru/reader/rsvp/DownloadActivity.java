@@ -78,6 +78,9 @@ public final class DownloadActivity extends NavigationActivity {
     private long mangaCoversAt;
     private int archiveRevision;
     private int filterGeneration;
+    private final java.util.Map<String,Long> stableRowIds=new java.util.HashMap<>();
+    private long nextRowId=1;
+    private String closeReason="unknown";
     private long appliedEventRevision=0;
     private final java.util.Set<String> pendingIds=new java.util.HashSet<>();
     private final DownloadChangeBus.Listener downloadListener=id->{
@@ -98,7 +101,7 @@ public final class DownloadActivity extends NavigationActivity {
             changed.running=true;changed.status="Скачивается";
         }
         for(int i=0;i<rows.size();i++)if(rows.get(i).item!=null&&event.id.equals(rows.get(i).item.id)){
-            adapter.notifyItemChanged(i,"fast-progress");break;
+            notifyRow(event.id,"fast-progress");break;
         }
         // Only when the last chapter is committed reconcile durable flags and the green badge.
         if(event.committed&&progress!=null&&progress.hasPlan&&progress.chapters>0&&progress.finished>=progress.chapters){
@@ -112,7 +115,8 @@ public final class DownloadActivity extends NavigationActivity {
         if(Looper.myLooper()!=Looper.getMainLooper()){
             main.post(()->queueUpdate(id));return;
         }
-        pendingIds.add(id);
+        String normalized=id.startsWith("edge:")?"edge:"+BookUriMigration.current(this,id.substring(5)):id;
+        pendingIds.add(normalized);
         if(visible){main.removeCallbacks(pendingRunner);main.postDelayed(pendingRunner,350);}
     }
     private void flushUpdates(){
@@ -131,15 +135,22 @@ public final class DownloadActivity extends NavigationActivity {
                     updates.put(id,found);
                 }
             }catch(Exception error){
-                {if(ReaderDiagnosticLog.enabled()) android.util.Log.w("DownloadActivity","Selected updates failed",error);}
-                main.post(()->{refreshInFlight=false;pendingIds.addAll(ids);});return;
+                {if(ReaderDiagnosticLog.enabled()) android.util.Log.w("DownloadActivity","Selected updates failed",error);ReaderDiagnosticLog.event("DOWNLOADS","ITEM_SCAN_FAILED "+error.getClass().getSimpleName());}
+                main.post(()->{refreshInFlight=false;pendingIds.addAll(ids);if(visible)main.postDelayed(pendingRunner,1000);});return;
             }
             main.post(()->{
                 refreshInFlight=false;
                 if(!visible){pendingIds.addAll(ids);return;}
                 ArrayList<DownloadsRepository.Item> updated=new ArrayList<>(lastAll);
+                boolean reconcile=false;
+                java.util.Set<String> hidden=DownloadArchiveStore.hiddenIds(this);
                 for(String id:ids){
                     DownloadsRepository.Item item=updates.get(id);
+                    if(item==null&&id.startsWith("edge:")&&!hidden.contains(id)){
+                        for(DownloadsRepository.Item previous:updated)if(id.equals(previous.id)){reconcile=true;break;}
+                        if(ReaderDiagnosticLog.enabled())ReaderDiagnosticLog.event("DOWNLOADS","EDGE_LOOKUP_EMPTY_RECHECK");
+                        continue;
+                    }
                     for(int index=updated.size()-1;index>=0;index--)
                         if(id.equals(updated.get(index).id))updated.remove(index);
                     if(item!=null){
@@ -152,6 +163,7 @@ public final class DownloadActivity extends NavigationActivity {
                 appliedEventRevision=Math.max(appliedEventRevision,batchRevision);
                 final ArrayList<DownloadsRepository.Item> persisted=new ArrayList<>(updated);
                 scan.execute(()->DownloadListSnapshot.save(getApplicationContext(),persisted));
+                if(reconcile)refresh();
                 if(!pendingIds.isEmpty())main.postDelayed(pendingRunner,100);
             });
         });
@@ -339,7 +351,7 @@ public final class DownloadActivity extends NavigationActivity {
 
     @Override protected void onResume(){super.onResume();
         if(paletteSignature!=UiColorScheme.paletteSignature(this)){recreate();return;}
-        visible=true;main.removeCallbacks(wifiRefresh);main.post(wifiRefresh);
+        visible=true;closeReason="unknown";ReaderDiagnosticLog.event("DOWNLOADS","SCREEN_RESUME");main.removeCallbacks(wifiRefresh);main.post(wifiRefresh);
         ArrayList<DownloadsRepository.Item> previous=sharedSnapshot;
         if(previous==null||previous.isEmpty())previous=DownloadListSnapshot.load(this);
         if(previous!=null&&!previous.isEmpty()){
@@ -363,9 +375,9 @@ public final class DownloadActivity extends NavigationActivity {
             }),"DownloadCoverIndex").start();
         }
     }
-    @Override protected void onPause(){visible=false;DownloadChangeBus.remove(downloadListener);DownloadChangeBus.removeProgress(progressListener);
+    @Override protected void onPause(){ReaderDiagnosticLog.event("DOWNLOADS","SCREEN_PAUSE finishing="+isFinishing()+" reason="+closeReason);visible=false;filterGeneration++;DownloadChangeBus.remove(downloadListener);DownloadChangeBus.removeProgress(progressListener);
         main.removeCallbacks(pendingRunner);main.removeCallbacks(wifiRefresh);if(wifiIndicator!=null)wifiIndicator.stop();for(WebTransferIndicator indicator:sourceIndicators)indicator.stop();super.onPause();}
-    @Override protected void onDestroy(){if(bound)unbindService(edgeConnection);
+    @Override protected void onDestroy(){ReaderDiagnosticLog.event("DOWNLOADS","SCREEN_DESTROY finishing="+isFinishing()+" reason="+closeReason);if(bound)unbindService(edgeConnection);
         DownloadChangeBus.remove(downloadListener);DownloadChangeBus.removeProgress(progressListener);main.removeCallbacksAndMessages(null);
         scan.shutdownNow();selectionCheck.shutdownNow();super.onDestroy();}
     /** Never traverse book directories, parse JSON or stat MP3 on the UI thread.
@@ -380,9 +392,8 @@ public final class DownloadActivity extends NavigationActivity {
         final int scannedRevision=archiveRevision;
         // Read the bound Service only on the main thread. Background scanning
         // receives immutable values and never touches its mutable playback state.
-        final String liveUri=edge!=null&&edge.isActive()?edge.bookUri():"";
+        final String liveUri=edge!=null&&edge.isActive()?BookUriMigration.current(this,edge.bookUri()):"";
         final String liveTitle=liveUri.isEmpty()?"":edge.title();
-        final ArrayList<DisplayRow> before=new ArrayList<>(rows);
         scan.execute(()->{
             try{
                 ArrayList<DownloadsRepository.Item> all=DownloadsRepository.load(getApplicationContext(),null);
@@ -397,7 +408,7 @@ public final class DownloadActivity extends NavigationActivity {
                 }
                 if(!liveUri.isEmpty()){
                     boolean found=false;
-                    for(DownloadsRepository.Item item:all)if(liveUri.equals(item.bookUri)){
+                    for(DownloadsRepository.Item item:all)if(DownloadsRepository.EDGE.equals(item.type)&&liveUri.equals(item.bookUri)){
                         found=true;item.running=true;item.ready=false;
                         item.status="Идёт озвучивание";item.failed=false;
                         break;
@@ -417,17 +428,6 @@ public final class DownloadActivity extends NavigationActivity {
                     if(hiddenForSummary.contains(item.id))continue;
                     if(item.ready)done++;else active++;
                 }
-                ArrayList<DisplayRow> after=makeRows(all,currentFilter,DownloadArchiveStore.hiddenIds(getApplicationContext()));
-                DiffUtil.DiffResult changes=DiffUtil.calculateDiff(new DiffUtil.Callback(){
-                    @Override public int getOldListSize(){return before.size();}
-                    @Override public int getNewListSize(){return after.size();}
-                    @Override public boolean areItemsTheSame(int a,int b){
-                        return rowId(before.get(a)).equals(rowId(after.get(b)));
-                    }
-                    @Override public boolean areContentsTheSame(int a,int b){
-                        return rowState(before.get(a)).equals(rowState(after.get(b)));
-                    }
-                },false);
                 DownloadListSnapshot.save(getApplicationContext(),all);
                 final int running=active,complete=done;
                 main.post(()->{
@@ -441,15 +441,14 @@ public final class DownloadActivity extends NavigationActivity {
                         if(found.id.equals(pendingTransferId))pendingTransfer=found;
                         if(found.id.equals(pendingEdgeAudiobookId))pendingEdgeAudiobook=found;
                     }
-                    if(filter!=currentFilter||archiveRevision!=scannedRevision){diskScannedAt=0;showCachedFilter();return;}
-                    rows.clear();rows.addAll(after);
+                    if(filter!=currentFilter||archiveRevision!=scannedRevision)diskScannedAt=0;
+                    showCachedFilter();
                     summary.setText("Онлайн-загрузки: "+(running+complete)+"  ·  В процессе: "+running+"  ·  Готово: "+complete);
-                    changes.dispatchUpdatesTo(adapter);
                     updateSummary();
                     if(!pendingIds.isEmpty())main.postDelayed(pendingRunner,100);
                 });
             }catch(Exception error){
-                {if(ReaderDiagnosticLog.enabled()) android.util.Log.w("DownloadActivity","Index scan failed",error);}
+                {if(ReaderDiagnosticLog.enabled()) android.util.Log.w("DownloadActivity","Index scan failed",error);ReaderDiagnosticLog.event("DOWNLOADS","INDEX_SCAN_FAILED "+error.getClass().getSimpleName());}
                 main.post(()->{refreshInFlight=false;if(initialLoading!=null)initialLoading.show(false);if(visible&&rows.isEmpty())summary.setText("Не удалось загрузить список · нажмите для повтора");summary.setOnClickListener(v->refresh());});
             }
         });
@@ -457,29 +456,50 @@ public final class DownloadActivity extends NavigationActivity {
     /** Filter changes only touch the already indexed snapshot, never wait on storage. */
     /** Diff large lists in the scanner thread, publish only the current generation. */
     private void showCachedFilter(){
-        if(adapter==null||scan.isShutdown())return;
+        if(adapter==null||scan.isShutdown()||!visible)return;
         final int epoch=++filterGeneration;
         final int wantedFilter=filter;
-        final ArrayList<DownloadsRepository.Item> snapshot=new ArrayList<>(lastAll);
         final ArrayList<DisplayRow> previous=new ArrayList<>(rows);
+        final ArrayList<DisplayRow> next=makeRows(new ArrayList<>(lastAll),wantedFilter,DownloadArchiveStore.hiddenIds(this));
+        // Capture immutable IDs and content on main. Worker never observes mutable Items.
+        final ArrayList<String> oldIds=new ArrayList<>(),newIds=new ArrayList<>(),oldStates=new ArrayList<>(),newStates=new ArrayList<>();
+        for(DisplayRow row:previous){oldIds.add(rowId(row));oldStates.add(rowState(row));}
+        for(DisplayRow row:next){newIds.add(rowId(row));newStates.add(rowState(row));}
         scan.execute(()->{
-            final java.util.Set<String> hidden=DownloadArchiveStore.hiddenIds(getApplicationContext());
-            final ArrayList<DisplayRow> next=makeRows(snapshot,wantedFilter,hidden);
             DiffUtil.DiffResult diff=DiffUtil.calculateDiff(new DiffUtil.Callback(){
-                @Override public int getOldListSize(){return previous.size();}
-                @Override public int getNewListSize(){return next.size();}
-                @Override public boolean areItemsTheSame(int a,int b){
-                    return rowId(previous.get(a)).equals(rowId(next.get(b)));
-                }
-                @Override public boolean areContentsTheSame(int a,int b){
-                    return rowState(previous.get(a)).equals(rowState(next.get(b)));
-                }
+                @Override public int getOldListSize(){return oldIds.size();}
+                @Override public int getNewListSize(){return newIds.size();}
+                @Override public boolean areItemsTheSame(int a,int b){return oldIds.get(a).equals(newIds.get(b));}
+                @Override public boolean areContentsTheSame(int a,int b){return oldStates.get(a).equals(newStates.get(b))&&previous.get(a).item==next.get(b).item;}
             },false);
-            main.post(()->{
-                if(epoch!=filterGeneration||adapter==null||filter!=wantedFilter)return;
-                rows.clear();rows.addAll(next);diff.dispatchUpdatesTo(adapter);
-            });
+            main.post(()->applyRows(epoch,wantedFilter,next,diff));
         });
+    }
+    private void applyRows(int epoch,int wantedFilter,ArrayList<DisplayRow> next,DiffUtil.DiffResult diff){
+        if(!visible||epoch!=filterGeneration||adapter==null||filter!=wantedFilter||isDestroyed())return;
+        if(list.isComputingLayout()){
+            list.post(()->applyRows(epoch,wantedFilter,next,diff));return;
+        }
+        // Only this method changes the adapter's structure. No stale full-scan diff.
+        LinearLayoutManager layout=(LinearLayoutManager)list.getLayoutManager();
+        int anchor=layout==null?-1:layout.findFirstVisibleItemPosition();
+        String anchorId=anchor>=0&&anchor<rows.size()?rowId(rows.get(anchor)):"";
+        View anchorView=layout==null||anchor<0?null:layout.findViewByPosition(anchor);
+        int anchorOffset=anchorView==null?0:layout.getDecoratedTop(anchorView)-list.getPaddingTop();
+        boolean preserve=anchorView!=null&&list.getScrollState()==RecyclerView.SCROLL_STATE_IDLE;
+        rows.clear();rows.addAll(next);diff.dispatchUpdatesTo(adapter);
+        if(preserve)for(int i=0;i<rows.size();i++)if(anchorId.equals(rowId(rows.get(i)))){
+            if(i!=anchor)layout.scrollToPositionWithOffset(i,anchorOffset);
+            break;
+        }
+    }
+    private void notifyRow(String id,String payload){
+        if(!visible||adapter==null||isDestroyed())return;
+        if(list.isComputingLayout()){list.post(()->notifyRow(id,payload));return;}
+        for(int i=0;i<rows.size();i++)if(rowId(rows.get(i)).equals(id)){
+            if(payload==null)adapter.notifyItemChanged(i);else adapter.notifyItemChanged(i,payload);
+            return;
+        }
     }
     private static String rowId(DisplayRow row){
         return row.item==null?"section:"+row.section:row.item.id;
@@ -801,7 +821,7 @@ public final class DownloadActivity extends NavigationActivity {
             if(!BookTitleStore.renameDownload(this,item.id,item.type,item.bookUri,item.source,newName))return false;
             item.title=newName;
             for(DownloadsRepository.Item entry:lastAll)if(item.id.equals(entry.id))entry.title=newName;
-            if(adapter!=null)adapter.notifyDataSetChanged();
+            notifyRow(item.id,null);
             // A disk scan will restore stable job identities and reapply aliases.
             refreshCurrent(item.id);return true;
         });
@@ -1101,6 +1121,7 @@ public final class DownloadActivity extends NavigationActivity {
             private View foreground,actions;
             private float downX,downY,initialOffset;
             private boolean dragging;
+            private String candidateId="";
             @Override public boolean onInterceptTouchEvent(RecyclerView rv,MotionEvent e){
                 int action=e.getActionMasked();
                 if(action==MotionEvent.ACTION_DOWN){
@@ -1116,12 +1137,15 @@ public final class DownloadActivity extends NavigationActivity {
                     if(itemRoot.getChildCount()==0||!(itemRoot.getChildAt(0) instanceof FrameLayout))return false;
                     FrameLayout frame=(FrameLayout)itemRoot.getChildAt(0);
                     if(frame.getChildCount()<2)return false;
-                    candidate=holder;actions=frame.getChildAt(0);foreground=frame.getChildAt(1);
+                    candidate=holder;candidateId=rows.get(pos).item.id;actions=frame.getChildAt(0);foreground=frame.getChildAt(1);
                     initialOffset=foreground.getTranslationX();
                     return false;
                 }
                 if(action==MotionEvent.ACTION_MOVE&&candidate!=null){
                     float dx=e.getX()-downX,dy=e.getY()-downY;
+                    if(Math.abs(dy)>slop&&Math.abs(dy)>=Math.abs(dx)){clearGesture();return false;}
+                    int position=candidate.getBindingAdapterPosition();
+                    if(position<0||position>=rows.size()||!candidateId.equals(rowId(rows.get(position)))){clearGesture();return false;}
                     // A closed card opens to the right; an open card may close to the left.
                     if(ArchiveSwipeMath.horizontal(dx,dy,slop,initialOffset)){
                         dragging=true;
@@ -1140,15 +1164,14 @@ public final class DownloadActivity extends NavigationActivity {
                 if(!dragging||candidate==null||foreground==null)return;
                 int action=e.getActionMasked();
                 int pos=candidate.getBindingAdapterPosition();
-                if(pos<0||pos>=rows.size()||rows.get(pos).item==null){clearGesture();return;}
+                if(pos<0||pos>=rows.size()||!candidateId.equals(rowId(rows.get(pos)))){clearGesture();return;}
                 float limit=Math.max(dp(1),actions.getWidth());
                 if(action==MotionEvent.ACTION_MOVE){
                     float offset=ArchiveSwipeMath.offset(initialOffset,e.getX()-downX,limit);
                     foreground.setTranslationX(offset);
                 }else if(action==MotionEvent.ACTION_UP||action==MotionEvent.ACTION_CANCEL){
                     DownloadsRepository.Item item=rows.get(pos).item;
-                    boolean open=ArchiveSwipeMath.reveal(foreground.getTranslationX(),limit,
-                        action==MotionEvent.ACTION_UP);
+                    boolean open=action==MotionEvent.ACTION_CANCEL?initialOffset>0:ArchiveSwipeMath.reveal(foreground.getTranslationX(),limit,true);
                     String old=revealedSwipeId;
                     revealedSwipeId=open?item.id:"";
                     foreground.animate().translationX(open?limit:0f).setDuration(140L).start();
@@ -1156,7 +1179,7 @@ public final class DownloadActivity extends NavigationActivity {
                     if(!old.isEmpty()&&!old.equals(revealedSwipeId)){
                         for(int i=0;i<rows.size();i++){
                             if(rows.get(i).item!=null&&old.equals(rows.get(i).item.id)){
-                                if(i!=pos)adapter.notifyItemChanged(i);
+                                if(i!=pos)notifyRow(old,null);
                                 break;
                             }
                         }
@@ -1165,11 +1188,11 @@ public final class DownloadActivity extends NavigationActivity {
                 }
             }
             @Override public void onRequestDisallowInterceptTouchEvent(boolean disallow){}
-            private void clearGesture(){candidate=null;foreground=null;actions=null;dragging=false;}
+            private void clearGesture(){candidate=null;candidateId="";foreground=null;actions=null;dragging=false;if(list.getParent()!=null)list.getParent().requestDisallowInterceptTouchEvent(false);}
         });
     }
     private final class JobsAdapter extends RecyclerView.Adapter<JobsAdapter.Holder>{
-        @Override public long getItemId(int position){return rowId(rows.get(position)).hashCode();}
+        @Override public long getItemId(int position){String id=rowId(rows.get(position));Long assigned=stableRowIds.get(id);if(assigned==null){assigned=nextRowId++;stableRowIds.put(id,assigned);}return assigned;}
         @Override public int getItemViewType(int p){return rows.get(p).item==null?0:1;}
         @Override public Holder onCreateViewHolder(android.view.ViewGroup parent,int type){
             LinearLayout root=new LinearLayout(DownloadActivity.this);root.setOrientation(LinearLayout.VERTICAL);
@@ -1252,7 +1275,7 @@ public final class DownloadActivity extends NavigationActivity {
             confirm.setContentDescription("В архив");cancel.setContentDescription("Отмена");
             confirm.setOnClickListener(v->{if(h.boundItem!=null)archive(h.boundItem);});
             cancel.setOnClickListener(v->{revealedSwipeId="";int at=h.getBindingAdapterPosition();
-                if(at>=0)notifyItemChanged(at);});
+                if(at>=0&&h.boundItem!=null)notifyRow(h.boundItem.id,null);});
             swipeActions.setVisibility(item.id.equals(revealedSwipeId)?View.VISIBLE:View.INVISIBLE);
             LinearLayout card=new LinearLayout(DownloadActivity.this);card.setOrientation(LinearLayout.VERTICAL);
             card.setPadding(dp(12),dp(12),dp(12),dp(12));card.setBackground(bg(PANEL,19));
@@ -1329,9 +1352,9 @@ public final class DownloadActivity extends NavigationActivity {
                 if(!revealedSwipeId.isEmpty()){
                     String previous=revealedSwipeId;revealedSwipeId="";
                     for(int k=0;k<rows.size();k++)if(rows.get(k).item!=null&&previous.equals(rows.get(k).item.id)){
-                        notifyItemChanged(k);break;
+                        notifyRow(previous,null);break;
                     }
-                }else if(h.boundItem!=null)open(h.boundItem);
+                }else if(h.boundItem!=null&&h.getBindingAdapterPosition()!=RecyclerView.NO_POSITION&&h.getBindingAdapterPosition()<rows.size()&&h.boundId.equals(rowId(rows.get(h.getBindingAdapterPosition()))))open(h.boundItem);
             });
         }
         TextView control(String caption){TextView b=center(caption,13);int fill=ReaderButtonColors.neutral(DownloadActivity.this,PANEL);b.setBackground(bg(fill,12));b.setTextColor(ReaderButtonColors.contrastingText(fill));return b;}
@@ -1428,5 +1451,5 @@ public final class DownloadActivity extends NavigationActivity {
             }catch(Exception e){runOnUiThread(()->Toast.makeText(this,"Экспорт CBZ: "+e.getMessage(),Toast.LENGTH_LONG).show());}
         },"mangalib-export-cbz").start();
     }
-    @Override public void onBackPressed(){BackNavigation.back(this);}
+    @Override public void onBackPressed(){closeReason="back";ReaderDiagnosticLog.event("DOWNLOADS","SCREEN_BACK");BackNavigation.back(this);}
 }

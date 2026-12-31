@@ -55,6 +55,7 @@ public final class EdgeStreamingService extends Service {
     private void requestPlayback(String uri,int word){
         if(uri==null||uri.isEmpty())return;
         requestedPlayBook=uri;active=true;idlePrefetchRequested=false;main.removeCallbacks(idleExpiry);
+        DownloadArchiveStore.reactivateEdge(this,uri);
         DownloadsRepository.showEdge(this,uri);
         openBook(uri,word);
         deliverPlaybackRequest();

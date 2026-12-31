@@ -35,6 +35,8 @@ STUBS['ru/reader/rsvp/EdgeWordTimings.java']=STUBS['ru/reader/rsvp/EdgeWordTimin
 STUBS['ru/reader/rsvp/SentenceChunks.java']='package ru.reader.rsvp; class SentenceChunks {static class Chunk {int fromChar,fromWord;}}'
 STUBS['ru/reader/rsvp/EdgeSentenceBoundary.java']='package ru.reader.rsvp; class EdgeSentenceBoundary {static java.util.ArrayList<SentenceChunks.Chunk> split(String s){return null;}}'
 STUBS['ru/reader/rsvp/EdgeSentenceSeek.java']='package ru.reader.rsvp; class EdgeSentenceSeek {static long at(int c,String s,java.util.List<EdgeWordTimings.Word> words){return 0;}}'
+STUBS['android/content/SharedPreferences.java']=STUBS['android/content/SharedPreferences.java'].replace('void apply();','void apply();boolean commit();')
+STUBS['org/json/JSONObject.java']=STUBS['org/json/JSONObject.java'].replace('public JSONObject()','public java.util.Iterator<String> keys(){return null;} public JSONObject()')
 project = Path(__file__).resolve().parents[1]
 actual = project / "app/src/main/java/ru/reader/rsvp/EdgeChapterArchive.java"
 with tempfile.TemporaryDirectory(prefix="edge-archive-javac-") as tmp:
@@ -47,6 +49,6 @@ with tempfile.TemporaryDirectory(prefix="edge-archive-javac-") as tmp:
     classes = root / "classes"
     classes.mkdir()
     cmd = ["javac", "-encoding", "UTF-8", "--release", "17", "-d", str(classes)]
-    cmd += [str(p) for p in sorted(source.rglob("*.java"))] + [str(actual),str(actual.with_name("EdgeMp3ChapterExport.java")),str(actual.with_name("EdgeArchiveLayoutIndex.java"))]
+    cmd += [str(p) for p in sorted(source.rglob("*.java"))] + [str(actual),str(actual.with_name("EdgeMp3ChapterExport.java")),str(actual.with_name("EdgeArchiveLayoutIndex.java")),str(actual.with_name("EdgeSavedBookRegistry.java"))]
     subprocess.run(cmd, check=True)
 print("PASS: EdgeChapterArchive Java 17 semantic compile against API stubs")

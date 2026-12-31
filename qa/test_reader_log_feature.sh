@@ -70,6 +70,9 @@ public final class TestReaderDiagnosticLog {
    ReaderDiagnosticLog.event("EDGE","HTTP 429 status=429 url=https://private.example.com/?secret=xxx");
    ReaderDiagnosticLog.event("POOL","resource=2 reused=true");
    ReaderDiagnosticLog.event("SECURITY","Authorization: Bearer SECRET_VALUE_123");
+   ReaderDiagnosticLog.recordFatal(new IllegalStateException("PRIVATE_CRASH_MESSAGE"));
+   String fatal=snapshot();
+   yes(fatal.contains("FATAL_EXCEPTION java.lang.IllegalStateException")&&!fatal.contains("PRIVATE_CRASH_MESSAGE"),"fatal diagnostic/privacy");
    String initial=snapshot();
    yes(initial.contains("HTTP 429"),"rate limit not recorded");
    yes(initial.contains("resource=2"),"pool event not recorded");

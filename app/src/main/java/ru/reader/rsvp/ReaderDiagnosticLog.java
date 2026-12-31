@@ -57,6 +57,39 @@ final class ReaderDiagnosticLog {
         detailedTts=context.getSharedPreferences("reader",0).getBoolean("diagnostic_tts_detail",false);
         setEnabled(context.getSharedPreferences("chteico_v1",0).getBoolean("developer_unlocked",false));
         if(enabled)event("APP","started build=PERFORMANCE");
+        installCrashHandler();
+    }
+    private static boolean crashHandlerInstalled;
+    /** Preserve Android's normal fatal handling. Log class + bounded stack only,
+     * never exception messages, request URLs, book text or credentials. */
+    private static synchronized void installCrashHandler(){
+        if(crashHandlerInstalled)return;
+        Thread.UncaughtExceptionHandler prior=Thread.getDefaultUncaughtExceptionHandler();
+        if(prior==null)return; // Android installs its process handler; do not replace JVM default behavior.
+        crashHandlerInstalled=true;
+        Thread.setDefaultUncaughtExceptionHandler((thread,error)->{
+            try{recordFatal(error);}catch(Throwable ignored){}
+            finally{
+                if(prior!=null)prior.uncaughtException(thread,error);
+            }
+        });
+    }
+    static void recordFatal(Throwable error){
+        if(!enabled||folder==null||error==null)return;
+        ArrayList<LogEvent> entries=new ArrayList<>();
+        long time=System.currentTimeMillis();
+        Throwable cause=error;
+        for(int depth=0;cause!=null&&depth<3;depth++){
+            entries.add(new LogEvent(time,"CRASH","FATAL_EXCEPTION "+cause.getClass().getName()));
+            StackTraceElement[] frames=cause.getStackTrace();
+            for(int i=0;i<Math.min(16,frames.length);i++){
+                StackTraceElement frame=frames[i];
+                entries.add(new LogEvent(time,"CRASH","AT "+frame.getClassName()+"."+frame.getMethodName()+":"+frame.getLineNumber()));
+            }
+            cause=cause.getCause();
+        }
+        // Fatal events cannot wait for the asynchronous batch executor.
+        synchronized(WRITE_LOCK){writeBatch(folder,entries,epoch);}
     }
     private static final Object BATCH_LOCK=new Object(), WRITE_LOCK=new Object();
     private static final int BATCH_SIZE=128;
@@ -167,13 +200,13 @@ final class ReaderDiagnosticLog {
             try{
                 if(folder!=null && (folder.exists()||folder.mkdirs())){
                     String stamp=new SimpleDateFormat("yyyy-MM-dd_HH-mm-ss-SSS",Locale.US).format(new Date());
-                    output=new File(folder,"PROChitalka-v1.11.239-log-"+stamp+".txt");
+                    output=new File(folder,"PROChitalka-v1.11.240-log-"+stamp+".txt");
                     File[] prior=folder.listFiles(f->f.getName().startsWith("PROChitalka-v"));if(prior!=null){java.util.Arrays.sort(prior,(a,b)->Long.compare(b.lastModified(),a.lastModified()));for(int i=4;i<prior.length;i++)prior[i].delete();}
                     try(BufferedWriter w=new BufferedWriter(new OutputStreamWriter(
                         new FileOutputStream(output,false),StandardCharsets.UTF_8))){
                         w.write("ПРОЧиталка · диагностический журнал (локальные события)\n");
                         w.write("Без исходного текста книг и учётных данных.\n\n");
-                        w.write("Версия: 1.11.239-beta\nСборка: LOCAL READEST INTERACTIVE PAGES SLEEP FULLSCREEN SWIPES EDGE ARCHIVE BACKGROUND PLAYBACK\nДата экспорта: "+new SimpleDateFormat("yyyy-MM-dd HH:mm:ss.SSS Z",Locale.US).format(new Date())+"\nПоследние события сверху.\n\n");
+                        w.write("Версия: 1.11.240-beta\nСборка: LOCAL READEST INTERACTIVE PAGES SLEEP FULLSCREEN SWIPES EDGE ARCHIVE BACKGROUND PLAYBACK\nДата экспорта: "+new SimpleDateFormat("yyyy-MM-dd HH:mm:ss.SSS Z",Locale.US).format(new Date())+"\nПоследние события сверху.\n\n");
                         w.write(readAll(MAX_BYTES*FILE_COUNT+4096));
                     }
                 }

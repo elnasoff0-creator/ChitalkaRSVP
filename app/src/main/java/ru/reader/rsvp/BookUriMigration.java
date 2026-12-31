@@ -65,7 +65,7 @@ final class BookUriMigration {
                 JSONObject row=books.optJSONObject(i);
                 if(row==null)continue;
                 String candidate=row.optString("uri","");
-                if(oldUri.equals(legacy(ctx,candidate)))return candidate;
+                if(legacy(ctx,oldUri).equals(legacy(ctx,candidate)))return candidate;
             }
         }catch(Exception ignored){}
         return oldUri;
