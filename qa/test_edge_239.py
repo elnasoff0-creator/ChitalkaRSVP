@@ -18,7 +18,7 @@ assert 'ACTION_PLAY_REQUEST' in s and 'deliverPlaybackRequest();' in s and 'EXTR
 assert 'ReaderTtsController.requestEdgePlay(this,docUri,index)' in r and 'startForegroundService(intent)' in read('ReaderTtsController')
 assert 'waitingForCommand' in p and 'WAKE_MODE_NETWORK' in p
 assert 'BACK requested=' in r and 'FOCUS_INTERRUPTION' in p
-assert 'versionCode 24200' in (root/'app/build.gradle').read_text()
+assert 'versionCode 24300' in (root/'app/build.gradle').read_text()
 # Minimal JSON implementation only for flat journal records; malformed tails are rejected.
 stubs={
 'org/json/JSONObject.java':r'''package org.json; import java.util.*; public class JSONObject {

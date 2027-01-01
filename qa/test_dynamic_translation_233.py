@@ -11,7 +11,7 @@ session=read('UnifiedBookSession.java')
 translated=read('TranslatedBookSession.java')
 links=read('TranslationLinks.java')
 reader=read('ReaderActivity.java')
-assert 'versionCode 24200' in (r/'app/build.gradle').read_text()
+assert 'versionCode 24300' in (r/'app/build.gradle').read_text()
 assert 'edgeWindow(' in session and 'index.atWordRange(next.toWord)' in session
 assert 'result.remove(result.size()-1)' in session
 assert 'new File(folder,"edge-ranges-v236")' in service

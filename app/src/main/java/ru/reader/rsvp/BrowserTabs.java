@@ -62,39 +62,15 @@ final class BrowserTabs {
         if(icons==null||icons.length!=names.length)throw new IllegalArgumentException("One icon per tab is required");
         return build(context,names,icons,active,clicked);
     }
-    /** Joined, equal-width tabs with inline icons and text (not separate buttons).
-     * This variant shares the content surface and uses an accent underline. */
-    static LinearLayout iconTextStrip(Context context,String[] names,int[] icons,int active,IntConsumer clicked){
+    /** Same contour, dimensions and panel connection as text tabs, with an inline icon. */
+    static HorizontalScrollView strip(Context context,String[] names,int[] icons,int active,IntConsumer clicked){
         if(icons==null||icons.length!=names.length||names.length==0)throw new IllegalArgumentException("One icon per tab is required");
-        int panel=UiColorScheme.neutral(context),bg=UiColorScheme.background(context),accent=UiColorScheme.accent(context);
-        int ink=ReaderButtonColors.contrastingText(panel);
-        LinearLayout row=new LinearLayout(context);row.setOrientation(LinearLayout.HORIZONTAL);
-        for(int i=0;i<names.length;i++){
-            final int index=i;boolean chosen=i==active;
-            LinearLayout tab=new LinearLayout(context);tab.setOrientation(LinearLayout.VERTICAL);
-            tab.setBackgroundColor(chosen?panel:UiColorScheme.blend(bg,panel,.48f));
-            tab.setContentDescription(names[i]);tab.setSelected(chosen);tab.setFocusable(true);
-            LinearLayout line=new LinearLayout(context);line.setGravity(Gravity.CENTER);
-            line.setPadding(dp(context,6),dp(context,4),dp(context,6),dp(context,4));
-            ImageView image=new ImageView(context);image.setImageResource(icons[i]);
-            image.setColorFilter(chosen?accent:ink);image.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
-            line.addView(image,new LinearLayout.LayoutParams(dp(context,20),dp(context,20)));
-            TextView label=new TextView(context);label.setText(names[i]);label.setTextSize(14);
-            label.setMaxLines(2);label.setEllipsize(android.text.TextUtils.TruncateAt.END);
-            label.setTextColor(chosen?accent:ink);label.setGravity(Gravity.CENTER_VERTICAL);
-            if(chosen)label.setTypeface(Typeface.DEFAULT,Typeface.BOLD);
-            LinearLayout.LayoutParams labelParams=new LinearLayout.LayoutParams(-2,-2);labelParams.leftMargin=dp(context,5);
-            // Weight only the text when it needs extra room, so the two controls remain equal.
-            labelParams.width=0;labelParams.weight=1;
-            line.addView(label,labelParams);tab.addView(line,new LinearLayout.LayoutParams(-1,0,1));
-            View underline=new View(context);underline.setBackgroundColor(chosen?accent:UiColorScheme.blend(bg,ink,.18f));
-            tab.addView(underline,new LinearLayout.LayoutParams(-1,dp(context,2)));
-            row.addView(tab,new LinearLayout.LayoutParams(0,dp(context,56),1));
-            tab.setOnClickListener(v->{if(index!=active)clicked.accept(index);});
-        }
-        return row;
+        return build(context,names,icons,true,active,clicked);
     }
     private static HorizontalScrollView build(Context context,String[] names,int[] icons,int active,IntConsumer clicked){
+        return build(context,names,icons,false,active,clicked);
+    }
+    private static HorizontalScrollView build(Context context,String[] names,int[] icons,boolean inline, int active,IntConsumer clicked){
         final int bg=UiColorScheme.background(context),panel=UiColorScheme.neutral(context),accent=UiColorScheme.accent(context);
         final boolean dark=UiColorScheme.dark(context),equal=names.length>=1&&names.length<=5;
         final int ink=UiColorScheme.prefs(context).getInt("fg",dark?Color.WHITE:0xff30221e);
@@ -105,7 +81,7 @@ final class BrowserTabs {
         scroll.setOnScrollChangeListener((v,x,y,ox,oy)->redrawPanel(context));
         scroll.post(()->redrawPanel(context));
         scroll.setClipToPadding(false);
-        final int height=icons==null?52:56;
+        final int height=icons==null||inline?52:56;
         scroll.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,dp(context,height)));
         LinearLayout row=new LinearLayout(context);row.setOrientation(LinearLayout.HORIZONTAL);row.setGravity(Gravity.BOTTOM);
         // MATCH_PARENT is essential for weighted equal-width tabs inside HorizontalScrollView.
@@ -118,7 +94,20 @@ final class BrowserTabs {
             int passive=UiColorScheme.blend(bg,panel,.48f);
             tab.setBackground(chosen?activeTab(context,panel,accent):top(context,passive,14));
             tab.setContentDescription(names[i]);tab.setSelected(chosen);tab.setClickable(true);
-            if(icons==null){
+            if(inline){
+                LinearLayout line=new LinearLayout(context);line.setGravity(Gravity.CENTER);
+                ImageView image=new ImageView(context);image.setImageResource(icons[i]);image.setColorFilter(chosen?accent:ink);
+                image.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+                line.addView(image,new LinearLayout.LayoutParams(dp(context,20),dp(context,20)));
+                TextView label=new TextView(context);label.setText(names[i]);label.setTextSize(15);
+                label.setTextColor(ink);label.setGravity(Gravity.CENTER_VERTICAL);label.setMaxLines(2);
+                label.setEllipsize(android.text.TextUtils.TruncateAt.END);
+                if(chosen)label.setTypeface(Typeface.DEFAULT,Typeface.BOLD);
+                LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-2,-2);lp.leftMargin=dp(context,5);
+                // Keep both labels and icon in the same row; constrain long text on narrow displays.
+                lp.width=0;lp.weight=1;line.addView(label,lp);
+                tab.addView(line,new LinearLayout.LayoutParams(-1,0,1));
+            }else if(icons==null){
                 TextView label=new TextView(context);label.setText(names[i]);label.setSingleLine(true);
                 label.setEllipsize(android.text.TextUtils.TruncateAt.END);
                 label.setTextSize(15);label.setTextColor(ink);label.setGravity(Gravity.CENTER);
@@ -132,7 +121,7 @@ final class BrowserTabs {
                 iconParams.gravity=Gravity.CENTER;tab.addView(image,iconParams);
                 // Center the icon within all available height; never use a weighted trailing spacer.
             }
-            int tabWidth=icons!=null?dp(context,66):dp(context,92);
+            int tabWidth=inline?dp(context,150):icons!=null?dp(context,66):dp(context,92);
             LinearLayout.LayoutParams lp=equal?new LinearLayout.LayoutParams(0,dp(context,height),1f)
                 :new LinearLayout.LayoutParams(tabWidth,dp(context,height));
             if(i>0)lp.leftMargin=dp(context,3);

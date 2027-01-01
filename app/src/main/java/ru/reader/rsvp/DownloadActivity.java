@@ -931,7 +931,6 @@ public final class DownloadActivity extends NavigationActivity {
     private void menu(View anchor,DownloadsRepository.Item item){
         if(DownloadsRepository.TRANSLATION.equals(item.type)){
             PopupMenu popup=new PalettePopupMenu(this,anchor).downloadIcons();
-            popup.getMenu().add("Управление главами").setOnMenuItemClickListener(m->{withLatestMenuItem(item,current->{open(current);});return true;});
             popup.getMenu().add(item.running?"Пауза":"Продолжить").setOnMenuItemClickListener(m->{withLatestMenuItem(item,current->{if(current.running!=item.running||current.ready!=item.ready){Toast.makeText(this,"Состояние загрузки изменилось",Toast.LENGTH_SHORT).show();return;}if(current.running)TranslationDownloadWorker.pause(this,current.source);else TranslationDownloadWorker.start(this,current.source);refreshCurrent(current.id);});return true;});
             popup.getMenu().add("Открыть перевод").setOnMenuItemClickListener(m->{withLatestMenuItem(item,current->{if(!current.bookUri.isEmpty())startActivity(new Intent(this,ReaderActivity.class).putExtra("book_uri",current.bookUri));else open(current);});return true;});
             popup.getMenu().add("Открыть оригинал").setOnMenuItemClickListener(m->{withLatestMenuItem(item,current->{startActivity(new Intent(this,ReaderActivity.class).putExtra("book_uri",current.source));});return true;});
@@ -982,7 +981,6 @@ public final class DownloadActivity extends NavigationActivity {
             PopupMenu popup=new PalettePopupMenu(this,anchor).downloadIcons();
             popup.getMenu().add("Переименовать").setOnMenuItemClickListener(m->{withLatestMenuItem(item,current->{renameDownload(current);});return true;});
             popup.getMenu().add("В архив").setOnMenuItemClickListener(m->{withLatestMenuItem(item,current->{archive(current);});return true;});
-            popup.getMenu().add("Мета, файлы и обложка").setOnMenuItemClickListener(m->{withLatestMenuItem(item,current->{open(current);});return true;});
             popup.getMenu().add("Тома и главы").setOnMenuItemClickListener(m->{withLatestMenuItem(item,current->{startActivity(new Intent(this,RanobesBookActivity.class).putExtra("ranobes_id",current.source));});return true;});
             popup.getMenu().add("Читать HTML").setOnMenuItemClickListener(m->{withLatestMenuItem(item,current->{openNovelIfAvailable(current);});return true;});
             if(!item.ready){
@@ -1000,7 +998,6 @@ public final class DownloadActivity extends NavigationActivity {
             PopupMenu popup=new PalettePopupMenu(this,anchor).downloadIcons();
             popup.getMenu().add("Переименовать").setOnMenuItemClickListener(m->{withLatestMenuItem(item,current->{renameDownload(current);});return true;});
             popup.getMenu().add("В архив").setOnMenuItemClickListener(m->{withLatestMenuItem(item,current->{archive(current);});return true;});
-            popup.getMenu().add("Тома и главы").setOnMenuItemClickListener(m->{withLatestMenuItem(item,current->{open(current);});return true;});
             popup.getMenu().add("Читать HTML").setOnMenuItemClickListener(m->{withLatestMenuItem(item,current->{openNovelIfAvailable(current);});return true;});
             popup.getMenu().add(item.running?"Пауза":"Продолжить / повторить ошибки").setOnMenuItemClickListener(m->{withLatestMenuItem(item,current->{if(current.running!=item.running||current.ready!=item.ready){Toast.makeText(this,"Состояние загрузки изменилось",Toast.LENGTH_SHORT).show();return;}
                 if(current.running)RanobeLibQueue.pause(this,current.source);
@@ -1023,7 +1020,6 @@ public final class DownloadActivity extends NavigationActivity {
             PopupMenu p=new PalettePopupMenu(this,anchor).downloadIcons();
             p.getMenu().add("Переименовать").setOnMenuItemClickListener(m->{withLatestMenuItem(item,current->{renameDownload(current);});return true;});
             p.getMenu().add(0,81,0,"В архив").setOnMenuItemClickListener(m->{withLatestMenuItem(item,current->{archive(current);});return true;});
-            p.getMenu().add(0,1,0,"Главы и загрузка").setOnMenuItemClickListener(m->{withLatestMenuItem(item,current->{openMangaChapters(current);});return true;});
             p.getMenu().add(0,4,1,"Найти другие главы").setOnMenuItemClickListener(m->{withLatestMenuItem(item,current->{
                 startActivity(new Intent(this,MangaLibSearchActivity.class)
                     .putExtra("mangalib_query",current.source));});return true;});
@@ -1051,14 +1047,13 @@ public final class DownloadActivity extends NavigationActivity {
             PopupMenu p=new PalettePopupMenu(this,anchor).downloadIcons();
             p.getMenu().add(0,77,0,"Переименовать");
             p.getMenu().add(0,81,0,"В архив");
-            p.getMenu().add(0,1,0,"Список файлов");p.getMenu().add(0,2,1,"Добавить MP3 в библиотеку");
+            p.getMenu().add(0,2,1,"Добавить MP3 в библиотеку");
             if(!item.ready)p.getMenu().add(0,3,2,"Продолжить загрузку");
             p.getMenu().add(0,4,3,"Удалить из библиотеки/аудиотеки");p.getMenu().add(0,5,4,"Удалить скачанные файлы");
             p.getMenu().add(0,31,5,"Перенести файлы");
             p.setOnMenuItemClickListener(m->{withLatestMenuItem(item,current->{switch(m.getItemId()){
                 case 77:renameDownload(current);break;
                 case 81:archive(current);break;
-                case 1:open(current);break;
                 case 2:resolvePreview(current,verified->{if(verified.link!=null)LinkDownloadStore.addToLibrary(this,verified.link);
                     Toast.makeText(this,"Добавлено в библиотеку",Toast.LENGTH_SHORT).show();});break;
                 case 3:linkCommand(current,DirectLinkDownloadService.START);break;
@@ -1073,13 +1068,11 @@ public final class DownloadActivity extends NavigationActivity {
         popup.getMenu().add(0,77,0,"Переименовать");
         popup.getMenu().add(0,81,0,"В архив");
         if(DownloadsRepository.EDGE.equals(item.type)){
-            popup.getMenu().add(0,1,0,"Главы и загрузка");
             popup.getMenu().add(0,9,1,"Слушать");
             popup.getMenu().add(0,42,2,"Перенести готовые аудиоглавы едиными файлами в аудиотеку");
             if(item.fullJob!=null&&!item.ready)
                 popup.getMenu().add(0,8,1,item.running?"Пауза полной подготовки":"Продолжить полную подготовку");
         }else{
-            popup.getMenu().add(0,1,0,item.ready?"Слушать":"Подробнее / главы");
             if(!item.ready)popup.getMenu().add(0,5,1,item.running?"Приостановить":"Продолжить загрузку");
         }
         if(DownloadsRepository.EDGE.equals(item.type))
@@ -1092,7 +1085,6 @@ public final class DownloadActivity extends NavigationActivity {
             switch(m.getItemId()){
                 case 77:renameDownload(current);break;
                 case 81:archive(current);break;
-                case 1:open(current);break;
                 case 3:openFolder(current);break;
                 case 4:confirmDelete(current,true);break;
                 case 5:send(current,current.running?DownloadWorker.PAUSE:DownloadWorker.START);break;

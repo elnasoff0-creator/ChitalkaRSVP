@@ -91,19 +91,17 @@ final class EdgeSavedFilesBrowser {
         ImageView manageIcon=iconAction("Управление загрузками",R.drawable.ic_downloads,this::manage);
         toolbar.addView(manageIcon,new LinearLayout.LayoutParams(dp(44),dp(44)));
         TextView book=text(title,16,true);book.setPadding(0,dp(9),0,dp(9));root.addView(book);
-        // One joined tab surface; the lower pane belongs to both tabs.
-        LinearLayout group=new LinearLayout(host);group.setOrientation(LinearLayout.VERTICAL);group.setBackground(CompactActionMenu.background(host,UiColorScheme.neutral(host),13));group.setClipToOutline(true);
-        root.addView(group,new LinearLayout.LayoutParams(-1,0,1));
-        tabs=new LinearLayout(host);tabs.setOrientation(LinearLayout.VERTICAL);group.addView(tabs,new LinearLayout.LayoutParams(-1,-2));renderTabs();
-        LinearLayout content=new LinearLayout(host);content.setOrientation(LinearLayout.VERTICAL);content.setPadding(dp(9),dp(8),dp(9),dp(8));group.addView(content,new LinearLayout.LayoutParams(-1,0,1));
+        // Match UnifiedDownloadManagerActivity: the active tab is open to the shared outlined pane.
+        tabs=new LinearLayout(host);tabs.setOrientation(LinearLayout.VERTICAL);root.addView(tabs,new LinearLayout.LayoutParams(-1,-2));renderTabs();
+        LinearLayout content=BrowserTabs.panel(host);root.addView(content,new LinearLayout.LayoutParams(-1,0,1));
         int ink=ReaderButtonColors.contrastingText(UiColorScheme.neutral(host));
         LinearLayout controls=new LinearLayout(host);controls.setGravity(Gravity.CENTER_VERTICAL);content.addView(controls,new LinearLayout.LayoutParams(-1,-2));
         filterSelect=new ColorPickerUi(host,UiColorScheme.neutral(host)).textSelector("Фильтр файлов",new String[]{"Только аудиофайлы","Все файлы","Только JSON-файлы"},filter,R.drawable.ic_library_triangle_down,index->{filter=index;refresh();});
         controls.addView(filterSelect,new LinearLayout.LayoutParams(0,-2,1));
         refreshButton=iconAction("Обновить",R.drawable.ic_log_refresh,this::refresh);LinearLayout.LayoutParams rp=new LinearLayout.LayoutParams(dp(48),dp(48));rp.leftMargin=dp(6);controls.addView(refreshButton,rp);
-        path=text("",12,false);path.setTextIsSelectable(true);path.setTextColor(UiColorScheme.blend(ink,UiColorScheme.neutral(host),.3f));path.setPadding(0,dp(8),0,dp(4));content.addView(path);
-        summary=text("",13,false);summary.setTextColor(ink);summary.setPadding(0,0,0,dp(8));content.addView(summary);
+        summary=text("",13,false);summary.setTextColor(ink);summary.setPadding(0,dp(5),0,dp(8));content.addView(summary);
         list=new ListView(host);list.setDivider(null);list.setDividerHeight(dp(5));adapter=new Rows();list.setAdapter(adapter);content.addView(list,new LinearLayout.LayoutParams(-1,0,1));
+        path=text("",12,false);path.setTextIsSelectable(true);path.setTextColor(UiColorScheme.blend(ink,UiColorScheme.neutral(host),.3f));path.setPadding(0,dp(8),0,dp(4));content.addView(path);
         list.setOnItemClickListener((p,v,i,id)->{if(mutating||i<0||i>=rows.size())return;Row row=rows.get(i);if(row.directory){stopPreview();trail.add(row.doc);refresh();}else details(row);});
         list.setOnItemLongClickListener((p,v,i,id)->{if(!mutating&&i>=0&&i<rows.size())details(rows.get(i));return true;});
         playing=action("Остановить фрагмент",R.drawable.ic_web_server_stop,this::stopPreview);playing.setVisibility(View.GONE);content.addView(playing);
@@ -112,8 +110,8 @@ final class EdgeSavedFilesBrowser {
     }
     private void renderTabs(){
         tabs.removeAllViews();
-        tabs.addView(BrowserTabs.iconTextStrip(host,new String[]{"Скачанные главы","Временный кэш"},
-            new int[]{R.drawable.ic_save_local,R.drawable.ic_edge_cache},cache?1:0,index->select(index==1)),new LinearLayout.LayoutParams(-1,-2));
+        tabs.addView(BrowserTabs.strip(host,new String[]{"Скачанные главы","Временный кэш"},
+            new int[]{R.drawable.ic_save_local,R.drawable.ic_edge_cache},cache?1:0,index->select(index==1)),new LinearLayout.LayoutParams(-1,dp(52)));
     }
     private void select(boolean next){if(mutating||cache==next)return;stopPreview();cache=next;trail.clear();renderTabs();refresh();}
     private File cacheFolder(){return new File(EdgeBookStorage.bookFolder(host,uri,title),"EdgeTTS");}
@@ -125,13 +123,13 @@ final class EdgeSavedFilesBrowser {
     }
     private void refresh(){
         if(closed||mutating)return;final int request=++generation;final boolean temp=cache;final int selectedFilter=filter;
-        final ArrayList<DocumentFile> at=new ArrayList<>(trail);clearButton.setVisibility(cache?View.VISIBLE:View.GONE);summary.setText("Чтение файлов…");rows.clear();adapter.notifyDataSetChanged();
+        final ArrayList<DocumentFile> at=new ArrayList<>(trail);clearButton.setVisibility(cache?View.VISIBLE:View.GONE);summary.setText("Чтение файлов…");path.setText("");rows.clear();adapter.notifyDataSetChanged();
         io.execute(()->{
             ArrayList<Row> result=new ArrayList<>();String location="",message="";
             try{
                 DocumentFile root=temp?DocumentFile.fromFile(cacheFolder()):EdgeChapterArchive.browseChapters(host,uri,title);
                 DocumentFile current=at.isEmpty()?root:at.get(at.size()-1);
-                if(current==null){location=temp?cacheFolder().getAbsolutePath():String.valueOf(EdgeFolderPicker.selected(host));message="Пока нет сохранённых глав.";}
+                if(current==null){Uri selected=EdgeFolderPicker.selected(host);location=temp?cacheFolder().getAbsolutePath():selected==null?"":selected.toString();message="Пока нет сохранённых глав.";}
                 else{
                     location="file".equals(current.getUri().getScheme())?current.getUri().getPath():current.getUri().toString();
                     if(!current.exists()){message=temp?"Временный кэш пуст.":"Папка недоступна.";}
@@ -155,7 +153,7 @@ final class EdgeSavedFilesBrowser {
                             result.add(new Row(f,name,desc,meta,directory,size));
                         }
                         result.sort((a,b)->a.directory!=b.directory?(a.directory?-1:1):EdgeFileListPolicy.compareNames(a.name,b.name));
-                        message=!temp&&at.isEmpty()?"Папок глав: "+dirs+" · откройте главу для просмотра файлов и размера":(dirs>0?"Папок: "+dirs+" · ":"")+"Аудиофайлов: "+audioCount+" · "+formatBytes(bytes)+(temp?" (только кэш этой книги)":"");
+                        message=!temp&&at.isEmpty()?"Папок глав: "+dirs:(dirs>0?"Папок: "+dirs+" · ":"")+"Аудиофайлов: "+audioCount+" · "+formatBytes(bytes)+(temp?" (только кэш этой книги)":"");
                         if(result.isEmpty())message+="\nНет файлов для отображения.";
                     }
                 }

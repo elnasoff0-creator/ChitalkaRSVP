@@ -42,6 +42,18 @@ final class PalettePopupMenu extends PopupMenu {
             case "Подробнее": return R.drawable.ic_download_action_info;
             case "Копировать": return R.drawable.ic_reader_selection_copy;
             case "Продолжить перевод": return R.drawable.ic_translate;
+            case "Продолжить полную подготовку": case "Продолжить / повторить ошибки":
+            case "Продолжить загрузку": case "Продолжить загрузку манги": case "Продолжить": return R.drawable.ic_downloads;
+            case "Пауза": case "Пауза загрузки манги": case "Пауза полной подготовки": case "Приостановить": return R.drawable.ic_pause;
+            case "Читать HTML": case "Открыть перевод": case "Открыть оригинал": return R.drawable.ic_tts_document;
+            case "Отменить очередь": case "Отменить очередь этой манги": case "Отменить передачу": return R.drawable.ic_reader_collection_close;
+            case "Пересобрать единую книгу": return R.drawable.ic_log_refresh;
+            case "Сохранение файла…": return R.drawable.ic_save_local;
+            case "Добавить MP3 в библиотеку": return R.drawable.ic_audiotheque;
+            case "Выбрать папку ранобэ": return R.drawable.ic_download_action_folder_tree;
+            case "Перенести файлы в папку": return R.drawable.ic_download_action_folder_input;
+            case "Удалить задание (сохранить перевод)": case "Удалить из библиотеки/аудиотеки": return R.drawable.ic_download_action_list_minus;
+            case "Удалить задание и все переводы": case "Удалить скачанную книгу и задания": return R.drawable.ic_download_action_trash;
             case "Изменить": case "Переименовать": return R.drawable.ic_edit_name;
             case "В архив": return R.drawable.ic_download_archive;
             case "Путь к файлам": return R.drawable.ic_download_action_folder_tree;
