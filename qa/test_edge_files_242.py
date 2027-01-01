@@ -34,7 +34,7 @@ b=read('EdgeSavedFilesBrowser');tabs=read('BrowserTabs');popup=read('PalettePopu
 assert 'BrowserTabs.strip(host' in b and 'R.drawable.ic_save_local,R.drawable.ic_edge_cache' in b
 assert 'tabs.addView' in b and 'root.addView(content' in b and 'BrowserTabs.panel(host)' in b
 strip=tabs.split('private static HorizontalScrollView build(Context context,String[] names,int[] icons,boolean inline,',1)[1].split('static void fixedViewport',1)[0]
-assert 'icons==null||inline?52:56' in strip and 'line.addView(image' in strip and 'line.addView(label' in strip
+assert 'inline?inlineHeight(context):icons==null?52:56' in strip and 'line.addView(image' in strip and 'line.addView(label' in strip
 assert 'chosen?activeTab(context,panel,accent):top(context,passive,14)' in strip and 'underline' not in strip
 assert 'action("Назад"' not in b and 'JSON: скрыты' not in b and 'JSON: видны' not in b
 assert 'AppToolbar.add(host,root' in b and 'toolbar.addView(manageIcon' in b and 'iconAction("Управление загрузками",R.drawable.ic_downloads,this::manage)' in b
@@ -57,5 +57,5 @@ for name in ['ic_edge_cache','ic_edge_file_audio','ic_edge_file_json']:
     assert v.tag=='vector' and v.get(ns+'viewportWidth')=='24' and v.get(ns+'viewportHeight')=='24'
     for icon in v.findall('path'):assert icon.get(ns+'pathData') and icon.get(ns+'strokeWidth')=='1.5'
 for r in re.findall(r'R\.drawable\.(\w+)',b):assert (res/(r+'.xml')).is_file(),r
-assert "versionCode 24300; versionName '1.11.243-beta'" in (root/'app/build.gradle').read_text()
+assert "versionCode 24400; versionName '1.11.244-beta'" in (root/'app/build.gradle').read_text()
 print('PASS: natural ordering, filter scope and navigation; shared inline tabs, toolbar menu, cache guard and XML vectors (JVM and source contracts)')

@@ -618,13 +618,66 @@ public final class EdgeStreamingService extends Service {
     private final Runnable idleExpiry=()->{
         if(!active && requestedPlayBook.isEmpty() && (player==null||!player.playRequested()))stopSelf();
     };
+    private final EdgePlaybackStallGuard stallGuard=new EdgePlaybackStallGuard();
+    private void recoverStalledPlayback(){
+        if(destroyed||!active||!bookReady||player==null||!player.stallRecoveryAllowed()||
+            backupTtsActivated||EdgeSpeechQueue.remainingMs()>0||DownloadOperationCoordinator.blocked("edge:"+bookUri)){
+            stallGuard.suspend();return;
+        }
+        Clip clip=clipAt(anchorWord);
+        if(clip==null||clip.ignored||lazyPending.contains(bookUri+"|"+clip.key)||
+            clip.lastDiskProbe==Long.MAX_VALUE||clip.retryAt>SystemClock.elapsedRealtime()||
+            error.contains("Предложение превышает")){
+            stallGuard.suspend();return;
+        }
+        String key=clip.key+":"+clip.start;
+        boolean matching=key.equals(player.currentKey());
+        LiveJob live=liveFor(clip);
+        // A completed stream is being committed by the disk executor. Do not cancel its publication.
+        if(live!=null&&live.networkDone){stallGuard.suspend();return;}
+        long bytes=live==null||live.buffer==null?0:live.buffer.available();
+        boolean playing=matching&&player.isPlaying();
+        // An ENDED track with a ready successor is handled by the existing transition recovery.
+        if(!stallGuard.observe(bookUri+"|"+selectionSerial,key,matching?player.positionMs():-1,
+                bytes,playing,SystemClock.elapsedRealtime()))return;
+        if(ReaderDiagnosticLog.enabled())ReaderDiagnosticLog.event("PLAYER","STALL_WATCHDOG start="+clip.start+
+            " position_ms="+(matching?player.positionMs():-1)+" bytes="+bytes+
+            " waiting_retry="+clip.awaitingUserRetry+" live="+(live!=null));
+        if(matching&&clip.ready()&&player.restartStalledCachedTrack(key)){
+            if(ReaderDiagnosticLog.enabled())ReaderDiagnosticLog.event("PLAYER","STALL_RECOVERY cached_seek");
+            return;
+        }
+        if(live==null&&!clip.ready()&&!matching){
+            clip.awaitingUserRetry=false;clip.retryAt=0;error="";
+            if(ReaderDiagnosticLog.enabled())ReaderDiagnosticLog.event("PLAYER","STALL_RECOVERY retry_current");
+            pump();return;
+        }
+        if(live!=null&&!live.networkDone){
+            // Preserve the currently spoken sentence rather than advancing to the next one.
+            int word=matching?currentSpeechWord():anchorWord;
+            liveJobs.remove(live.fileId,live);
+            if(live.buffer!=null)live.buffer.fail(new java.io.IOException("Stalled Edge stream"));
+            if(live.request!=null)live.request.cancel();
+            if(matching)player.evictFailedLive(key);
+            if(ReaderDiagnosticLog.enabled())ReaderDiagnosticLog.event("PLAYER","STALL_RECOVERY replay_sentence="+word);
+            setAnchor(word,true,true);
+            return;
+        }
+        // Cache commit may have failed after the stream completed. Never skip this sentence.
+        if(live==null&&!clip.ready()&&clip.awaitingUserRetry){
+            int word=matching?currentSpeechWord():anchorWord;
+            if(matching)player.evictFailedLive(key);
+            setAnchor(word,true,true);
+        }
+    }
     private final Runnable refreshReady=new Runnable(){@Override public void run(){
         if(destroyed)return;
         if(bookReady&&directory!=null&&active){
             recoverEndedTransition();
+            recoverStalledPlayback();
             if(player!=null&&!player.playRequested())warmCurrent();
             pump();
-        }
+        }else stallGuard.suspend();
         if(active&&bookReady&&player!=null&&player.isPlaying()&&offsets.size()>0){
             int word=currentSpeechWord();
             UnifiedReadingProgress.save(EdgeStreamingService.this,bookUri,word,offsets.size(),currentSharedChapter(word),true);
@@ -1586,12 +1639,13 @@ public final class EdgeStreamingService extends Service {
     public void warmViewport(int word){
         if(rangeEnabled&&bookReady&&word>=0)requestEdgeRange(word,false);
     }
-    public void setAnchor(int word,boolean selected){
+    public void setAnchor(int word,boolean selected){setAnchor(word,selected,false);}
+    private void setAnchor(int word,boolean selected,boolean recovery){
         // An explicit replay always starts at the first word of its sentence.
         // The original tap can land anywhere inside the sentence.
         if(selected && bookReady && !sentenceIndex.isEmpty())
             word=sentenceIndex.beginning(Math.max(0,word));
-        if(selected){playlistEpoch++;selectionSerial++;lastSelectedWord=Math.max(0,word);}
+        if(selected){playlistEpoch++;if(!recovery){selectionSerial++;lastSelectedWord=Math.max(0,word);}}
         if(!pendingBookUri.isEmpty()){
             pendingBookWord=Math.max(0,word);return;
         }
@@ -1603,7 +1657,7 @@ public final class EdgeStreamingService extends Service {
         int requested=Math.max(0,Math.min(offsets.size()-1,word));
         if(rangeEnabled&&selected){rangePriorityEpoch++;rangePending.clear();}
         if(rangeEnabled&&baseClipAt(requested)==null)requestEdgeRange(requested,selected);
-        if(selected){sentenceHistory.manuallySelect(requested);
+        if(selected&&!recovery){sentenceHistory.manuallySelect(requested);
             {if(ReaderDiagnosticLog.enabled()) ReaderDiagnosticLog.event("NAVIGATION","PLAY_TARGET selected_word="+requested+" source=manual");}}
         if(!selected){
             if(player!=null&&player.playRequested()&&("edge:"+bookUri).equals(player.currentBookId())&&player.currentStartWord()>=0){pump();return;}

@@ -72,6 +72,7 @@ jobs:
           python3 qa/test_downloads_241.py
           python3 qa/test_edge_files_242.py
           python3 qa/test_download_menu_243.py
+          python3 qa/test_edge_244.py
           bash qa/test_v11153_archive_store.sh
           python3 qa/typecheck_edge_auto_239.py
           python3 qa/test_selection_preview_238.py

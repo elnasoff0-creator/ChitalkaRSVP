@@ -411,6 +411,15 @@ public final class EdgePlaybackService extends Service {
         return false;
     }
     public boolean isAtEnd() {return player!=null&&player.getPlaybackState()==Player.STATE_ENDED&&player.getMediaItemCount()>0;}
+    boolean stallRecoveryAllowed(){
+        return requestedPlay&&player!=null&&!pausedForTelephone&&
+            player.getPlaybackSuppressionReason()==Player.PLAYBACK_SUPPRESSION_REASON_NONE;
+    }
+    boolean restartStalledCachedTrack(String key){
+        if(!stallRecoveryAllowed()||!key.equals(currentKey())||isAtEnd()||currentTrackFile()==null)return false;
+        int index=trackIndex();long position=Math.max(0,player.getCurrentPosition());
+        player.seekTo(index,position);player.prepare();player.play();updateSession();notifyState();return true;
+    }
     public boolean playRequested() { return requestedPlay; }
     public boolean shouldStopAfterWord(int nextWord){
         return sleepChapterEndWord>=0 && nextWord>=sleepChapterEndWord;

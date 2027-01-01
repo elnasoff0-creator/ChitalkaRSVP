@@ -63,6 +63,7 @@ final class BrowserTabs {
         return build(context,names,icons,active,clicked);
     }
     /** Same contour, dimensions and panel connection as text tabs, with an inline icon. */
+    static int inlineHeight(Context context){return Math.max(52,(int)Math.ceil(38*context.getResources().getConfiguration().fontScale+12));}
     static HorizontalScrollView strip(Context context,String[] names,int[] icons,int active,IntConsumer clicked){
         if(icons==null||icons.length!=names.length||names.length==0)throw new IllegalArgumentException("One icon per tab is required");
         return build(context,names,icons,true,active,clicked);
@@ -74,16 +75,27 @@ final class BrowserTabs {
         final int bg=UiColorScheme.background(context),panel=UiColorScheme.neutral(context),accent=UiColorScheme.accent(context);
         final boolean dark=UiColorScheme.dark(context),equal=names.length>=1&&names.length<=5;
         final int ink=UiColorScheme.prefs(context).getInt("fg",dark?Color.WHITE:0xff30221e);
-        HorizontalScrollView scroll=new HorizontalScrollView(context);
+        final int[] viewport={0};
+        HorizontalScrollView scroll=new HorizontalScrollView(context){
+            @Override protected void onMeasure(int w,int h){
+                viewport[0]=View.MeasureSpec.getMode(w)==View.MeasureSpec.UNSPECIFIED?0:
+                    Math.max(0,View.MeasureSpec.getSize(w)-getPaddingLeft()-getPaddingRight());
+                super.onMeasure(w,h);
+            }
+        };
         scroll.setTag(active);latest.put(context,new java.lang.ref.WeakReference<>(scroll));
         scroll.setHorizontalScrollBarEnabled(false);scroll.setFillViewport(true);
         scroll.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob)->redrawPanel(context));
         scroll.setOnScrollChangeListener((v,x,y,ox,oy)->redrawPanel(context));
         scroll.post(()->redrawPanel(context));
         scroll.setClipToPadding(false);
-        final int height=icons==null||inline?52:56;
+        final int height=inline?inlineHeight(context):icons==null?52:56;
         scroll.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,dp(context,height)));
-        LinearLayout row=new LinearLayout(context);row.setOrientation(LinearLayout.HORIZONTAL);row.setGravity(Gravity.BOTTOM);
+        LinearLayout row=new LinearLayout(context){
+            @Override protected void onMeasure(int w,int h){
+                super.onMeasure(inline&&equal&&viewport[0]>0?View.MeasureSpec.makeMeasureSpec(viewport[0],View.MeasureSpec.EXACTLY):w,h);
+            }
+        };row.setOrientation(LinearLayout.HORIZONTAL);row.setGravity(Gravity.BOTTOM);
         // MATCH_PARENT is essential for weighted equal-width tabs inside HorizontalScrollView.
         scroll.addView(row,new HorizontalScrollView.LayoutParams(
             equal?ViewGroup.LayoutParams.MATCH_PARENT:ViewGroup.LayoutParams.WRAP_CONTENT,dp(context,height)));
@@ -99,9 +111,9 @@ final class BrowserTabs {
                 ImageView image=new ImageView(context);image.setImageResource(icons[i]);image.setColorFilter(chosen?accent:ink);
                 image.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
                 line.addView(image,new LinearLayout.LayoutParams(dp(context,20),dp(context,20)));
-                TextView label=new TextView(context);label.setText(names[i]);label.setTextSize(15);
-                label.setTextColor(ink);label.setGravity(Gravity.CENTER_VERTICAL);label.setMaxLines(2);
-                label.setEllipsize(android.text.TextUtils.TruncateAt.END);
+                TextView label=new TextView(context);label.setText(names[i].replace(" ","\n"));label.setTextSize(14);
+                label.setTextColor(ink);label.setGravity(Gravity.CENTER);label.setMaxLines(2);
+                if(android.os.Build.VERSION.SDK_INT>=26)label.setAutoSizeTextTypeUniformWithConfiguration(9,14,1,android.util.TypedValue.COMPLEX_UNIT_SP);
                 if(chosen)label.setTypeface(Typeface.DEFAULT,Typeface.BOLD);
                 LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-2,-2);lp.leftMargin=dp(context,5);
                 // Keep both labels and icon in the same row; constrain long text on narrow displays.

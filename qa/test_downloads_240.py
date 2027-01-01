@@ -16,12 +16,12 @@ assert 'oldIds.get(a).equals(newIds.get(b))' in ui
 assert 'epoch!=filterGeneration' in ui and 'list.isComputingLayout()' in ui
 assert 'Math.abs(dy)>slop&&Math.abs(dy)>=Math.abs(dx)' in ui
 assert 'candidateId.equals(rowId(rows.get(position)))' in ui
-assert 'stableRowIds.get(id)' in ui and 'EDGE_LOOKUP_EMPTY_RECHECK' in ui
+assert 'stableRowIds.get(id)' in ui and 'updated.remove(existing)' in ui and 'confirmedEmptyRegistry' in archive
 assert 'SCREEN_BACK' in ui and 'SCREEN_PAUSE' in ui
 assert 'setDefaultUncaughtExceptionHandler' in read('ReaderDiagnosticLog')
 assert 'prior.uncaughtException(thread,error)' in read('ReaderDiagnosticLog')
 assert 'reactivateEdge' in read('DownloadArchiveStore')
-assert 'versionCode 24300' in (root/'app/build.gradle').read_text()
+assert 'versionCode 24400' in (root/'app/build.gradle').read_text()
 STUBS={
 'android/content/SharedPreferences.java':'''package android.content; import java.util.Map; public interface SharedPreferences{
  String getString(String k,String d);Map<String,?> getAll();Editor edit();interface Editor{Editor putString(String k,String v);Editor remove(String k);boolean commit();}}''',

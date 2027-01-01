@@ -40,6 +40,10 @@ final class EdgeSavedFilesBrowser {
     private final ArrayList<DocumentFile> trail=new ArrayList<>();
     private final ArrayList<Row> rows=new ArrayList<>();
     private TextView path,summary,playing;
+    private LinearLayout pathPanel;
+    private ImageView pathToggle,pathCopy;
+    private boolean pathExpanded;
+    private String rawPath="";
     private LinearLayout tabs;
     private View filterSelect,clearButton;
     private ImageView refreshButton;
@@ -90,7 +94,20 @@ final class EdgeSavedFilesBrowser {
         LinearLayout toolbar=(LinearLayout)heading.getParent();
         ImageView manageIcon=iconAction("Управление загрузками",R.drawable.ic_downloads,this::manage);
         toolbar.addView(manageIcon,new LinearLayout.LayoutParams(dp(44),dp(44)));
-        TextView book=text(title,16,true);book.setPadding(0,dp(9),0,dp(9));root.addView(book);
+        LinearLayout bookRow=new LinearLayout(host);bookRow.setGravity(Gravity.CENTER_VERTICAL);
+        pathToggle=iconAction("Показать путь к файлам",R.drawable.ic_download_action_folder_tree,this::togglePath);
+        bookRow.addView(pathToggle,new LinearLayout.LayoutParams(dp(44),dp(44)));
+        TextView book=text(title,16,true);book.setPadding(dp(9),dp(9),0,dp(9));bookRow.addView(book,new LinearLayout.LayoutParams(0,-2,1));
+        root.addView(bookRow,new LinearLayout.LayoutParams(-1,-2));
+        path=text("",12,false);path.setTextIsSelectable(true);path.setTextColor(UiColorScheme.blend(ReaderButtonColors.contrastingText(UiColorScheme.neutral(host)),UiColorScheme.neutral(host),.3f));path.setPadding(0,dp(4),dp(6),dp(4));
+        pathPanel=new LinearLayout(host);pathPanel.setGravity(Gravity.CENTER_VERTICAL);
+        pathPanel.setBackground(panel(false));pathPanel.setPadding(dp(10),dp(6),dp(6),dp(6));
+        pathPanel.addView(path,new LinearLayout.LayoutParams(0,-2,1));
+        pathCopy=iconAction("Копировать путь / URI",R.drawable.ic_reader_selection_copy,()->{if(!rawPath.isEmpty())copy(rawPath);});
+        pathPanel.addView(pathCopy,new LinearLayout.LayoutParams(dp(44),dp(44)));
+        pathPanel.setVisibility(View.GONE);
+        LinearLayout.LayoutParams pathParams=new LinearLayout.LayoutParams(-1,-2);
+        pathParams.topMargin=dp(4);pathParams.bottomMargin=dp(6);root.addView(pathPanel,pathParams);
         // Match UnifiedDownloadManagerActivity: the active tab is open to the shared outlined pane.
         tabs=new LinearLayout(host);tabs.setOrientation(LinearLayout.VERTICAL);root.addView(tabs,new LinearLayout.LayoutParams(-1,-2));renderTabs();
         LinearLayout content=BrowserTabs.panel(host);root.addView(content,new LinearLayout.LayoutParams(-1,0,1));
@@ -101,17 +118,26 @@ final class EdgeSavedFilesBrowser {
         refreshButton=iconAction("Обновить",R.drawable.ic_log_refresh,this::refresh);LinearLayout.LayoutParams rp=new LinearLayout.LayoutParams(dp(48),dp(48));rp.leftMargin=dp(6);controls.addView(refreshButton,rp);
         summary=text("",13,false);summary.setTextColor(ink);summary.setPadding(0,dp(5),0,dp(8));content.addView(summary);
         list=new ListView(host);list.setDivider(null);list.setDividerHeight(dp(5));adapter=new Rows();list.setAdapter(adapter);content.addView(list,new LinearLayout.LayoutParams(-1,0,1));
-        path=text("",12,false);path.setTextIsSelectable(true);path.setTextColor(UiColorScheme.blend(ink,UiColorScheme.neutral(host),.3f));path.setPadding(0,dp(8),0,dp(4));content.addView(path);
         list.setOnItemClickListener((p,v,i,id)->{if(mutating||i<0||i>=rows.size())return;Row row=rows.get(i);if(row.directory){stopPreview();trail.add(row.doc);refresh();}else details(row);});
         list.setOnItemLongClickListener((p,v,i,id)->{if(!mutating&&i>=0&&i<rows.size())details(rows.get(i));return true;});
         playing=action("Остановить фрагмент",R.drawable.ic_web_server_stop,this::stopPreview);playing.setVisibility(View.GONE);content.addView(playing);
         clearButton=action("Очистить временный кэш",R.drawable.ic_download_action_trash,this::confirmClearCache);clearButton.setVisibility(View.GONE);content.addView(clearButton);
         refresh();
     }
+    private void togglePath(){
+        pathExpanded=!pathExpanded;pathPanel.setVisibility(pathExpanded?View.VISIBLE:View.GONE);
+        pathToggle.setSelected(pathExpanded);pathToggle.setBackground(panel(pathExpanded));
+        String label=pathExpanded?"Скрыть путь к файлам":"Показать путь к файлам";
+        pathToggle.setContentDescription(label);if(android.os.Build.VERSION.SDK_INT>=26)pathToggle.setTooltipText(label);
+    }
+    private void updatePath(String address){
+        rawPath=address;String readable=address.startsWith("content:")?DownloadFolderPicker.documentDirectoryPath(host,address,false):address;
+        path.setText(readable.isEmpty()?address:readable);pathCopy.setEnabled(!address.isEmpty());
+    }
     private void renderTabs(){
         tabs.removeAllViews();
         tabs.addView(BrowserTabs.strip(host,new String[]{"Скачанные главы","Временный кэш"},
-            new int[]{R.drawable.ic_save_local,R.drawable.ic_edge_cache},cache?1:0,index->select(index==1)),new LinearLayout.LayoutParams(-1,dp(52)));
+            new int[]{R.drawable.ic_save_local,R.drawable.ic_edge_cache},cache?1:0,index->select(index==1)),new LinearLayout.LayoutParams(-1,dp(BrowserTabs.inlineHeight(host))));
     }
     private void select(boolean next){if(mutating||cache==next)return;stopPreview();cache=next;trail.clear();renderTabs();refresh();}
     private File cacheFolder(){return new File(EdgeBookStorage.bookFolder(host,uri,title),"EdgeTTS");}
@@ -123,7 +149,7 @@ final class EdgeSavedFilesBrowser {
     }
     private void refresh(){
         if(closed||mutating)return;final int request=++generation;final boolean temp=cache;final int selectedFilter=filter;
-        final ArrayList<DocumentFile> at=new ArrayList<>(trail);clearButton.setVisibility(cache?View.VISIBLE:View.GONE);summary.setText("Чтение файлов…");path.setText("");rows.clear();adapter.notifyDataSetChanged();
+        final ArrayList<DocumentFile> at=new ArrayList<>(trail);clearButton.setVisibility(cache?View.VISIBLE:View.GONE);summary.setText("Чтение файлов…");updatePath("");rows.clear();adapter.notifyDataSetChanged();
         io.execute(()->{
             ArrayList<Row> result=new ArrayList<>();String location="",message="";
             try{
@@ -159,7 +185,7 @@ final class EdgeSavedFilesBrowser {
                 }
             }catch(Exception e){message="Не удалось открыть: "+e.getMessage();}
             final String address=location,info=message;
-            host.runOnUiThread(()->{if(closed||request!=generation)return;path.setText(address);summary.setText(info);rows.clear();rows.addAll(result);adapter.notifyDataSetChanged();});
+            host.runOnUiThread(()->{if(closed||request!=generation)return;updatePath(address);summary.setText(info);rows.clear();rows.addAll(result);adapter.notifyDataSetChanged();});
         });
     }
     private static String formatBytes(long bytes){return bytes>=1048576?String.format(Locale.ROOT,"%.2f МБ",bytes/1048576d):String.format(Locale.ROOT,"%.1f КБ",bytes/1024d);}

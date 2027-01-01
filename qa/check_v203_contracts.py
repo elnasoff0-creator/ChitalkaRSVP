@@ -24,7 +24,7 @@ for x in ['Больше не спрашивать','web_save_prompt_enabled','co
 assert 'Больше не спрашивать при выходе' not in reader
 assert 'if(state!=null){getIntent().putExtra("reset",false)' in reader
 assert 'settingSwitch("Предлагать сохранение при выходе","web_save_prompt_enabled",true)' in read('SettingsActivity')
-assert 'versionCode 24300' in (root/'app/build.gradle').read_text()
+assert 'versionCode 24400' in (root/'app/build.gradle').read_text()
 publication=read('EdgeAutoArchive')
 assert publication.index('WebPageImporter.temporary(c,p.uri)')<publication.index('EdgeChapterArchive.publishReadestIfMissing(')
 assert not re.search(r'^#{1,6}\s*(Что нового|История изменений|Hotfix|Изменения последней версии)',(root/'README.md').read_text(),re.M|re.I)

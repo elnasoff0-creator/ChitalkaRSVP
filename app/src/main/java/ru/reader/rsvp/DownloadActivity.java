@@ -131,15 +131,9 @@ public final class DownloadActivity extends NavigationActivity {
                 refreshInFlight=false;
                 if(!visible){pendingIds.addAll(ids);return;}
                 ArrayList<DownloadsRepository.Item> updated=new ArrayList<>(lastAll);
-                boolean reconcile=false;
-                java.util.Set<String> hidden=DownloadArchiveStore.hiddenIds(this);
                 for(String id:ids){
                     DownloadsRepository.Item item=updates.get(id);
-                    if(item==null&&id.startsWith("edge:")&&!hidden.contains(id)){
-                        for(DownloadsRepository.Item previous:updated)if(id.equals(previous.id)){reconcile=true;break;}
-                        if(ReaderDiagnosticLog.enabled())ReaderDiagnosticLog.event("DOWNLOADS","EDGE_LOOKUP_EMPTY_RECHECK");
-                        continue;
-                    }
+                    // Repository preserves uncertain SAF records; null now means no audio or active job.
                     int existing=-1;
                     for(int index=0;index<updated.size();index++)if(id.equals(updated.get(index).id)){existing=index;break;}
                     if(item!=null){
@@ -153,7 +147,6 @@ public final class DownloadActivity extends NavigationActivity {
                 appliedEventRevision=Math.max(appliedEventRevision,batchRevision);
                 final ArrayList<DownloadsRepository.Item> persisted=new ArrayList<>(updated);
                 scan.execute(()->DownloadListSnapshot.save(getApplicationContext(),persisted));
-                if(reconcile)refresh();
                 if(!pendingIds.isEmpty())schedulePending(100);
             });
         });
@@ -383,7 +376,6 @@ public final class DownloadActivity extends NavigationActivity {
         // Read the bound Service only on the main thread. Background scanning
         // receives immutable values and never touches its mutable playback state.
         final String liveUri=edge!=null&&edge.isActive()?BookUriMigration.current(this,edge.bookUri()):"";
-        final String liveTitle=liveUri.isEmpty()?"":edge.title();
         scan.execute(()->{
             try{
                 ArrayList<DownloadsRepository.Item> all=DownloadsRepository.load(getApplicationContext(),null);
@@ -397,18 +389,9 @@ public final class DownloadActivity extends NavigationActivity {
                     }
                 }
                 if(!liveUri.isEmpty()){
-                    boolean found=false;
                     for(DownloadsRepository.Item item:all)if(DownloadsRepository.EDGE.equals(item.type)&&liveUri.equals(item.bookUri)){
-                        found=true;
                         if(item.fullJob==null&&!item.ready&&!item.paused&&!item.failed){item.running=true;item.status="Идёт озвучивание";}
                         break;
-                    }
-                    if(!found){
-                        DownloadsRepository.Item live=new DownloadsRepository.Item();
-                        live.type=DownloadsRepository.EDGE;live.id="edge:"+liveUri;
-                        live.bookUri=liveUri;live.cover=liveUri;live.title=liveTitle;live.sourceTitle=liveTitle;
-                        live.status="Идёт озвучивание";live.description="Текущий аудиофрагмент";
-                        live.running=true;all.add(0,live);
                     }
                 }
                 for(DownloadsRepository.Item item:all)item.title=BookTitleStore.downloadTitle(getApplicationContext(),item);

@@ -123,22 +123,22 @@ final class DownloadsRepository {
         if(item.downloadedBytes>0)item.description+=" · "+String.format(Locale.ROOT,"%.1f МБ",item.downloadedBytes/1048576.0);
         return item;
     }
+    private static boolean edgePending(String state){
+        return EdgeFullBookStore.QUEUED.equals(state)||EdgeFullBookStore.RUNNING.equals(state)||
+            EdgeFullBookStore.WAITING.equals(state)||EdgeFullBookStore.SAVING.equals(state);
+    }
+    private static boolean hasActualEdgeAudio(File audio){
+        File[] clips=audio.listFiles(f->f.getName().toLowerCase(Locale.ROOT).endsWith(".mp3")&&EdgeAudioManager.ready(f));
+        return clips!=null&&clips.length>0;
+    }
     private static Item fromEdge(Context ctx,File bookDir,String uri,String title,int totalWords,EdgeStreamingService live){
         File audio=new File(bookDir,"EdgeTTS");
         EdgeFullBookStore.Job full=EdgeFullBookStore.find(ctx,uri,title);
-        // Full-book progress is durable in the job; no fragment directory traversal
-        // is necessary on every callback. Temporary clips only establish existence.
-        boolean local=false;
-        if(full==null){
-            ArrayList<EdgeOfflineIndex.Segment> saved=EdgeAudioManager.segments(audio);
-            local=!saved.isEmpty();
-            if(!local){
-                File[] clips=audio.listFiles(f->f.getName().matches("[a-f0-9]{64}\\.mp3")&&EdgeAudioManager.ready(f));
-                local=clips!=null&&clips.length>0;
-            }
-        }
+        // A registry/reader session is not an audio download on its own.
+        boolean pending=full!=null&&(edgePending(full.status)||full.tasks.stream().anyMatch(t->edgePending(t.status)));
+        boolean local=pending||hasActualEdgeAudio(audio)||(full!=null&&!audio.equals(full.mp3Folder())&&hasActualEdgeAudio(full.mp3Folder()));
         boolean playing=live!=null&&uri.equals(live.bookUri())&&live.isActive();
-        if(!local&&full==null&&!playing)return null;
+        if(!local)return null;
         Item item=new Item();item.type=EDGE;item.bookUri=uri;item.id="edge:"+uri;
         item.title=title.isEmpty()?"Текстовая книга":title;item.cover=uri;item.folder=audio;item.provider="Edge TTS";item.format="MP3";
         item.total=edgeChapterTotal(ctx,uri);item.unknownTotal=item.total==0;

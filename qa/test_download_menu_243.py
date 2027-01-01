@@ -11,12 +11,13 @@ assert 'BrowserTabs.panel(host)' in b and 'BrowserTabs.panel(this)' in manager
 assert 'iconTextStrip' not in tabs and 'iconTextStrip' not in b
 assert 'return build(context,names,icons,true,active,clicked)' in tabs
 assert 'return build(context,names,icons,false,active,clicked)' in tabs
-assert 'final int height=icons==null||inline?52:56' in tabs
+assert 'final int height=inline?inlineHeight(context):icons==null?52:56' in tabs
 assert 'tab.setBackground(chosen?activeTab(context,panel,accent):top(context,passive,14))' in tabs
 assert 'pane.setForeground(panelOutline(context,pane))' in tabs and 'path.moveTo(start,t)' in tabs
 assert 'new LinearLayout.LayoutParams(0,dp(context,height),1f)' in tabs
-assert b.index('content.addView(list')<b.index('content.addView(path)')
-assert 'path.setTextIsSelectable(true)' in b and 'path.setText(address)' in b and 'path.setText("")' in b
+assert b.index('root.addView(bookRow')<b.index('root.addView(pathPanel,pathParams)')<b.index('root.addView(tabs')
+assert 'pathPanel.setBackground(panel(false))' in b and 'content.addView(pathPanel)' not in b
+assert 'path.setTextIsSelectable(true)' in b and 'updatePath(address)' in b and 'updatePath("")' in b
 assert 'откройте главу для просмотра файлов и размера' not in b.lower()
 assert 'Папок глав: "+dirs' in b
 assert 'filterSelect=' in b and 'R.drawable.ic_downloads,this::manage' in b
@@ -45,5 +46,5 @@ for label in labels:
     resource=root/'app/src/main/res/drawable'/(mapping[label]+'.xml')
     assert resource.is_file(),(label,resource)
     assert ET.parse(resource).getroot().tag=='vector',(label,resource)
-assert 'versionCode 24300' in (root/'app/build.gradle').read_text()
+assert 'versionCode 24400' in (root/'app/build.gradle').read_text()
 print(f'PASS: common outlined tabs and footer, duplicate actions removed, {len(labels)} distinct card menu labels have valid existing vector resources')

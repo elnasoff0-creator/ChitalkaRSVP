@@ -21,7 +21,7 @@ assert 'saved.downloadedBytes=stored.bytes;' in repo and 'item.activeDetail=' in
 assert 'saved.coveragePercent=complete?100:Math.min(99,chapterPercent);' in repo
 assert 'Math.max(1,((EdgeFullBookStore.Task)row.source).total)' not in manager
 assert 'if(row.percent==value||(!committed&&row.percent>=100))return;' in manager
-assert 'versionCode 24300' in (root/'app/build.gradle').read_text()
+assert 'versionCode 24400' in (root/'app/build.gradle').read_text()
 with tempfile.TemporaryDirectory() as t:
  p=Path(t)/'Probe.java';p.write_text('''package ru.reader.rsvp;
  public class Probe{

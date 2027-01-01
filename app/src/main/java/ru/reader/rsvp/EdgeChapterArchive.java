@@ -137,6 +137,7 @@ final class EdgeChapterArchive {
         String[] columns={"document_id","_display_name","mime_type","_size","last_modified"};
         try(android.database.Cursor cursor=c.getContentResolver().query(children,columns,null,null,null)){
             if(cursor==null)throw new IOException("SAF directory unavailable");
+            if(cursor.getExtras()!=null&&cursor.getExtras().getBoolean("loading",false))throw new IOException("SAF directory still loading");
             while(cursor.moveToNext()){
                 String id=cursor.getString(0),name=cursor.getString(1);
                 if(id==null||name==null)continue;
@@ -1549,6 +1550,44 @@ final class EdgeChapterArchive {
     }
     /** Discover owned SAF chapters and retain previously verified records when a
      * provider is unavailable. Use the same identity and manifest checks as snapshot. */
+    // A successful strict SAF listing distinguishes deleted audio from temporary
+    // permission/provider failures. Never erase the durable registry on uncertainty.
+    private static boolean archiveHasAudio(Context ctx,Uri dir)throws Exception{
+        SafMember chapters=member(members(ctx,dir),"Главы");
+        if(chapters==null||!chapters.directory)return false;
+        for(SafMember chapter:members(ctx,chapters.uri)){
+            if(!chapter.directory)continue;
+            ArrayList<SafMember> files=members(ctx,chapter.uri);
+            for(SafMember file:files)if(!file.directory&&file.size!=0&&file.name.toLowerCase(Locale.ROOT).endsWith(".mp3"))return true;
+            SafMember fragments=member(files,"fragments");
+            if(fragments!=null&&fragments.directory)
+                for(SafMember file:members(ctx,fragments.uri))if(!file.directory&&file.size!=0&&file.name.toLowerCase(Locale.ROOT).endsWith(".mp3"))return true;
+        }
+        return false;
+    }
+    private static java.util.Set<String> confirmedEmptyRegistry(Context ctx,java.util.List<EdgeSavedBookRegistry.Record> records,Map<String,SavedBook> verified){
+        java.util.Set<String> absent=new java.util.HashSet<>();
+        for(EdgeSavedBookRegistry.Record record:records){
+            String key=BookUriMigration.current(ctx,record.uri);
+            if(!verified.containsKey(key))absent.add(key);
+        }
+        if(absent.isEmpty()||!EdgeFolderPicker.available(ctx))return java.util.Collections.emptySet();
+        try{
+            for(SafMember folder:members(ctx,root(ctx).getUri())){
+                if(!folder.directory)continue;
+                SafMember marker=member(members(ctx,folder.uri),".edge-book.json");
+                if(marker==null)continue;
+                JSONObject book=manifest(ctx,marker);
+                String uri=book.optString("uri","");
+                if(uri.isEmpty())continue;
+                String key=BookUriMigration.current(ctx,BookUriMigration.legacy(ctx,uri));
+                if(absent.contains(key)&&(!hash(BookUriMigration.legacy(ctx,uri)).equals(book.optString("id"))||archiveHasAudio(ctx,folder.uri)))absent.remove(key);
+            }
+            return absent;
+        }catch(Exception unavailable){
+            return java.util.Collections.emptySet();
+        }
+    }
     static synchronized ArrayList<SavedBook> savedBooks(Context ctx){
         long now=android.os.SystemClock.elapsedRealtime();
         if(bookCache!=null&&now-bookCacheAt<15000L)return new ArrayList<>(bookCache);
@@ -1596,8 +1635,11 @@ final class EdgeChapterArchive {
                 }
             }catch(Exception e){if(ReaderDiagnosticLog.enabled())ReaderDiagnosticLog.event("EDGE_SAVE","BOOK_SCAN_FAILED "+e.getClass().getSimpleName());}
         }catch(Exception ex){if(ReaderDiagnosticLog.enabled())ReaderDiagnosticLog.event("DOWNLOADS","EDGE_ROOT_SCAN_FAILED "+ex.getClass().getSimpleName());}
-        for(EdgeSavedBookRegistry.Record record:EdgeSavedBookRegistry.all(ctx)){
+        java.util.List<EdgeSavedBookRegistry.Record> records=EdgeSavedBookRegistry.all(ctx);
+        java.util.Set<String> empty=confirmedEmptyRegistry(ctx,records,result);
+        for(EdgeSavedBookRegistry.Record record:records){
             String current=BookUriMigration.current(ctx,record.uri);
+            if(empty.contains(current)){if(ReaderDiagnosticLog.enabled())ReaderDiagnosticLog.event("DOWNLOADS","EDGE_EMPTY_HIDDEN");continue;}
             if(!result.containsKey(current)){
                 result.put(current,new SavedBook(current,record.title,record.chapters.size(),0,record.bytes(),false));
                 if(ReaderDiagnosticLog.enabled())ReaderDiagnosticLog.event("DOWNLOADS","EDGE_REGISTRY_FALLBACK chapters="+record.chapters.size());
